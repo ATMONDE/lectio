@@ -1,10 +1,31 @@
+/* Palette et typographie reprises des maquettes réelles
+   ("Lectio - App Shell.dc.html" / "Lectio - MVP Design.dc.html") :
+   Lora (lecture) + Karla (interface), accent bordeaux/prune oklch(340).
+   Voir docs/handoff-technique.md — section design. */
+
+/* Contraste vérifié par calcul (formule WCAG, conversion OKLCH → sRGB) —
+   voir la section "Passe de lisibilité" dans docs/handoff-technique.md.
+   Tous les textes ci-dessous atteignent au moins 4.5:1 (AA), la plupart
+   dépassent 6:1. --border reste volontairement doux (simple séparation
+   visuelle, pas un composant à identifier) ; --border-strong et
+   --uncertain sont utilisés uniquement là où le contraste compte
+   vraiment (contours de champs/boutons interactifs, indicateur "mot
+   incertain") et dépassent 4.3:1. */
 :root {
-  color-scheme: light dark;
-  --bg: #f7f5f2;
-  --panel: #ffffff;
-  --text: #1c1a17;
-  --accent: #d97757;
-  --border: #e4e0da;
+  color-scheme: light;
+  --bg: oklch(96% 0.004 340);
+  --panel: oklch(99% 0.002 340);
+  --text: oklch(22% 0.006 340);
+  --text-muted: oklch(50% 0.012 340);
+  --text-label: oklch(48% 0.01 340);
+  --border: oklch(85% 0.006 340);
+  --border-strong: oklch(58% 0.09 340);
+  --accent: oklch(40% 0.15 340);
+  --accent-dark: oklch(35% 0.15 340);
+  --accent-tint: oklch(94% 0.035 340);
+  --accent-tint-soft: oklch(97.5% 0.02 340);
+  --uncertain: oklch(52% 0.09 340);
+  --shadow: oklch(20% 0.01 340 / 0.25);
 }
 
 * {
@@ -13,7 +34,7 @@
 
 body {
   margin: 0;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: "Karla", system-ui, sans-serif;
   background: var(--bg);
   color: var(--text);
 }
@@ -22,7 +43,7 @@ header {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 16px 24px;
+  padding: 14px 24px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
 }
@@ -36,8 +57,11 @@ header .controls {
 }
 
 header h1 {
+  font-family: "Lora", serif;
+  font-weight: 700;
   font-size: 20px;
   margin: 0 16px 0 0;
+  color: var(--text);
 }
 
 .controls {
@@ -50,10 +74,12 @@ header h1 {
 .file-btn,
 .ghost-btn {
   padding: 8px 14px;
-  border-radius: 6px;
+  border-radius: 8px;
   cursor: pointer;
-  font-size: 14px;
-  border: none;
+  font-size: 13.5px;
+  font-weight: 600;
+  border: 1px solid transparent;
+  font-family: inherit;
 }
 
 .file-btn {
@@ -63,8 +89,8 @@ header h1 {
 
 .ghost-btn {
   background: var(--panel);
-  color: var(--text);
-  border: 1px solid var(--border);
+  color: var(--text-muted);
+  border: 1px solid var(--border-strong);
 }
 
 .ghost-btn:disabled {
@@ -76,38 +102,62 @@ header h1 {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 12px;
-  color: #6b655d;
+  font-size: 11px;
+  color: var(--text-label);
 }
 
 .lang-controls label {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-weight: 700;
 }
 
 .lang-controls select {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 4px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 6px 8px;
   font-size: 13px;
-  background: var(--panel);
+  font-weight: 600;
+  font-family: inherit;
+  background: white;
   color: var(--text);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+/* La langue cible reprend le traitement "chip accent" des maquettes */
+#target-lang {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--accent-dark);
+}
+
+.panel-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .nav {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
+  font-size: 13px;
+  color: var(--text-muted);
 }
 
 .nav button {
-  border: 1px solid var(--border);
-  background: var(--panel);
-  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: white;
+  border-radius: 8px;
   padding: 6px 10px;
+  min-width: 36px;
+  min-height: 36px;
   cursor: pointer;
+  font-family: inherit;
 }
 
 .nav button:disabled {
@@ -120,7 +170,22 @@ header h1 {
   align-items: center;
   gap: 10px;
   font-size: 12px;
-  color: #6b655d;
+  color: var(--text-muted);
+}
+
+#engine-status[hidden] {
+  display: none;
+}
+
+.engine-status.status-error {
+  color: #a4392b;
+}
+
+/* L'erreur ne doit jamais dépendre uniquement de la couleur (WCAG 1.4.1) :
+   le message texte est déjà clair ("Échec de…"), ce préfixe le rend aussi
+   repérable visuellement au premier coup d'œil. */
+.engine-status.status-error #engine-status-text::before {
+  content: "⚠ ";
 }
 
 #engine-progress-track {
@@ -138,6 +203,10 @@ header h1 {
   transition: width 0.2s ease;
 }
 
+.engine-status.status-error #engine-progress-bar {
+  background: #a4392b;
+}
+
 main {
   display: flex;
   justify-content: center;
@@ -145,21 +214,31 @@ main {
 }
 
 #empty-state {
-  color: #8a847c;
-  margin-top: 80px;
+  color: var(--text-muted);
+  margin-top: 60px;
   text-align: center;
+  max-width: 420px;
+}
+
+#empty-state p:first-child {
+  font-family: "Lora", serif;
+  font-size: 18px;
+  color: var(--text);
 }
 
 #empty-state .hint {
-  font-size: 13px;
+  font-size: 12.5px;
   margin-top: 8px;
-  line-height: 1.6;
+  line-height: 1.7;
+  color: var(--text-label);
 }
 
 #page-container {
   position: relative;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.12);
+  border-radius: 6px;
+  box-shadow: 0 20px 50px -28px var(--shadow);
   background: white;
+  border: 1px solid var(--border);
 }
 
 #pdf-canvas {
@@ -184,14 +263,24 @@ main {
 }
 
 .text-block::selection {
-  background: rgba(217, 119, 87, 0.35);
+  background: oklch(40% 0.15 340 / 0.3);
 }
 
-.text-block:hover,
+.text-block:hover {
+  background: var(--accent-tint);
+  border-radius: 3px;
+}
+
+/* Indicateur de focus clavier réel (WCAG 2.4.7) : le survol souris se
+   voit déjà par la position du curseur, mais un utilisateur au clavier
+   (Tab, Entrée pour traduire) n'a que ce contour pour savoir quel mot est
+   ciblé — on ne se contente donc pas du fond clair, on ajoute un vrai
+   contour bien contrasté (~10:1 sur une page blanche). */
 .text-block:focus-visible {
-  background: rgba(217, 119, 87, 0.18);
-  border-radius: 2px;
-  outline: none;
+  background: var(--accent-tint);
+  border-radius: 3px;
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 #text-layer.selection-mode .text-block {
@@ -202,22 +291,63 @@ main {
   background: transparent;
 }
 
-/* Bulle flottante de traduction (variante 1a retenue) */
+/* Mot reconnu par OCR avec une confiance faible — voir docs/handoff-technique.md */
+.text-block-uncertain {
+  border-bottom: 2px dotted var(--uncertain);
+}
+
+.word-correction-input {
+  position: absolute;
+  z-index: 11;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: white;
+  color: var(--text);
+  font-family: inherit;
+  padding: 0;
+  box-shadow: 0 2px 8px var(--shadow);
+}
+
+/* Bulle flottante de traduction — variante "1a" retenue dans les
+   maquettes : fond accent, texte blanc, petite pointe vers le passage
+   survolé. */
 .bubble {
   position: absolute;
   max-width: 280px;
-  background: #1c1a17;
-  color: #fff;
+  background: var(--accent);
+  color: white;
   font-size: 13px;
-  line-height: 1.4;
-  padding: 8px 12px;
-  border-radius: 8px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  font-weight: 500;
+  line-height: 1.5;
+  padding: 10px 13px;
+  border-radius: 10px;
+  box-shadow: 0 10px 24px -10px var(--shadow);
   z-index: 10;
 }
 
+.bubble::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: 14px;
+  width: 0;
+  height: 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-bottom: 6px solid var(--accent);
+}
+
 .bubble.bubble-error {
-  background: #7a2e22;
+  background: #a4392b;
+}
+
+.bubble.bubble-error::before {
+  border-bottom-color: #a4392b;
+}
+
+/* Là aussi, l'erreur ne doit pas dépendre que de la couleur (WCAG 1.4.1). */
+.bubble.bubble-error #bubble-text::before {
+  content: "⚠ ";
 }
 
 .selection-btn {
@@ -226,9 +356,233 @@ main {
   background: var(--accent);
   color: white;
   border: none;
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 6px 10px;
   font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 6px 16px -4px var(--shadow);
+}
+
+/* Bouton "☆ Surligner" à l'intérieur de la bulle de traduction (étape 4) */
+.bubble-highlight-btn {
+  display: block;
+  margin-top: 8px;
+  border: none;
+  background: rgba(255, 255, 255, 0.18);
+  color: white;
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.bubble-highlight-btn:disabled {
+  opacity: 0.75;
+  cursor: default;
+}
+
+.bubble-highlight-btn[hidden] {
+  display: none;
+}
+
+/* --- Panneau latéral : bibliothèque, surlignages, réglages (étape 4) ---
+   Même traitement visuel que le "Panneau d'actions" de la maquette
+   App Shell (fond clair, bordure, ombre douce côté document). */
+.side-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 320px;
+  max-width: 90vw;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  box-shadow: -20px 0 50px -28px var(--shadow);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+}
+
+.side-panel[hidden] {
+  display: none;
+}
+
+.side-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.side-panel-header h2 {
+  font-family: "Lora", serif;
+  font-weight: 700;
+  font-size: 16px;
+  margin: 0;
+  color: var(--text);
+}
+
+.icon-btn {
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 15px;
+  line-height: 1;
+  padding: 6px 8px;
+  min-width: 32px;
+  min-height: 32px;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.icon-btn:hover {
+  background: var(--accent-tint);
+  color: var(--accent-dark);
+}
+
+.side-panel-body {
+  padding: 16px 18px;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.panel-empty {
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.7;
+  margin: 8px 0;
+}
+
+.library-item,
+.highlight-item {
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: white;
+}
+
+.library-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.library-item-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.library-item-meta {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.library-item-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.panel-btn {
+  border: 1px solid var(--border-strong);
+  background: white;
+  color: var(--text);
+  border-radius: 6px;
+  padding: 6px 10px;
+  min-height: 30px;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.panel-btn:hover {
+  background: var(--accent-tint-soft);
+}
+
+.panel-btn-danger {
+  color: #a4392b;
+  border-color: color-mix(in oklch, #a4392b 45%, white);
+}
+
+.highlight-source {
+  margin: 0 0 4px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.highlight-translated {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.highlight-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+  flex-wrap: wrap;
+}
+
+.settings-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+.settings-row span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-dark);
+  min-width: 24px;
+  text-align: right;
+}
+
+.settings-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.settings-divider {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 6px 0;
 }

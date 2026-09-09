@@ -4,6 +4,22 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Lectio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='oklch(40%25 0.15 340)'/%3E%3Ctext x='32' y='45' font-family='Georgia,serif' font-weight='700' font-size='34' fill='white' text-anchor='middle'%3EL%3C/text%3E%3C/svg%3E" />
+
+<!-- Installabilité (étape 5, voir docs/handoff-technique.md) -->
+<link rel="manifest" href="./manifest.webmanifest" />
+<meta name="theme-color" content="#781860" />
+<link rel="apple-touch-icon" href="./icons/icon-192.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Lectio" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link
+  href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;0,700;1,400&family=Karla:wght@400;500;700&display=swap"
+  rel="stylesheet"
+/>
+<!-- Polices et couleurs reprises des maquettes réelles du projet (voir docs/handoff-technique.md) -->
 <link rel="stylesheet" href="src/style.css" />
 </head>
 <body>
@@ -38,13 +54,19 @@
       </div>
 
       <div class="nav">
-        <button id="prev" disabled>◀</button>
+        <button id="prev" disabled aria-label="Page précédente">◀</button>
         <span id="page-info">Aucun document</span>
-        <button id="next" disabled>▶</button>
+        <button id="next" disabled aria-label="Page suivante">▶</button>
+      </div>
+
+      <div class="panel-controls">
+        <button id="library-btn" class="ghost-btn" type="button">Bibliothèque</button>
+        <button id="highlights-btn" class="ghost-btn" type="button">Surlignages</button>
+        <button id="settings-btn" class="ghost-btn" type="button">Réglages</button>
       </div>
     </div>
 
-    <div id="engine-status" class="engine-status" hidden>
+    <div id="engine-status" class="engine-status" role="status" aria-live="polite" hidden>
       <div id="engine-progress-track">
         <div id="engine-progress-bar"></div>
       </div>
@@ -57,20 +79,37 @@
       <p>Choisis un fichier PDF pour commencer la lecture.</p>
       <p class="hint">
         Mode "survol" : passe la souris sur un mot / une phrase / un paragraphe.<br />
-        Mode "sélection libre" : sélectionne n'importe quel passage puis clique sur "Traduire".
+        Mode "sélection libre" : sélectionne n'importe quel passage puis clique sur "Traduire".<br />
+        Page scannée (image) ? La reconnaissance de texte (OCR) se lance automatiquement — les mots
+        incertains sont soulignés en pointillés, double-clique pour les corriger.<br />
+        Les documents que tu ouvres sont sauvegardés automatiquement dans ta <strong>Bibliothèque</strong>.
       </p>
     </div>
 
     <div id="page-container" hidden>
       <canvas id="pdf-canvas"></canvas>
       <div id="text-layer"></div>
-      <div id="translation-bubble" class="bubble" hidden></div>
+      <div id="translation-bubble" class="bubble" role="status" aria-live="polite" hidden>
+        <div id="bubble-text"></div>
+        <button id="bubble-highlight-btn" class="bubble-highlight-btn" type="button" hidden>☆ Surligner</button>
+      </div>
       <button id="selection-button" class="selection-btn" type="button" hidden>Traduire la sélection</button>
     </div>
   </main>
 
+  <!-- Panneau latéral : bibliothèque, surlignages, réglages (étape 4) -->
+  <aside id="side-panel" class="side-panel" hidden>
+    <div class="side-panel-header">
+      <h2 id="side-panel-title"></h2>
+      <button id="side-panel-close" class="icon-btn" type="button" aria-label="Fermer">✕</button>
+    </div>
+    <div id="side-panel-body" class="side-panel-body"></div>
+  </aside>
+
   <!-- pdf.js (Mozilla, open source) — voir docs/handoff-technique.md -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- Tesseract.js (OCR, open source) — utilisé automatiquement sur les pages sans texte natif -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/7.0.0/tesseract.min.js"></script>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>
