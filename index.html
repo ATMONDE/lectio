@@ -14,23 +14,63 @@
         Ouvrir un PDF
         <input type="file" id="file-input" accept="application/pdf" hidden />
       </label>
+
+      <button id="load-engine-btn" class="ghost-btn" type="button">Activer la traduction</button>
+
+      <div class="lang-controls">
+        <label>
+          Source
+          <select id="source-lang"></select>
+        </label>
+        <label>
+          Cible
+          <select id="target-lang"></select>
+        </label>
+        <label>
+          Mode
+          <select id="hover-mode">
+            <option value="word">Mot (survol)</option>
+            <option value="sentence">Phrase (survol)</option>
+            <option value="paragraph">Paragraphe (survol)</option>
+            <option value="selection">Sélection libre</option>
+          </select>
+        </label>
+      </div>
+
       <div class="nav">
         <button id="prev" disabled>◀</button>
         <span id="page-info">Aucun document</span>
         <button id="next" disabled>▶</button>
       </div>
     </div>
+
+    <div id="engine-status" class="engine-status" hidden>
+      <div id="engine-progress-track">
+        <div id="engine-progress-bar"></div>
+      </div>
+      <span id="engine-status-text"></span>
+    </div>
   </header>
 
   <main>
     <div id="empty-state">
       <p>Choisis un fichier PDF pour commencer la lecture.</p>
+      <p class="hint">
+        Mode "survol" : passe la souris sur un mot / une phrase / un paragraphe.<br />
+        Mode "sélection libre" : sélectionne n'importe quel passage puis clique sur "Traduire".
+      </p>
     </div>
-    <canvas id="pdf-canvas" hidden></canvas>
+
+    <div id="page-container" hidden>
+      <canvas id="pdf-canvas"></canvas>
+      <div id="text-layer"></div>
+      <div id="translation-bubble" class="bubble" hidden></div>
+      <button id="selection-button" class="selection-btn" type="button" hidden>Traduire la sélection</button>
+    </div>
   </main>
 
   <!-- pdf.js (Mozilla, open source) — voir docs/handoff-technique.md -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script src="src/main.js"></script>
+  <script type="module" src="src/main.js"></script>
 </body>
 </html>

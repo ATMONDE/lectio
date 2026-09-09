@@ -20,33 +20,79 @@ body {
 
 header {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
+  flex-direction: column;
+  gap: 10px;
   padding: 16px 24px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
 }
 
+header .controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
 header h1 {
   font-size: 20px;
-  margin: 0;
+  margin: 0 16px 0 0;
 }
 
 .controls {
   display: flex;
   align-items: center;
   gap: 16px;
+  flex-wrap: wrap;
+}
+
+.file-btn,
+.ghost-btn {
+  padding: 8px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+  border: none;
 }
 
 .file-btn {
   background: var(--accent);
   color: white;
-  padding: 8px 14px;
+}
+
+.ghost-btn {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.ghost-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.lang-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #6b655d;
+}
+
+.lang-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lang-controls select {
+  border: 1px solid var(--border);
   border-radius: 6px;
-  cursor: pointer;
-  font-size: 14px;
+  padding: 4px 6px;
+  font-size: 13px;
+  background: var(--panel);
+  color: var(--text);
 }
 
 .nav {
@@ -69,6 +115,29 @@ header h1 {
   cursor: default;
 }
 
+.engine-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #6b655d;
+}
+
+#engine-progress-track {
+  width: 160px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+#engine-progress-bar {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
 main {
   display: flex;
   justify-content: center;
@@ -81,8 +150,85 @@ main {
   text-align: center;
 }
 
-#pdf-canvas {
-  max-width: 100%;
+#empty-state .hint {
+  font-size: 13px;
+  margin-top: 8px;
+  line-height: 1.6;
+}
+
+#page-container {
+  position: relative;
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.12);
   background: white;
+}
+
+#pdf-canvas {
+  display: block;
+  max-width: 100%;
+}
+
+/* Couche de mots réels, invisibles mais sélectionnables — superposée au
+   canvas (même technique que le vrai text layer de pdf.js). */
+#text-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.text-block {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: pointer;
+  user-select: text;
+}
+
+.text-block::selection {
+  background: rgba(217, 119, 87, 0.35);
+}
+
+.text-block:hover,
+.text-block:focus-visible {
+  background: rgba(217, 119, 87, 0.18);
+  border-radius: 2px;
+  outline: none;
+}
+
+#text-layer.selection-mode .text-block {
+  cursor: text;
+}
+
+#text-layer.selection-mode .text-block:hover {
+  background: transparent;
+}
+
+/* Bulle flottante de traduction (variante 1a retenue) */
+.bubble {
+  position: absolute;
+  max-width: 280px;
+  background: #1c1a17;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 8px 12px;
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  z-index: 10;
+}
+
+.bubble.bubble-error {
+  background: #7a2e22;
+}
+
+.selection-btn {
+  position: absolute;
+  z-index: 10;
+  background: var(--accent);
+  color: white;
+  border: none;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
 }
