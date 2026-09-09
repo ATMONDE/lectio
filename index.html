@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Lectio</title>
+<link rel="stylesheet" href="src/style.css" />
+</head>
+<body>
+  <header>
+    <h1>Lectio</h1>
+    <div class="controls">
+      <label class="file-btn">
+        Ouvrir un PDF
+        <input type="file" id="file-input" accept="application/pdf" hidden />
+      </label>
+      <div class="nav">
+        <button id="prev" disabled>◀</button>
+        <span id="page-info">Aucun document</span>
+        <button id="next" disabled>▶</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div id="empty-state">
+      <p>Choisis un fichier PDF pour commencer la lecture.</p>
+    </div>
+    <canvas id="pdf-canvas" hidden></canvas>
+  </main>
+
+  <!-- pdf.js (Mozilla, open source) — voir docs/handoff-technique.md -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>
