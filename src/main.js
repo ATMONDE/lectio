@@ -277,37 +277,45 @@ function renderNativeTextLayer(textContent, viewport) {
   });
 
   paragraphs.forEach((paragraph) => {
-    const paragraphText = paragraph.lines
-      .map((l) => l.str)
-      .join(" ")
-      .replace(/\s+/g, " ")
-      .trim();
-    const sentences = splitIntoSentences(paragraphText);
+    // Construction du texte du paragraphe ET de la position exacte (en
+    // caractères) de chaque mot dans ce texte, dans la même passe — voir
+    // "Fiabilité mot/phrase/paragraphe" dans docs/handoff-technique.md.
+    // L'ancienne version comptait les mots un par un pour deviner à quelle
+    // phrase chacun appartenait ; un simple point dans un nombre ou une
+    // abréviation suffisait à décaler ce compte et à rattacher un mot à
+    // la mauvaise phrase (parfois une ligne entière plus haut).
+    // Rattacher par position exacte élimine ce décalage.
+    let paragraphText = "";
+    const lineStarts = [];
+    paragraph.lines.forEach((line, i) => {
+      lineStarts.push(paragraphText.length);
+      paragraphText += line.str;
+      if (i < paragraph.lines.length - 1) paragraphText += " ";
+    });
 
-    let sentenceIndex = 0;
-    let wordsLeftInSentence = countWords(sentences[0]);
+    const sentences = splitIntoSentencesWithOffsets(paragraphText);
+    const paragraphDisplayText = paragraphText.trim();
 
-    paragraph.lines.forEach((line) => {
+    paragraph.lines.forEach((line, lineIndex) => {
       const tokens = line.str.split(/(\s+)/); // on garde les espaces pour le positionnement
       const totalChars = line.str.length || 1;
       let cursorX = line.left;
+      let withinLineOffset = 0;
 
       tokens.forEach((token) => {
         const tokenWidth = (token.length / totalChars) * line.width;
 
         if (token.trim()) {
-          while (wordsLeftInSentence <= 0 && sentenceIndex < sentences.length - 1) {
-            sentenceIndex += 1;
-            wordsLeftInSentence = countWords(sentences[sentenceIndex]);
-          }
+          const tokenStart = lineStarts[lineIndex] + withinLineOffset;
+          const sentence = findSentenceAt(sentences, tokenStart);
 
           const span = document.createElement("span");
           span.className = "text-block";
           span.textContent = token;
           span.tabIndex = 0;
           span.dataset.word = token;
-          span.dataset.sentence = sentences[sentenceIndex] || paragraphText;
-          span.dataset.paragraph = paragraphText;
+          span.dataset.sentence = sentence ? sentence.text : paragraphDisplayText;
+          span.dataset.paragraph = paragraphDisplayText;
           span.style.left = `${cursorX}px`;
           span.style.top = `${line.top}px`;
           span.style.width = `${tokenWidth}px`;
@@ -317,10 +325,9 @@ function renderNativeTextLayer(textContent, viewport) {
 
           attachHoverHandlers(span);
           textLayer.appendChild(span);
-
-          wordsLeftInSentence -= 1;
         }
 
+        withinLineOffset += token.length;
         cursorX += tokenWidth;
       });
     });
@@ -355,16 +362,22 @@ async function renderOcrTextLayer() {
   hideStatusBar();
 
   paragraphs.forEach((paragraph) => {
-    const sentences = splitIntoSentences(paragraph.text);
-    let sentenceIndex = 0;
-    let wordsLeftInSentence = countWords(sentences[0]);
+    // Même principe que renderNativeTextLayer() : position exacte en
+    // caractères plutôt que comptage de mots. paragraph.text (voir ocr.js)
+    // est la concaténation, dans l'ordre, de tous les mots de toutes les
+    // lignes, séparés par un espace simple — donc facile à reconstruire ici
+    // avec un curseur qu'on avance mot par mot.
+    const sentences = splitIntoSentencesWithOffsets(paragraph.text);
+    const paragraphDisplayText = paragraph.text.trim();
+
+    let cursor = 0;
+    const totalWords = paragraph.lines.reduce((sum, line) => sum + line.words.length, 0);
+    let wordIndex = 0;
 
     paragraph.lines.forEach((line) => {
       line.words.forEach((word) => {
-        while (wordsLeftInSentence <= 0 && sentenceIndex < sentences.length - 1) {
-          sentenceIndex += 1;
-          wordsLeftInSentence = countWords(sentences[sentenceIndex]);
-        }
+        const wordStart = cursor;
+        const sentence = findSentenceAt(sentences, wordStart);
 
         const span = document.createElement("span");
         span.className = "text-block";
@@ -375,8 +388,8 @@ async function renderOcrTextLayer() {
         span.textContent = word.text;
         span.tabIndex = 0;
         span.dataset.word = word.text;
-        span.dataset.sentence = sentences[sentenceIndex] || paragraph.text;
-        span.dataset.paragraph = paragraph.text;
+        span.dataset.sentence = sentence ? sentence.text : paragraphDisplayText;
+        span.dataset.paragraph = paragraphDisplayText;
         span.dataset.source = "ocr";
         span.dataset.confidence = String(word.confidence);
         span.style.left = `${word.left}px`;
@@ -389,7 +402,13 @@ async function renderOcrTextLayer() {
         attachHoverHandlers(span);
         textLayer.appendChild(span);
 
-        wordsLeftInSentence -= 1;
+        // Avance le curseur exactement comme paragraph.text a été
+        // construit (lines.map(l => l.text).join(" "), et
+        // l.text = words.map(w => w.text).join(" ")) : un espace après
+        // chaque mot, sauf après le tout dernier mot du paragraphe.
+        wordIndex += 1;
+        cursor += word.text.length;
+        if (wordIndex < totalWords) cursor += 1;
       });
     });
   });
@@ -434,18 +453,41 @@ function startWordCorrection(span) {
   input.select();
 }
 
-function splitIntoSentences(text) {
-  const parts = text
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return parts.length ? parts : [text];
+// Découpe un texte en phrases en gardant la position exacte (début/fin en
+// caractères) de chacune dans ce texte — condition nécessaire pour pouvoir
+// ensuite rattacher n'importe quel mot à SA phrase par simple comparaison
+// de position, sans dérive possible. Voir "Fiabilité mot/phrase/paragraphe"
+// dans docs/handoff-technique.md.
+function splitIntoSentencesWithOffsets(text) {
+  const sentences = [];
+  const boundaryRegex = /[.!?]+(?=\s|$)/g;
+  let start = 0;
+  let match;
+  while ((match = boundaryRegex.exec(text)) !== null) {
+    const end = match.index + match[0].length;
+    sentences.push({ text: text.slice(start, end).trim(), start, end });
+    start = end;
+  }
+  if (start < text.length) {
+    sentences.push({ text: text.slice(start).trim(), start, end: text.length });
+  }
+  return sentences.length ? sentences : [{ text: text.trim(), start: 0, end: text.length }];
 }
 
-function countWords(text) {
-  return text ? text.split(/\s+/).filter(Boolean).length : 0;
+// Retrouve la phrase à laquelle appartient une position (en caractères)
+// donnée — dernier repli sur la dernière phrase si l'arrondi de fin de
+// texte ne tombe pas exactement dans un intervalle.
+function findSentenceAt(sentences, offset) {
+  return sentences.find((s) => offset >= s.start && offset < s.end) || sentences[sentences.length - 1] || null;
 }
 
+// Déclenche la traduction au survol (souris, PC) ET au clic/tap (souris ET
+// tactile — voir "Support tactile" dans docs/handoff-technique.md : sur
+// téléphone/tablette il n'y a pas de "survol" possible, mouseenter/mouseleave
+// ne se déclenchent pas de façon fiable (souvent jamais) sur un tap. "click"
+// se déclenche de façon uniforme aussi bien pour un clic souris que pour un
+// tap tactile — c'est donc lui qui sert de déclencheur universel, en plus
+// (et pas à la place) du survol qui reste utile sur PC.
 function attachHoverHandlers(span) {
   span.addEventListener("mouseenter", () => {
     if (currentMode === "selection") return;
@@ -459,6 +501,15 @@ function attachHoverHandlers(span) {
       event.preventDefault();
       triggerTranslation(getTextForMode(span), span);
     }
+  });
+  // Déclencheur tactile/clic : en mode "sélection", on laisse la sélection
+  // de texte native faire son travail (voir plus bas et style.css) plutôt
+  // que de traduire un mot isolé au tap.
+  span.addEventListener("click", (event) => {
+    if (currentMode === "selection") return;
+    event.stopPropagation(); // ne pas déclencher aussi le listener "click" global qui ferme la bulle
+    clearTimeout(hoverTimer);
+    triggerTranslation(getTextForMode(span), span);
   });
   if (span.dataset.source === "ocr") {
     span.addEventListener("dblclick", (event) => {
@@ -483,16 +534,29 @@ modeSelect.addEventListener("change", () => {
 });
 
 // --- Mode "sélection libre" -------------------------------------------------
-document.addEventListener("mouseup", () => {
+// "selectionchange" (plutôt que "mouseup") est l'événement fiable pour
+// détecter la fin d'une sélection de texte quel que soit l'appareil :
+// souris (glisser-déposer), tactile (appui long puis glisser les poignées
+// de sélection), ou clavier (Maj + flèches). "mouseup" ne se déclenche pas
+// du tout pour une sélection tactile — c'est ce qui empêchait le mode
+// "sélection libre" de fonctionner sur téléphone. "selectionchange" se
+// déclenche en continu pendant qu'on ajuste la sélection : on debounce
+// pour ne réagir qu'une fois le geste terminé — voir "Support tactile"
+// dans docs/handoff-technique.md.
+let selectionCheckTimer = null;
+document.addEventListener("selectionchange", () => {
   if (currentMode !== "selection") return;
-  const selection = window.getSelection();
-  const text = selection.toString().trim();
+  clearTimeout(selectionCheckTimer);
+  selectionCheckTimer = setTimeout(() => {
+    const selection = window.getSelection();
+    const text = selection.toString().trim();
 
-  if (!text || !selection.anchorNode || !textLayer.contains(selection.anchorNode)) {
-    hideSelectionButton();
-    return;
-  }
-  showSelectionButton(selection, text);
+    if (!text || !selection.anchorNode || !textLayer.contains(selection.anchorNode)) {
+      hideSelectionButton();
+      return;
+    }
+    showSelectionButton(selection, text);
+  }, 150);
 });
 
 function showSelectionButton(selection, text) {

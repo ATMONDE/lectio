@@ -4,6 +4,8 @@ Lectio est une application de lecture de PDF avec **traduction interactive** : s
 
 Pensé pour la lecture d'articles, de cours et de documents dans une langue étrangère.
 
+**En ligne :** [lectio-ivory.vercel.app](https://lectio-ivory.vercel.app) — déployé sur Vercel, relié au dépôt GitHub : chaque `git push` sur `main` redéploie automatiquement (voir "Déploiement" plus bas).
+
 ## Fonctionnalités MVP
 
 - Import et lecture de PDF (texte natif + PDF scannés/images)
@@ -46,6 +48,12 @@ Le détail complet des décisions (y compris l'historique des deux mises à jour
 À la première traduction (ou via le bouton "Activer la traduction"), un modèle se télécharge une fois puis reste en cache — une barre de progression l'indique.
 
 Langues disponibles pour l'instant : anglais, français, espagnol, allemand (dans les deux sens). D'autres seront ajoutées au fur et à mesure qu'elles sont vérifiées — voir `docs/handoff-technique.md`.
+
+## Déploiement
+
+Le projet Vercel `lectio` est relié au dépôt GitHub `Djouldediallodalein/lectio` — un déploiement de production se relance automatiquement à chaque `git push` sur `main`, sans configuration (site 100% statique, aucune commande de build). URL de production : [lectio-ivory.vercel.app](https://lectio-ivory.vercel.app).
+
+C'est aussi là que tester l'installation PWA (étape 5) a du sens : `file://` (double-clic) et même Live Server en local suffisent pour lire/traduire, mais le service worker et le bouton "Installer" de Chrome ne s'activent que sur une vraie origine https — ce que Vercel fournit.
 
 ## Design
 

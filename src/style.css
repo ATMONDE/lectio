@@ -254,12 +254,23 @@ main {
   left: 0;
 }
 
+/* user-select: none par défaut (voir "Support tactile" dans
+   docs/handoff-technique.md) : en mode mot/phrase/paragraphe, un tap sur
+   un mot doit déclencher la traduction (voir attachHoverHandlers() dans
+   main.js), pas ouvrir le menu de sélection natif du navigateur mobile —
+   ce qui arrivait avec "user-select: text" partout, et empêchait le tap
+   de fonctionner correctement sur téléphone. touch-action: manipulation
+   réduit aussi le délai avant qu'un tap soit reconnu (pas d'attente pour
+   détecter un double-tap de zoom). Le mode "sélection libre" réactive les
+   deux ci-dessous. */
 .text-block {
   position: absolute;
   color: transparent;
   white-space: pre;
   cursor: pointer;
-  user-select: text;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
 }
 
 .text-block::selection {
@@ -283,8 +294,14 @@ main {
   outline-offset: 1px;
 }
 
+/* Mode "sélection libre" : ici, à l'inverse, on VEUT le comportement de
+   sélection de texte natif (souris glissée, ou appui long + poignées sur
+   tactile) — voir "Support tactile" dans docs/handoff-technique.md. */
 #text-layer.selection-mode .text-block {
   cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: auto;
 }
 
 #text-layer.selection-mode .text-block:hover {
