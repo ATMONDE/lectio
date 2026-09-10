@@ -47,10 +47,12 @@ let overlayBackgroundColor = "#f4f1f2"; // couleur de fond de la traduction plei
 
 getSetting("readingMode", readingMode).then((value) => {
   readingMode = value;
+  syncViewControlButtons();
 });
 getSetting("showThumbnails", showThumbnails).then((value) => {
   showThumbnails = value;
   thumbnailRail.hidden = !showThumbnails;
+  syncViewControlButtons();
 });
 getSetting("overlayBackgroundColor", overlayBackgroundColor).then((value) => {
   overlayBackgroundColor = value;
@@ -79,6 +81,8 @@ const targetLangSelect = document.getElementById("target-lang");
 const modeSelect = document.getElementById("hover-mode");
 const loadEngineBtn = document.getElementById("load-engine-btn");
 const translateDocBtn = document.getElementById("translate-doc-btn");
+const scrollModeToggleBtn = document.getElementById("scroll-mode-toggle-btn");
+const thumbnailsToggleBtn = document.getElementById("thumbnails-toggle-btn");
 const engineStatus = document.getElementById("engine-status");
 const engineProgressBar = document.getElementById("engine-progress-bar");
 const engineStatusText = document.getElementById("engine-status-text");
@@ -140,13 +144,36 @@ syncHeaderHeightVar();
 // navigateurs interdisent les service workers hors contexte sécurisé.
 // Voir "Lancer le projet" dans README.md (Live Server, ou le vrai
 // déploiement web) et docs/handoff-technique.md — section "Étape 5".
+const updateBanner = document.getElementById("update-banner");
+const updateReloadBtn = document.getElementById("update-reload-btn");
+
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker
       .register("./sw.js")
+      .then((registration) => {
+        // Filet de sécurité en plus du passage à "network-first" dans
+        // sw.js (voir "Correction du cache" dans docs/handoff-technique.md) :
+        // si un onglet reste ouvert longtemps, le navigateur peut détecter
+        // un sw.js mis à jour en arrière-plan sans que la page recharge
+        // d'elle-même — on propose alors un rechargement explicite plutôt
+        // que de laisser tourner une version de l'app potentiellement
+        // périmée sans que personne ne s'en rende compte.
+        registration.addEventListener("updatefound", () => {
+          const installingWorker = registration.installing;
+          if (!installingWorker) return;
+          installingWorker.addEventListener("statechange", () => {
+            if (installingWorker.state === "installed" && navigator.serviceWorker.controller) {
+              updateBanner.hidden = false;
+            }
+          });
+        });
+      })
       .catch((err) => console.warn("Service worker non enregistré (normal en file://) :", err));
   });
 }
+
+updateReloadBtn.addEventListener("click", () => window.location.reload());
 
 // Précharge silencieusement les modèles anglais↔français dès que l'app
 // tourne réellement installée (comme les packs de langue téléchargés une
@@ -457,7 +484,46 @@ function switchReadingMode(newMode) {
   saveSetting("readingMode", readingMode).catch((err) =>
     console.error("Sauvegarde du mode de lecture impossible :", err)
   );
+  syncViewControlButtons();
   if (pdfDoc) openViewer(1);
+}
+
+// Reflète l'état courant (mode de lecture, miniatures) sur les boutons de
+// la barre d'outils — voir "Visibilité des réglages" dans
+// docs/handoff-technique.md : ces deux réglages doivent être accessibles
+// en un clic, sans passer par le panneau "Réglages", donc rester
+// synchronisés avec lui dans les deux sens (l'un ou l'autre peut changer
+// l'état en premier).
+function syncViewControlButtons() {
+  scrollModeToggleBtn.setAttribute("aria-pressed", String(readingMode === "scroll"));
+  thumbnailsToggleBtn.setAttribute("aria-pressed", String(showThumbnails));
+}
+
+scrollModeToggleBtn.addEventListener("click", () => {
+  switchReadingMode(readingMode === "scroll" ? "paged" : "scroll");
+});
+thumbnailsToggleBtn.addEventListener("click", () => {
+  toggleThumbnailRail(!showThumbnails);
+});
+
+// Choisit l'échelle de rendu pdf.js d'après la largeur réellement
+// disponible pour la lecture (colonne de miniatures déduite, marges
+// comprises) — voir "Alignement mobile" dans docs/handoff-technique.md.
+// 1.5 reste le plafond (c'est l'échelle "de conception" utilisée depuis le
+// début, cf. les maquettes) : sur un écran large, le rendu est identique
+// à avant. Sur un écran plus étroit que ça (n'importe quel téléphone),
+// l'échelle diminue pour que le PDF tienne exactement dans l'espace
+// disponible — la vraie résolution du canvas correspond alors toujours à
+// sa taille affichée, donc la couche de texte transparente (positionnée en
+// pixels à cette même échelle) reste parfaitement alignée avec le texte
+// visible, contrairement à l'ancienne approche qui laissait le CSS
+// (`max-width: 100%`) rétrécir visuellement un canvas plus grand que
+// l'écran sans jamais recalculer la position des mots.
+const DESIGN_SCALE_CAP = 1.5;
+function computeRenderScale(nativePageWidth) {
+  const availableWidth = pagesScroll.clientWidth || window.innerWidth || nativePageWidth;
+  const usableWidth = Math.max(200, availableWidth - 4);
+  return Math.min(DESIGN_SCALE_CAP, usableWidth / nativePageWidth);
 }
 
 // --- Rendu d'une page dans son ".page-wrapper" (texte natif ou OCR) -------
@@ -480,7 +546,13 @@ async function renderPageIntoWrapper(num, wrapper) {
 
   try {
     const page = await pdfDoc.getPage(num);
-    const scale = 1.5;
+    // Échelle de rendu calculée à partir de la largeur réellement
+    // disponible (plutôt qu'une échelle fixe suivie d'un rétrécissement en
+    // CSS) — voir computeRenderScale() : condition nécessaire pour que la
+    // couche de texte transparente reste alignée avec le texte visible sur
+    // petit écran (voir "Alignement mobile" dans docs/handoff-technique.md).
+    const nativeViewport = page.getViewport({ scale: 1 });
+    const scale = computeRenderScale(nativeViewport.width);
     const viewport = page.getViewport({ scale });
 
     pdfCanvas.width = viewport.width;
@@ -1309,6 +1381,7 @@ function toggleThumbnailRail(show) {
     console.error("Sauvegarde du réglage miniatures impossible :", err)
   );
   thumbnailRail.hidden = !show;
+  syncViewControlButtons();
   if (show && pdfDoc && thumbnailRail.childElementCount === 0) {
     buildThumbnails();
   }

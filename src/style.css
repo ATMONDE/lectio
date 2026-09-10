@@ -39,6 +39,43 @@ body {
   color: var(--text);
 }
 
+/* Bandeau "nouvelle version" (voir index.html). Volontairement PAS
+   "sticky" comme <header> juste après lui : deux éléments sticky
+   consécutifs se chevaucheraient (chacun se colle à top:0 indépendamment,
+   sans tenir compte de la hauteur de l'autre) sauf à décaler leur "top"
+   l'un par rapport à l'autre — inutile ici, ce bandeau n'a besoin d'être
+   vu qu'une fois, juste après le chargement de la page. */
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 16px;
+  background: var(--accent);
+  color: white;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.update-banner[hidden] {
+  display: none;
+}
+
+.update-banner button {
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  background: rgba(255, 255, 255, 0.15);
+  color: white;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
 /* position: sticky (plutôt qu'un simple élément en tête de page normale) :
    remarque du 10/09/2026 — en défilant un long document, la barre
    d'outils ne doit ni remonter hors champ ni disparaître. sticky la
@@ -613,6 +650,21 @@ main {
   color: var(--accent-dark);
 }
 
+/* Mode de lecture / miniatures activés depuis la barre d'outils (étape 6) —
+   même traitement "chip accent" que les autres boutons à état actif de
+   l'app (langue cible, "Traduire tout le document"). */
+.icon-btn[aria-pressed="true"] {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--accent-dark);
+}
+
+.view-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .side-panel-body {
   padding: 16px 18px;
   overflow-y: auto;
@@ -814,4 +866,61 @@ main {
 .settings-color-row span {
   font-size: 13px;
   color: var(--text-muted);
+}
+
+/* --- Passe responsive (étape 6, le 10/09/2026) --------------------------
+   L'app doit rester utilisable sur n'importe quelle taille d'écran — voir
+   "Passe responsive" dans docs/handoff-technique.md. Le contenu principal
+   (canvas + couche de texte) s'adapte déjà dynamiquement en JS
+   (computeRenderScale() dans main.js) ; ce qui suit couvre la mise en
+   page autour de lui : la colonne de miniatures, les marges, et la bulle
+   de traduction sur les très petits écrans. 700px correspond à peu près
+   à la limite téléphone/tablette portrait. */
+@media (max-width: 700px) {
+  main {
+    padding: 16px 10px;
+  }
+
+  .viewer {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* Colonne verticale sticky → bandeau horizontal défilant en haut du
+     contenu : une colonne de 110px prise sur la largeur d'un téléphone
+     laisserait bien trop peu de place pour lire le PDF lui-même. */
+  .thumbnail-rail {
+    position: static;
+    width: 100%;
+    max-height: none;
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: visible;
+  }
+
+  .thumb-item {
+    flex-shrink: 0;
+    width: 62px;
+  }
+
+  header {
+    padding: 10px 14px;
+  }
+
+  header h1 {
+    font-size: 17px;
+    margin-right: 8px;
+  }
+
+  .lang-controls {
+    gap: 8px;
+  }
+}
+
+/* Sur les très petits écrans, la bulle (largeur fixe de 280px) peut
+   dépasser du viewport — on la borne à sa largeur réelle disponible. */
+@media (max-width: 360px) {
+  .bubble {
+    max-width: calc(100vw - 24px);
+  }
 }

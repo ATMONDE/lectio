@@ -23,6 +23,14 @@
 <link rel="stylesheet" href="src/style.css" />
 </head>
 <body>
+  <!-- Bandeau "nouvelle version" (étape 6, correction du cache — voir
+       docs/handoff-technique.md) : filet de sécurité en plus du passage à
+       "network-first" dans sw.js, pour le cas où un onglet resterait
+       ouvert longtemps avec un ancien service worker actif. -->
+  <div id="update-banner" class="update-banner" role="status" aria-live="polite" hidden>
+    <span>Une nouvelle version de Lectio est disponible.</span>
+    <button id="update-reload-btn" type="button">Recharger</button>
+  </div>
   <header>
     <h1>Lectio</h1>
     <div class="controls">
@@ -60,6 +68,33 @@
         <button id="prev" disabled aria-label="Page précédente">◀</button>
         <span id="page-info">Aucun document</span>
         <button id="next" disabled aria-label="Page suivante">▶</button>
+      </div>
+
+      <!-- Accès direct depuis la barre d'outils (étape 6) : les réglages
+           détaillés restent dans "Réglages", mais ces deux-là doivent être
+           accessibles en un clic, sans ouvrir un panneau — voir
+           docs/handoff-technique.md, "Visibilité des réglages". -->
+      <div class="view-controls">
+        <button
+          id="scroll-mode-toggle-btn"
+          class="icon-btn"
+          type="button"
+          aria-pressed="false"
+          title="Basculer entre page par page et défilement continu"
+          aria-label="Basculer entre page par page et défilement continu"
+        >
+          ⇕
+        </button>
+        <button
+          id="thumbnails-toggle-btn"
+          class="icon-btn"
+          type="button"
+          aria-pressed="false"
+          title="Afficher ou masquer la colonne de miniatures"
+          aria-label="Afficher ou masquer la colonne de miniatures"
+        >
+          ▥
+        </button>
       </div>
 
       <div class="panel-controls">
