@@ -32,6 +32,9 @@
       </label>
 
       <button id="load-engine-btn" class="ghost-btn" type="button">Activer la traduction</button>
+      <button id="translate-doc-btn" class="ghost-btn" type="button" aria-pressed="false" disabled>
+        Traduire tout le document
+      </button>
 
       <div class="lang-controls">
         <label>
@@ -82,13 +85,23 @@
         Mode "sélection libre" : sélectionne n'importe quel passage puis clique sur "Traduire".<br />
         Page scannée (image) ? La reconnaissance de texte (OCR) se lance automatiquement — les mots
         incertains sont soulignés en pointillés, double-clique pour les corriger.<br />
-        Les documents que tu ouvres sont sauvegardés automatiquement dans ta <strong>Bibliothèque</strong>.
+        Les documents que tu ouvres sont sauvegardés automatiquement dans ta <strong>Bibliothèque</strong>.<br />
+        Le mode de lecture (page par page ou défilement continu), la colonne de miniatures et la couleur de la
+        traduction plein document se règlent dans <strong>Réglages</strong>.
       </p>
     </div>
 
-    <div id="page-container" hidden>
-      <canvas id="pdf-canvas"></canvas>
-      <div id="text-layer"></div>
+    <!-- Étape 6 (lecture au défilement + miniatures) : #viewer remplace
+         l'ancien #page-container unique. #pages-scroll contient un ou
+         plusieurs ".page-wrapper" selon le mode de lecture (voir
+         docs/handoff-technique.md, "Lecture au défilement continu"). La
+         bulle et le bouton de sélection sont maintenant positionnés en
+         position:fixed (coordonnées écran, pas coordonnées document) —
+         ça évite d'avoir à recalculer un décalage de scroll à chaque
+         fois, et ça marche pareil qu'il y ait une ou cent pages. -->
+    <div id="viewer" class="viewer" hidden>
+      <aside id="thumbnail-rail" class="thumbnail-rail" hidden aria-label="Miniatures des pages"></aside>
+      <div id="pages-scroll" class="pages-scroll"></div>
       <div id="translation-bubble" class="bubble" role="status" aria-live="polite" hidden>
         <div id="bubble-text"></div>
         <button id="bubble-highlight-btn" class="bubble-highlight-btn" type="button" hidden>☆ Surligner</button>
@@ -98,7 +111,7 @@
   </main>
 
   <!-- Panneau latéral : bibliothèque, surlignages, réglages (étape 4) -->
-  <aside id="side-panel" class="side-panel" hidden>
+  <aside id="side-panel" class="side-panel" hidden aria-label="Panneau d'actions">
     <div class="side-panel-header">
       <h2 id="side-panel-title"></h2>
       <button id="side-panel-close" class="icon-btn" type="button" aria-label="Fermer">✕</button>

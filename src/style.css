@@ -39,6 +39,14 @@ body {
   color: var(--text);
 }
 
+/* position: sticky (plutôt qu'un simple élément en tête de page normale) :
+   remarque du 10/09/2026 — en défilant un long document, la barre
+   d'outils ne doit ni remonter hors champ ni disparaître. sticky la
+   maintient en haut de l'écran quel que soit le défilement, dans les deux
+   modes de lecture (page par page ou continu) — voir "Barre d'outils
+   fixe" dans docs/handoff-technique.md. Le fond opaque (déjà présent) est
+   indispensable ici : sans lui, le contenu défilerait visuellement au
+   travers de la barre. */
 header {
   display: flex;
   flex-direction: column;
@@ -46,6 +54,9 @@ header {
   padding: 14px 24px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 30;
 }
 
 header .controls {
@@ -96,6 +107,15 @@ header h1 {
 .ghost-btn:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* Bouton "Traduire tout le document" activé — même traitement "chip
+   accent" que la langue cible, pour signaler clairement l'état "actif"
+   sans dépendre que d'un changement de texte. */
+.ghost-btn[aria-pressed="true"] {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--accent-dark);
 }
 
 .lang-controls {
@@ -213,6 +233,91 @@ main {
   padding: 32px;
 }
 
+/* --- Étape 6 : lecture au défilement + colonne de miniatures ------------
+   #viewer remplace l'ancien #page-container unique. Le document reste un
+   scroll de page normal (pas un conteneur à hauteur fixe) : c'est ce qui
+   permet à <header> de rester "sticky" simplement, dans les deux modes de
+   lecture. Voir "Lecture au défilement continu" dans
+   docs/handoff-technique.md. */
+.viewer {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  width: 100%;
+}
+
+.viewer[hidden] {
+  display: none;
+}
+
+/* Colonne de miniatures : sticky elle aussi (top calculé en JS depuis la
+   vraie hauteur de <header>, via la variable --header-height) pour rester
+   visible pendant qu'on lit, avec son propre défilement interne si elle
+   est plus grande que l'écran. */
+.thumbnail-rail {
+  position: sticky;
+  top: calc(var(--header-height, 96px) + 16px);
+  max-height: calc(100vh - var(--header-height, 96px) - 32px);
+  overflow-y: auto;
+  width: 110px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.thumbnail-rail[hidden] {
+  display: none;
+}
+
+.thumb-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  background: none;
+  font-family: inherit;
+}
+
+.thumb-item:hover {
+  background: var(--accent-tint-soft);
+}
+
+.thumb-item.thumb-active {
+  border-color: var(--accent);
+}
+
+.thumb-canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 0.72; /* estimation avant rendu réel — voir renderThumbnail() */
+  background: var(--accent-tint-soft);
+  box-shadow: 0 2px 6px -2px var(--shadow);
+  border-radius: 2px;
+}
+
+.thumb-item span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.pages-scroll {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+
 #empty-state {
   color: var(--text-muted);
   margin-top: 60px;
@@ -233,7 +338,10 @@ main {
   color: var(--text-label);
 }
 
-#page-container {
+/* Un ".page-wrapper" par page (un seul en mode "page par page", un par
+   page du document en mode "défilement continu" — voir "Lecture au
+   défilement continu" dans docs/handoff-technique.md). */
+.page-wrapper {
   position: relative;
   border-radius: 6px;
   box-shadow: 0 20px 50px -28px var(--shadow);
@@ -241,14 +349,46 @@ main {
   border: 1px solid var(--border);
 }
 
-#pdf-canvas {
+/* Page pas encore rendue (défilement continu : rendu différé jusqu'à ce
+   qu'elle approche de l'écran, voir renderPageIntoWrapper()) — évite de
+   rendre les 200 pages d'un document dès l'ouverture. */
+.page-wrapper.page-pending {
+  min-height: 500px;
+  width: 375px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.page-loading {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.pdf-canvas {
   display: block;
   max-width: 100%;
 }
 
+/* Couche de traduction plein document (étape 6) : dessinée entre le
+   canvas du PDF et la couche de mots — voir "Traduction plein document"
+   dans docs/handoff-technique.md. pointer-events: none pour ne jamais
+   intercepter les clics/taps destinés à .text-layer au-dessus. */
+.overlay-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 100%;
+  pointer-events: none;
+}
+
+.overlay-canvas[hidden] {
+  display: none;
+}
+
 /* Couche de mots réels, invisibles mais sélectionnables — superposée au
    canvas (même technique que le vrai text layer de pdf.js). */
-#text-layer {
+.text-layer {
   position: absolute;
   top: 0;
   left: 0;
@@ -297,14 +437,14 @@ main {
 /* Mode "sélection libre" : ici, à l'inverse, on VEUT le comportement de
    sélection de texte natif (souris glissée, ou appui long + poignées sur
    tactile) — voir "Support tactile" dans docs/handoff-technique.md. */
-#text-layer.selection-mode .text-block {
+.text-layer.selection-mode .text-block {
   cursor: text;
   user-select: text;
   -webkit-user-select: text;
   touch-action: auto;
 }
 
-#text-layer.selection-mode .text-block:hover {
+.text-layer.selection-mode .text-block:hover {
   background: transparent;
 }
 
@@ -327,9 +467,15 @@ main {
 
 /* Bulle flottante de traduction — variante "1a" retenue dans les
    maquettes : fond accent, texte blanc, petite pointe vers le passage
-   survolé. */
+   survolé.
+   position: fixed (coordonnées écran) plutôt qu'absolute (coordonnées
+   document) depuis l'étape 6 : avec plusieurs ".page-wrapper" possibles
+   (mode défilement continu), calculer une position "absolute" correcte
+   demanderait de connaître le décalage de scroll de tout le document ;
+   en "fixed", getBoundingClientRect() de l'élément survolé/cliqué donne
+   déjà la bonne position écran directement, quel que soit le mode. */
 .bubble {
-  position: absolute;
+  position: fixed;
   max-width: 280px;
   background: var(--accent);
   color: white;
@@ -368,7 +514,7 @@ main {
 }
 
 .selection-btn {
-  position: absolute;
+  position: fixed;
   z-index: 10;
   background: var(--accent);
   color: white;
@@ -419,7 +565,12 @@ main {
   background: var(--panel);
   border-left: 1px solid var(--border);
   box-shadow: -20px 0 50px -28px var(--shadow);
-  z-index: 20;
+  /* Doit rester au-dessus de <header> (position: sticky, z-index: 30
+     depuis l'étape 6 — voir plus haut) : sinon, une fois la barre d'outils
+     rendue "sticky", elle se plaçait dans son propre contexte d'empilement
+     par-dessus ce panneau et interceptait les clics destinés à son bouton
+     de fermeture. Corrigé le 10/09/2026. */
+  z-index: 40;
   display: flex;
   flex-direction: column;
 }
@@ -602,4 +753,65 @@ main {
   border: none;
   border-top: 1px solid var(--border);
   margin: 6px 0;
+}
+
+/* Réglages d'interface ajoutés à l'étape 6 (mode de lecture, miniatures,
+   couleur de la traduction plein document) — voir docs/handoff-technique.md. */
+.settings-radio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-radio-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.settings-radio-option input[type="radio"] {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+
+.settings-checkbox-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.settings-checkbox-option input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+
+.settings-color-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-color-row input[type="color"] {
+  width: 36px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  cursor: pointer;
+  background: none;
+}
+
+.settings-color-row span {
+  font-size: 13px;
+  color: var(--text-muted);
 }

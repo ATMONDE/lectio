@@ -8,13 +8,15 @@ Pensé pour la lecture d'articles, de cours et de documents dans une langue étr
 
 ## Fonctionnalités MVP
 
-- Import et lecture de PDF (texte natif + PDF scannés/images)
-- Traduction interactive avec 4 modes : mot, phrase, paragraphe (au survol) ou sélection libre d'un passage
+- Import et lecture de PDF (texte natif + PDF scannés/images), page par page ou en défilement continu (au choix, dans "Réglages")
+- Traduction interactive avec 4 modes : mot, phrase, paragraphe (au survol/tap) ou sélection libre d'un passage — tactile et souris
+- Traduction plein document en un clic : sur-couche non destructive qui recouvre chaque ligne de sa traduction (couleur réglable), sans jamais modifier le PDF d'origine
+- Colonne de miniatures optionnelle pour naviguer dans tout le document d'un coup d'œil
 - 100% côté client : aucun serveur de traduction, aucune clé API, gratuit à tout volume
 - OCR automatique pour les pages scannées (aucun texte natif détecté), avec correction manuelle des mots incertains
 - Surlignages et notes personnelles sur les blocs de texte
-- Bibliothèque de documents, historique de lecture, réglages
-- Application installable (PWA) sur PC et mobile, utilisable hors connexion pour la lecture
+- Bibliothèque de documents, historique de lecture, réglages (mode de lecture, miniatures, seuil OCR, couleur de traduction)
+- Application installable (PWA) sur PC et mobile (Android), utilisable hors connexion pour la lecture — sur iPhone, l'installation passe par Safari (limitation d'Apple, voir `docs/handoff-technique.md`)
 - Aucun compte requis pour le MVP — tout reste sur l'appareil (IndexedDB)
 
 ## Stack technique (MVP à 0 €, même à l'échelle)
@@ -39,7 +41,8 @@ Le détail complet des décisions (y compris l'historique des deux mises à jour
 3. ✅ OCR sur les pages scannées (Tesseract.js) — détection automatique, correction manuelle des mots incertains.
 4. ✅ Bibliothèque de documents (IndexedDB, reprise de lecture), surlignages, réglages (seuil OCR configurable).
 5. ✅ PWA installable (manifest + service worker) + préchargement automatique anglais↔français à l'installation.
-6. (Post-MVP) Comptes utilisateurs + synchronisation multi-appareils, si le besoin est confirmé par les premiers utilisateurs.
+6. ✅ Lecture au défilement continu, colonne de miniatures, traduction plein document (sur-couche), réglages d'interface — voir "Étape 6" dans `docs/handoff-technique.md`.
+7. (Post-MVP) Comptes utilisateurs + synchronisation multi-appareils, si le besoin est confirmé par les premiers utilisateurs.
 
 ## Lancer le projet
 

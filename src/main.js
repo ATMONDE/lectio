@@ -1,10 +1,12 @@
 // Étape 1 (lecteur PDF de base) + Étape 2 (traduction interactive) +
-// Étape 3 (OCR) + Étape 4 (bibliothèque, surlignages, réglages) —
-// voir docs/handoff-technique.md pour la roadmap complète.
+// Étape 3 (OCR) + Étape 4 (bibliothèque, surlignages, réglages) +
+// Étape 5 (PWA) + Étape 6 (lecture au défilement, miniatures, traduction
+// plein document) — voir docs/handoff-technique.md pour la roadmap complète.
 //
 // Traduction : 100% côté client via src/translate.js. Quatre modes :
 // mot / phrase / paragraphe (au survol) et sélection libre (surligner un
-// passage puis cliquer "Traduire").
+// passage puis cliquer "Traduire"), plus un mode "traduire tout le
+// document" qui recouvre chaque ligne du PDF de sa traduction (étape 6).
 
 import { translateText, loadEngine, isEngineReady, LANGUAGES } from "./translate.js";
 import { recognizeCanvas } from "./ocr.js";
@@ -35,21 +37,40 @@ getSetting("ocrConfidenceThreshold", OCR_CONFIDENCE_THRESHOLD).then((value) => {
   OCR_CONFIDENCE_THRESHOLD = value;
 });
 
+// --- Réglages d'interface (étape 6) — voir "Réglages d'interface" dans
+// docs/handoff-technique.md. Restaurés depuis IndexedDB dès que possible,
+// comme le seuil OCR ci-dessus ; des valeurs par défaut raisonnables sont
+// utilisées en attendant (et si aucun réglage n'a jamais été sauvegardé). ---
+let readingMode = "paged"; // "paged" (page par page, flèches) | "scroll" (défilement continu)
+let showThumbnails = false; // colonne de miniatures à gauche
+let overlayBackgroundColor = "#f4f1f2"; // couleur de fond de la traduction plein document — même défaut que --bg
+
+getSetting("readingMode", readingMode).then((value) => {
+  readingMode = value;
+});
+getSetting("showThumbnails", showThumbnails).then((value) => {
+  showThumbnails = value;
+  thumbnailRail.hidden = !showThumbnails;
+});
+getSetting("overlayBackgroundColor", overlayBackgroundColor).then((value) => {
+  overlayBackgroundColor = value;
+});
+
 pdfjsLib.GlobalWorkerOptions.workerSrc =
   "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 
 const HOVER_DEBOUNCE_MS = 200;
 const TRANSLATE_TIMEOUT_MS = 20000; // filet de sécurité : jamais bloqué en silence
 
+const header = document.querySelector("header");
 const fileInput = document.getElementById("file-input");
-const canvas = document.getElementById("pdf-canvas");
-const ctx = canvas.getContext("2d");
 const prevBtn = document.getElementById("prev");
 const nextBtn = document.getElementById("next");
 const pageInfo = document.getElementById("page-info");
 const emptyState = document.getElementById("empty-state");
-const pageContainer = document.getElementById("page-container");
-const textLayer = document.getElementById("text-layer");
+const viewer = document.getElementById("viewer");
+const thumbnailRail = document.getElementById("thumbnail-rail");
+const pagesScroll = document.getElementById("pages-scroll");
 const bubble = document.getElementById("translation-bubble");
 const bubbleText = document.getElementById("bubble-text");
 const bubbleHighlightBtn = document.getElementById("bubble-highlight-btn");
@@ -57,6 +78,7 @@ const sourceLangSelect = document.getElementById("source-lang");
 const targetLangSelect = document.getElementById("target-lang");
 const modeSelect = document.getElementById("hover-mode");
 const loadEngineBtn = document.getElementById("load-engine-btn");
+const translateDocBtn = document.getElementById("translate-doc-btn");
 const engineStatus = document.getElementById("engine-status");
 const engineProgressBar = document.getElementById("engine-progress-bar");
 const engineStatusText = document.getElementById("engine-status-text");
@@ -77,8 +99,40 @@ let currentDocumentId = null; // id du document ouvert (bibliothèque, étape 4)
 let currentDocMeta = null; // métadonnées en mémoire, synchronisées avec IndexedDB
 let lastTranslation = null; // { sourceText, translatedText, sourceLang, targetLang, page } — pour "☆ Surligner"
 
+// État par page (étape 6) : Map<numéro de page, { rendered, lines, overlayCanvas,
+// translatedLines, overlayLangKey }> — voir "Lecture au défilement continu" et
+// "Traduction plein document" dans docs/handoff-technique.md. Réinitialisé à
+// chaque ouverture de document (openViewer()), pas à chaque navigation, pour
+// que la traduction plein document reste en cache quand on revient sur une
+// page déjà traduite.
+let pageState = new Map();
+let fullDocTranslationEnabled = false;
+let overlayChain = Promise.resolve(); // sérialise les traductions plein document (une page/ligne à la fois)
+
+let renderObserver = null; // déclenche le rendu d'une page qui approche de l'écran (mode défilement)
+let visibleObserver = null; // détecte quelle page est actuellement affichée (mode défilement)
+let thumbObserver = null; // rend chaque miniature seulement quand elle approche de la colonne
+// Pendant un défilement programmatique (clic sur une miniature, ◀/▶,
+// "Aller à la page"…), la page cible traverse temporairement l'écran —
+// visibleObserver la croiserait sinon en cours de route et écraserait la
+// page qu'on vient de demander avec une page intermédiaire, juste avant
+// que l'animation n'arrive à destination. Ce drapeau fait taire
+// visibleObserver le temps du défilement ; voir scrollToWrapper().
+let suppressVisibilityTracking = false;
+
 populateLanguageSelects();
 restoreLanguagePrefs();
+
+// La colonne de miniatures est "sticky" sous la barre d'outils — sa
+// position et sa hauteur dépendent de la vraie hauteur de <header>, qui
+// change selon la largeur d'écran (les contrôles passent à la ligne). On la
+// republie dans une variable CSS à chaque changement de taille plutôt que
+// de deviner une valeur fixe — voir docs/handoff-technique.md.
+function syncHeaderHeightVar() {
+  document.documentElement.style.setProperty("--header-height", `${header.offsetHeight}px`);
+}
+new ResizeObserver(syncHeaderHeightVar).observe(header);
+syncHeaderHeightVar();
 
 // --- PWA : installabilité + préchargement hors-ligne (étape 5) -----------
 // L'enregistrement échoue silencieusement si l'app est ouverte en simple
@@ -150,7 +204,6 @@ fileInput.addEventListener("change", async (event) => {
     const bufferForStorage = arrayBuffer.slice(0);
 
     pdfDoc = await pdfjsLib.getDocument({ data: bufferForPdf }).promise;
-    currentPage = 1;
 
     currentDocumentId = crypto.randomUUID();
     currentDocMeta = {
@@ -162,12 +215,7 @@ fileInput.addEventListener("change", async (event) => {
       lastOpenedAt: Date.now(),
     };
 
-    emptyState.hidden = true;
-    pageContainer.hidden = false;
-    prevBtn.disabled = false;
-    nextBtn.disabled = false;
-
-    await renderPage(currentPage);
+    await openViewer(1);
 
     // Sauvegarde en bibliothèque (étape 4) — en arrière-plan, ne bloque pas
     // la lecture : un échec ici (quota, mode privé…) ne doit pas empêcher
@@ -184,68 +232,292 @@ fileInput.addEventListener("change", async (event) => {
   }
 });
 
-prevBtn.addEventListener("click", () => {
-  if (pdfDoc && currentPage > 1) {
-    currentPage -= 1;
-    renderPage(currentPage);
-  }
-});
-nextBtn.addEventListener("click", () => {
-  if (pdfDoc && currentPage < pdfDoc.numPages) {
-    currentPage += 1;
-    renderPage(currentPage);
-  }
-});
+prevBtn.addEventListener("click", () => goToPage(currentPage - 1));
+nextBtn.addEventListener("click", () => goToPage(currentPage + 1));
 
-async function renderPage(num) {
+// --- Étape 6 : ouverture/reconstruction complète du visualiseur -----------
+// Point d'entrée commun à l'import d'un PDF et à l'ouverture depuis la
+// bibliothèque, ET au changement de mode de lecture (qui doit repartir de
+// zéro à la page 1 — consigne explicite du 10/09/2026, voir
+// "Lecture au défilement continu" dans docs/handoff-technique.md). Construit
+// soit une seule page (mode "paged"), soit toutes les pages du document en
+// rendu différé (mode "scroll").
+async function openViewer(startPage) {
+  teardownObservers();
+  pageState = new Map();
+  pagesScroll.innerHTML = "";
+  thumbnailRail.innerHTML = "";
   hideBubble();
   hideSelectionButton();
   hideStatusBar();
 
-  const page = await pdfDoc.getPage(num);
-  const scale = 1.5;
-  const viewport = page.getViewport({ scale });
+  emptyState.hidden = true;
+  viewer.hidden = false;
 
-  canvas.width = viewport.width;
-  canvas.height = viewport.height;
-  pageContainer.style.width = viewport.width + "px";
-  pageContainer.style.height = viewport.height + "px";
+  // La traduction plein document est spécifique au document ouvert (les
+  // traductions en cache ne concernent que lui) — on repart désactivé à
+  // chaque nouvelle ouverture plutôt que de laisser une sur-couche d'un
+  // autre PDF potentiellement encore visible en mémoire.
+  fullDocTranslationEnabled = false;
+  translateDocBtn.disabled = false;
+  translateDocBtn.setAttribute("aria-pressed", "false");
 
-  await page.render({ canvasContext: ctx, viewport }).promise;
+  currentPage = Math.min(Math.max(1, startPage), pdfDoc.numPages);
 
-  const textContent = await page.getTextContent();
-  const hasNativeText = textContent.items.some((item) => item.str && item.str.trim());
+  if (readingMode === "scroll") {
+    for (let num = 1; num <= pdfDoc.numPages; num += 1) {
+      pagesScroll.appendChild(buildPageWrapper(num));
+    }
+    setupScrollModeObservers();
 
-  textLayer.innerHTML = "";
-  textLayer.style.width = viewport.width + "px";
-  textLayer.style.height = viewport.height + "px";
-
-  if (hasNativeText) {
-    renderNativeTextLayer(textContent, viewport);
+    const startWrapper = pagesScroll.querySelector(`.page-wrapper[data-page-num="${currentPage}"]`);
+    if (startWrapper) {
+      renderObserver.unobserve(startWrapper);
+      await renderPageIntoWrapper(currentPage, startWrapper);
+      if (currentPage > 1) scrollToWrapper(startWrapper, { behavior: "auto" });
+    }
   } else {
-    // Pas de texte natif → probablement une page scannée : on passe à
-    // l'OCR (étape 3, voir docs/handoff-technique.md).
-    await renderOcrTextLayer();
+    const wrapper = buildPageWrapper(currentPage);
+    pagesScroll.appendChild(wrapper);
+    await renderPageIntoWrapper(currentPage, wrapper);
   }
 
-  pageInfo.textContent = `Page ${num} / ${pdfDoc.numPages}`;
+  if (showThumbnails) buildThumbnails();
 
-  // Progression de lecture (bibliothèque, étape 4) — couvre les trois cas
-  // d'appel de renderPage() : import, navigation ◀/▶, ouverture depuis la
-  // bibliothèque, puisque currentDocMeta est déjà à jour dans chaque cas.
-  if (currentDocMeta && currentDocumentId) {
-    currentDocMeta.lastPage = num;
-    currentDocMeta.lastOpenedAt = Date.now();
-    saveDocument(currentDocMeta).catch((err) =>
-      console.error("Mise à jour de la progression de lecture impossible :", err)
-    );
+  updatePageInfo();
+  updateNavButtons();
+  highlightActiveThumbnail(currentPage);
+}
+
+// Change de page : navigation ◀/▶, clic sur une miniature, ou "Aller à la
+// page" depuis un surlignage. Fonctionne pareil dans les deux modes de
+// lecture — en mode "défilement continu", ça défile jusqu'à la page plutôt
+// que de reconstruire l'affichage.
+async function goToPage(num) {
+  if (!pdfDoc) return;
+  const clamped = Math.min(Math.max(1, num), pdfDoc.numPages);
+  hideBubble();
+  hideSelectionButton();
+
+  if (readingMode === "paged") {
+    if (clamped === currentPage && pagesScroll.childElementCount) return;
+    currentPage = clamped;
+    pagesScroll.innerHTML = "";
+    const wrapper = buildPageWrapper(clamped);
+    pagesScroll.appendChild(wrapper);
+    await renderPageIntoWrapper(clamped, wrapper);
+    updatePageInfo();
+    updateNavButtons();
+    highlightActiveThumbnail(clamped);
+    saveReadingProgress(clamped);
+    return;
+  }
+
+  const wrapper = pagesScroll.querySelector(`.page-wrapper[data-page-num="${clamped}"]`);
+  if (!wrapper) return;
+  if (!getPageState(clamped).rendered) {
+    renderObserver?.unobserve(wrapper);
+    await renderPageIntoWrapper(clamped, wrapper);
+  }
+  scrollToWrapper(wrapper, { behavior: "smooth" });
+  setCurrentPage(clamped);
+}
+
+// Défile jusqu'à une page en mettant visibleObserver en pause le temps du
+// geste — voir le commentaire sur suppressVisibilityTracking plus haut.
+// Sans ça, un clic sur la miniature de la page 4 pouvait afficher "Page 3"
+// juste après le clic : pendant que l'animation de défilement traverse la
+// page 3, son intersection dépasse encore 50% l'espace d'un instant, et
+// visibleObserver écrasait alors la page qu'on venait de demander.
+function scrollToWrapper(wrapper, { behavior }) {
+  suppressVisibilityTracking = true;
+  wrapper.scrollIntoView({ behavior, block: "start" });
+
+  const clearSuppress = () => {
+    suppressVisibilityTracking = false;
+  };
+  if ("onscrollend" in window) {
+    window.addEventListener("scrollend", clearSuppress, { once: true });
+  } else {
+    // Repli pour les navigateurs sans l'évènement "scrollend" : durée
+    // généreuse plutôt qu'une estimation précise de l'animation.
+    setTimeout(clearSuppress, 700);
+  }
+}
+
+function setCurrentPage(num) {
+  if (num === currentPage) return;
+  currentPage = num;
+  updatePageInfo();
+  updateNavButtons();
+  highlightActiveThumbnail(num);
+  saveReadingProgress(num);
+}
+
+function saveReadingProgress(num) {
+  if (!currentDocMeta || !currentDocumentId) return;
+  currentDocMeta.lastPage = num;
+  currentDocMeta.lastOpenedAt = Date.now();
+  saveDocument(currentDocMeta).catch((err) =>
+    console.error("Mise à jour de la progression de lecture impossible :", err)
+  );
+}
+
+function updatePageInfo() {
+  pageInfo.textContent = pdfDoc ? `Page ${currentPage} / ${pdfDoc.numPages}` : "Aucun document";
+}
+
+function updateNavButtons() {
+  prevBtn.disabled = !pdfDoc || currentPage <= 1;
+  nextBtn.disabled = !pdfDoc || currentPage >= pdfDoc.numPages;
+}
+
+function getPageState(num) {
+  if (!pageState.has(num)) {
+    pageState.set(num, {
+      rendered: false,
+      lines: [],
+      overlayCanvas: null,
+      translatedLines: null,
+      overlayLangKey: null,
+    });
+  }
+  return pageState.get(num);
+}
+
+function teardownObservers() {
+  renderObserver?.disconnect();
+  visibleObserver?.disconnect();
+  thumbObserver?.disconnect();
+  renderObserver = null;
+  visibleObserver = null;
+  thumbObserver = null;
+}
+
+// Élément conteneur d'une page avant son rendu réel (placeholder léger —
+// voir renderPageIntoWrapper()). En mode "défilement continu", toutes les
+// pages du document en ont un dès l'ouverture ; en mode "page par page",
+// une seule existe à la fois.
+function buildPageWrapper(num) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "page-wrapper page-pending";
+  wrapper.dataset.pageNum = String(num);
+  const loading = document.createElement("div");
+  loading.className = "page-loading";
+  loading.textContent = `Page ${num}…`;
+  wrapper.appendChild(loading);
+  return wrapper;
+}
+
+// Rendu différé (étape 6) : en mode "défilement continu", rendre les 200
+// pages d'un document dès l'ouverture serait lent et gourmand en mémoire —
+// on ne rend une page que lorsqu'elle approche réellement de l'écran
+// (rootMargin généreux, pour anticiper un peu). Un second observateur,
+// séparé, détecte quelle page est actuellement la plus visible pour tenir
+// "Page X / Y" et la bibliothèque à jour pendant qu'on défile. Voir
+// "Lecture au défilement continu" dans docs/handoff-technique.md.
+function setupScrollModeObservers() {
+  renderObserver = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        const num = Number(entry.target.dataset.pageNum);
+        renderObserver.unobserve(entry.target);
+        renderPageIntoWrapper(num, entry.target);
+      });
+    },
+    { root: null, rootMargin: "800px 0px", threshold: 0.01 }
+  );
+
+  visibleObserver = new IntersectionObserver(
+    (entries) => {
+      if (suppressVisibilityTracking) return; // défilement programmatique en cours — voir scrollToWrapper()
+      entries.forEach((entry) => {
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
+          setCurrentPage(Number(entry.target.dataset.pageNum));
+        }
+      });
+    },
+    { root: null, rootMargin: "0px", threshold: [0.5] }
+  );
+
+  pagesScroll.querySelectorAll(".page-wrapper").forEach((wrapper) => {
+    renderObserver.observe(wrapper);
+    visibleObserver.observe(wrapper);
+  });
+}
+
+// Change le mode de lecture (réglages, voir renderSettingsPanel()).
+// Consigne explicite du 10/09/2026 : changer de mode doit revenir au début
+// du document plutôt que d'essayer de préserver la position de lecture
+// dans une mise en page complètement différente.
+function switchReadingMode(newMode) {
+  if (newMode === readingMode) return;
+  readingMode = newMode;
+  saveSetting("readingMode", readingMode).catch((err) =>
+    console.error("Sauvegarde du mode de lecture impossible :", err)
+  );
+  if (pdfDoc) openViewer(1);
+}
+
+// --- Rendu d'une page dans son ".page-wrapper" (texte natif ou OCR) -------
+async function renderPageIntoWrapper(num, wrapper) {
+  wrapper.classList.remove("page-pending");
+  wrapper.innerHTML = "";
+
+  const pdfCanvas = document.createElement("canvas");
+  pdfCanvas.className = "pdf-canvas";
+  const overlayCanvas = document.createElement("canvas");
+  overlayCanvas.className = "overlay-canvas";
+  overlayCanvas.hidden = true;
+  const textLayerEl = document.createElement("div");
+  textLayerEl.className = "text-layer";
+  textLayerEl.classList.toggle("selection-mode", currentMode === "selection");
+
+  wrapper.append(pdfCanvas, overlayCanvas, textLayerEl);
+
+  const state = getPageState(num);
+
+  try {
+    const page = await pdfDoc.getPage(num);
+    const scale = 1.5;
+    const viewport = page.getViewport({ scale });
+
+    pdfCanvas.width = viewport.width;
+    pdfCanvas.height = viewport.height;
+    overlayCanvas.width = viewport.width;
+    overlayCanvas.height = viewport.height;
+
+    await page.render({ canvasContext: pdfCanvas.getContext("2d"), viewport }).promise;
+
+    const textContent = await page.getTextContent();
+    const hasNativeText = textContent.items.some((item) => item.str && item.str.trim());
+
+    const overlayLines = hasNativeText
+      ? renderNativeTextLayer(textContent, viewport, textLayerEl)
+      : await renderOcrTextLayer(pdfCanvas, textLayerEl, num);
+
+    state.rendered = true;
+    state.lines = overlayLines;
+    state.overlayCanvas = overlayCanvas;
+
+    // Traduction plein document déjà activée (ex. : une nouvelle page qui
+    // vient d'apparaître pendant qu'on défile) — on l'applique
+    // automatiquement, en réutilisant le cache si cette page a déjà été
+    // traduite pour la même paire de langues (voir applyFullPageOverlay()).
+    if (fullDocTranslationEnabled) queueOverlay(num);
+  } catch (err) {
+    console.error(`Erreur de rendu de la page ${num} :`, err);
+    wrapper.innerHTML = `<div class="page-loading">Erreur de rendu de la page ${num} (détail dans la console, F12).</div>`;
   }
 }
 
 // --- Couche de texte (PDF avec texte natif) : mots réels (transparents)
 // positionnés sur le canvas, regroupés en phrases et paragraphes pour les
-// 3 modes de survol ---------------------------------------------------------
-function renderNativeTextLayer(textContent, viewport) {
+// 3 modes de survol. Retourne aussi une liste "à plat" des lignes (texte +
+// position) — utilisée par la traduction plein document (étape 6, voir
+// applyFullPageOverlay()). -------------------------------------------------
+function renderNativeTextLayer(textContent, viewport, textLayerEl) {
   const rawItems = textContent.items.filter((item) => item.str && item.str.trim());
 
   const lines = rawItems.map((item) => {
@@ -324,7 +596,7 @@ function renderNativeTextLayer(textContent, viewport) {
           span.style.lineHeight = `${line.height}px`;
 
           attachHoverHandlers(span);
-          textLayer.appendChild(span);
+          textLayerEl.appendChild(span);
         }
 
         withinLineOffset += token.length;
@@ -332,34 +604,45 @@ function renderNativeTextLayer(textContent, viewport) {
       });
     });
   });
+
+  return lines.map((line) => ({
+    text: line.str,
+    left: line.left,
+    top: line.top,
+    width: line.width,
+    height: line.height,
+  }));
 }
 
 // --- Couche de texte (page scannée, sans texte natif) : OCR via
-// Tesseract.js, avec confiance par mot et correction manuelle -------------
-async function renderOcrTextLayer() {
-  showStatusBar("Reconnaissance de texte (OCR) en cours…", 0);
+// Tesseract.js, avec confiance par mot et correction manuelle. Retourne, là
+// aussi, une liste à plat des lignes pour la traduction plein document. ---
+async function renderOcrTextLayer(pdfCanvas, textLayerEl, pageNum) {
+  showStatusBar(`Reconnaissance de texte (OCR) — page ${pageNum} en cours…`, 0);
 
   let paragraphs = [];
   try {
-    paragraphs = await recognizeCanvas(canvas, sourceLangSelect.value, (progress) => {
-      showStatusBar(`Reconnaissance de texte (OCR) en cours… ${Math.round(progress)}%`, progress);
+    paragraphs = await recognizeCanvas(pdfCanvas, sourceLangSelect.value, (progress) => {
+      showStatusBar(`Reconnaissance de texte (OCR) — page ${pageNum} en cours… ${Math.round(progress)}%`, progress);
     });
   } catch (err) {
     console.error("Échec de l'OCR :", err);
-    showStatusBar("Échec de la reconnaissance de texte (OCR) — détail dans la console (F12).", 100, true);
-    return;
+    showStatusBar(`Échec de la reconnaissance de texte (OCR) — page ${pageNum} (détail dans la console, F12).`, 100, true);
+    return [];
   }
 
   if (!paragraphs.length) {
     showStatusBar(
-      "Aucun texte détecté sur cette page (image sans texte, ou reconnaissance trop incertaine).",
+      `Aucun texte détecté sur la page ${pageNum} (image sans texte, ou reconnaissance trop incertaine).`,
       100,
       true
     );
-    return;
+    return [];
   }
 
   hideStatusBar();
+
+  const overlayLines = [];
 
   paragraphs.forEach((paragraph) => {
     // Même principe que renderNativeTextLayer() : position exacte en
@@ -375,6 +658,14 @@ async function renderOcrTextLayer() {
     let wordIndex = 0;
 
     paragraph.lines.forEach((line) => {
+      // Boîte englobante de la ligne (min/max des mots) — pour la
+      // traduction plein document, qui recouvre une ligne entière plutôt
+      // qu'un mot à la fois.
+      let lineLeft = Infinity;
+      let lineTop = Infinity;
+      let lineRight = -Infinity;
+      let lineBottom = -Infinity;
+
       line.words.forEach((word) => {
         const wordStart = cursor;
         const sentence = findSentenceAt(sentences, wordStart);
@@ -400,7 +691,12 @@ async function renderOcrTextLayer() {
         span.style.lineHeight = `${word.height}px`;
 
         attachHoverHandlers(span);
-        textLayer.appendChild(span);
+        textLayerEl.appendChild(span);
+
+        lineLeft = Math.min(lineLeft, word.left);
+        lineTop = Math.min(lineTop, word.top);
+        lineRight = Math.max(lineRight, word.left + word.width);
+        lineBottom = Math.max(lineBottom, word.top + word.height);
 
         // Avance le curseur exactement comme paragraph.text a été
         // construit (lines.map(l => l.text).join(" "), et
@@ -410,8 +706,20 @@ async function renderOcrTextLayer() {
         cursor += word.text.length;
         if (wordIndex < totalWords) cursor += 1;
       });
+
+      if (line.words.length) {
+        overlayLines.push({
+          text: line.text,
+          left: lineLeft,
+          top: lineTop,
+          width: lineRight - lineLeft,
+          height: lineBottom - lineTop,
+        });
+      }
     });
   });
+
+  return overlayLines;
 }
 
 // Correction manuelle d'un mot OCR incertain (double-clic) — voir
@@ -530,7 +838,13 @@ modeSelect.addEventListener("change", () => {
   currentMode = modeSelect.value;
   hideBubble();
   hideSelectionButton();
-  textLayer.classList.toggle("selection-mode", currentMode === "selection");
+  // Plusieurs ".text-layer" peuvent exister à la fois depuis l'étape 6
+  // (mode "défilement continu" : une par page) — on les met toutes à jour,
+  // et renderPageIntoWrapper() applique déjà le bon état aux pages
+  // rendues plus tard pendant qu'on est en mode "sélection".
+  document.querySelectorAll(".text-layer").forEach((el) => {
+    el.classList.toggle("selection-mode", currentMode === "selection");
+  });
 });
 
 // --- Mode "sélection libre" -------------------------------------------------
@@ -550,8 +864,11 @@ document.addEventListener("selectionchange", () => {
   selectionCheckTimer = setTimeout(() => {
     const selection = window.getSelection();
     const text = selection.toString().trim();
+    const anchorNode = selection.anchorNode;
+    const anchorEl = anchorNode && (anchorNode.nodeType === 1 ? anchorNode : anchorNode.parentElement);
+    const insideTextLayer = anchorEl && anchorEl.closest(".text-layer");
 
-    if (!text || !selection.anchorNode || !textLayer.contains(selection.anchorNode)) {
+    if (!text || !insideTextLayer) {
       hideSelectionButton();
       return;
     }
@@ -562,10 +879,12 @@ document.addEventListener("selectionchange", () => {
 function showSelectionButton(selection, text) {
   const range = selection.getRangeAt(0);
   const rect = range.getBoundingClientRect();
-  const containerRect = pageContainer.getBoundingClientRect();
 
-  selectionButton.style.left = `${rect.left - containerRect.left}px`;
-  selectionButton.style.top = `${rect.bottom - containerRect.top + 6}px`;
+  // position: fixed (voir style.css) : coordonnées écran directement, pas
+  // besoin de soustraire la position d'un conteneur — ça marche pareil
+  // qu'il y ait une page ou cent (étape 6).
+  selectionButton.style.left = `${rect.left}px`;
+  selectionButton.style.top = `${rect.bottom + 6}px`;
   selectionButton.hidden = false;
   selectionButton.onclick = () => {
     triggerTranslation(text, selectionButton);
@@ -592,6 +911,25 @@ document.addEventListener("keydown", (event) => {
     hideBubble();
     closeSidePanel();
   }
+});
+
+// Changer de langue rend caduques les traductions plein document déjà en
+// cache pour l'ancienne paire — plutôt que de les mélanger avec la
+// nouvelle langue, on désactive simplement le mode (le cache par page reste
+// disponible si on revient à cette paire de langues, voir
+// applyFullPageOverlay()).
+[sourceLangSelect, targetLangSelect].forEach((select) => {
+  select.addEventListener("change", () => {
+    if (!fullDocTranslationEnabled) return;
+    fullDocTranslationEnabled = false;
+    translateDocBtn.setAttribute("aria-pressed", "false");
+    hideAllOverlays();
+    showStatusBar(
+      "Changement de langue : traduction plein document désactivée — réactive-la pour retraduire.",
+      100
+    );
+    setTimeout(hideStatusBar, 3000);
+  });
 });
 
 // --- Traduction (avec filet de sécurité : jamais bloqué indéfiniment) -----
@@ -692,10 +1030,10 @@ function withTimeout(promise, ms, timeoutMessage) {
 }
 
 function positionBubbleNear(el) {
+  // position: fixed (voir style.css) : coordonnées écran directement.
   const rect = el.getBoundingClientRect();
-  const containerRect = pageContainer.getBoundingClientRect();
-  bubble.style.left = `${rect.left - containerRect.left}px`;
-  bubble.style.top = `${rect.bottom - containerRect.top + 6}px`;
+  bubble.style.left = `${rect.left}px`;
+  bubble.style.top = `${rect.bottom + 6}px`;
 }
 
 function hideBubble() {
@@ -730,7 +1068,8 @@ function setEngineStatus(progress) {
   engineStatusText.textContent = `Téléchargement du moteur de traduction… ${Math.round(pct)}%`;
 }
 
-// Barre de statut générique (réutilisée par l'OCR — voir renderOcrTextLayer)
+// Barre de statut générique (réutilisée par l'OCR et la traduction plein
+// document — voir renderOcrTextLayer() et applyFullPageOverlay())
 function showStatusBar(message, progress = null, isError = false) {
   engineStatus.hidden = false;
   engineStatus.classList.toggle("status-error", isError);
@@ -743,6 +1082,251 @@ function showStatusBar(message, progress = null, isError = false) {
 function hideStatusBar() {
   engineStatus.hidden = true;
   engineStatus.classList.remove("status-error");
+}
+
+// --- Étape 6 : traduction plein document (sur-couche non destructive) -----
+// Principe validé le 10/09/2026 : on ne modifie jamais le PDF source. On
+// dessine, par-dessus le canvas du PDF, un rectangle opaque (couleur
+// réglable dans "Réglages") suivi du texte traduit, ligne par ligne — d'où
+// "canvas overlay" plutôt qu'un vrai remplacement de contenu PDF, jugé trop
+// fragile pour ce MVP (mises en page à réajuster, polices non intégrées,
+// PDF protégés…). Voir "Traduction plein document" dans
+// docs/handoff-technique.md pour l'analyse complète.
+translateDocBtn.addEventListener("click", () => {
+  if (!pdfDoc) return;
+  fullDocTranslationEnabled = !fullDocTranslationEnabled;
+  translateDocBtn.setAttribute("aria-pressed", String(fullDocTranslationEnabled));
+
+  if (fullDocTranslationEnabled) {
+    pageState.forEach((state, num) => {
+      if (state.rendered) queueOverlay(num);
+    });
+  } else {
+    hideAllOverlays();
+    hideStatusBar();
+  }
+});
+
+function overlayLangKey() {
+  return `${sourceLangSelect.value}:${targetLangSelect.value}`;
+}
+
+// Sérialise les traductions plein document (une page à la fois, chaque
+// page traduisant ses lignes une à une) — évite de bombarder le moteur de
+// traduction de dizaines d'appels en parallèle si plusieurs pages
+// deviennent visibles d'un coup pendant qu'on défile vite.
+function queueOverlay(num) {
+  overlayChain = overlayChain.then(() => applyFullPageOverlay(num)).catch((err) => {
+    console.error("Traduction plein document impossible pour la page", num, err);
+  });
+  return overlayChain;
+}
+
+async function applyFullPageOverlay(num) {
+  if (!fullDocTranslationEnabled) return;
+  const state = pageState.get(num);
+  if (!state || !state.rendered || !state.lines.length) return;
+
+  const langKey = overlayLangKey();
+
+  // Déjà traduite pour cette paire de langues (page déjà vue avec la
+  // traduction plein document active) : on redessine juste depuis le
+  // cache, aucun nouvel appel de traduction nécessaire.
+  if (state.translatedLines && state.overlayLangKey === langKey) {
+    drawOverlayFromCache(num);
+    return;
+  }
+
+  const sourceLang = sourceLangSelect.value;
+  const targetLang = targetLangSelect.value;
+
+  try {
+    if (!isEngineReady(sourceLang, targetLang)) {
+      showStatusBar("Traduction du document — chargement du moteur de traduction…", 0);
+      await loadEngine(sourceLang, targetLang, (progress) =>
+        showStatusBar(`Traduction du document — chargement du moteur… ${Math.round(progress)}%`, progress)
+      );
+    }
+
+    const translatedLines = [];
+    for (let i = 0; i < state.lines.length; i += 1) {
+      if (!fullDocTranslationEnabled) return; // désactivé pendant la boucle : on arrête proprement
+      const line = state.lines[i];
+      showStatusBar(
+        `Traduction du document — page ${num}, ligne ${i + 1}/${state.lines.length}…`,
+        ((i + 1) / state.lines.length) * 100
+      );
+
+      let translated = line.text;
+      try {
+        translated = (await translateText(line.text, sourceLang, targetLang)) || line.text;
+      } catch (err) {
+        // On garde le texte original plutôt que de laisser un rectangle
+        // vide — une ligne non traduite reste lisible, un trou ne l'est pas.
+        console.error(`Ligne non traduite (page ${num}) :`, err);
+      }
+      translatedLines.push({ ...line, translated });
+    }
+
+    state.translatedLines = translatedLines;
+    state.overlayLangKey = langKey;
+    hideStatusBar();
+    drawOverlayFromCache(num);
+  } catch (err) {
+    console.error("Traduction plein document impossible :", err);
+    hideStatusBar();
+  }
+}
+
+// Dessine (ou redessine) la sur-couche d'une page à partir des traductions
+// déjà en cache — utilisé aussi bien après une traduction fraîche que
+// lorsqu'on change juste la couleur de fond dans les réglages (pas besoin
+// de retraduire pour ça, voir renderSettingsPanel()).
+function drawOverlayFromCache(num) {
+  const state = pageState.get(num);
+  if (!state || !state.translatedLines || !state.overlayCanvas) return;
+
+  const canvas = state.overlayCanvas;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  const textColor = pickReadableTextColor(overlayBackgroundColor);
+
+  state.translatedLines.forEach((line) => {
+    const padY = 2;
+    ctx.fillStyle = overlayBackgroundColor;
+    ctx.fillRect(line.left - 1, line.top - padY, line.width + 2, line.height + padY * 2);
+
+    // La traduction n'a presque jamais la même longueur que l'original : on
+    // réduit la taille de police jusqu'à ce qu'elle rentre dans la largeur
+    // de la ligne (repli MVP plutôt qu'un retour à la ligne, qui déplacerait
+    // le texte des lignes suivantes).
+    let fontSize = Math.max(6, Math.round(line.height));
+    ctx.font = `${fontSize}px Karla, sans-serif`;
+    while (fontSize > 6 && ctx.measureText(line.translated).width > line.width) {
+      fontSize -= 1;
+      ctx.font = `${fontSize}px Karla, sans-serif`;
+    }
+
+    ctx.fillStyle = textColor;
+    ctx.textBaseline = "top";
+    const verticalOffset = Math.max(0, (line.height - fontSize) / 2);
+    ctx.fillText(line.translated, line.left, line.top + verticalOffset);
+  });
+
+  canvas.hidden = false;
+}
+
+// Choix simple noir/blanc selon la luminance perçue de la couleur de fond
+// choisie dans les réglages — pas un vrai calcul de contraste WCAG (pas
+// nécessaire ici, juste garder le texte traduit lisible quelle que soit la
+// couleur choisie).
+function pickReadableTextColor(hexColor) {
+  const hex = hexColor.replace("#", "");
+  if (hex.length !== 6) return "#1a1a1a";
+  const r = parseInt(hex.slice(0, 2), 16) / 255;
+  const g = parseInt(hex.slice(2, 4), 16) / 255;
+  const b = parseInt(hex.slice(4, 6), 16) / 255;
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luminance > 0.55 ? "#1a1a1a" : "#ffffff";
+}
+
+function hideAllOverlays() {
+  pageState.forEach((state) => {
+    if (state.overlayCanvas) state.overlayCanvas.hidden = true;
+  });
+}
+
+// --- Étape 6 : colonne de miniatures --------------------------------------
+// Toutes les pages du document apparaissent ici, y compris celles jamais
+// visitées ("voir toutes les pages même si pas sélectionnées" — consigne du
+// 10/09/2026) : chaque miniature se rend en différé, seulement quand elle
+// approche de la colonne (même logique de rendu différé que le mode
+// "défilement continu", à plus petite échelle). Voir "Colonne de
+// miniatures" dans docs/handoff-technique.md.
+function buildThumbnails() {
+  if (!pdfDoc) return;
+  thumbnailRail.innerHTML = "";
+  thumbObserver?.disconnect();
+
+  thumbObserver = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        const num = Number(entry.target.dataset.pageNum);
+        thumbObserver.unobserve(entry.target);
+        renderThumbnail(num, entry.target.querySelector(".thumb-canvas"));
+      });
+    },
+    { root: thumbnailRail, rootMargin: "200px 0px", threshold: 0.01 }
+  );
+
+  for (let num = 1; num <= pdfDoc.numPages; num += 1) {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "thumb-item";
+    item.dataset.pageNum = String(num);
+    if (num === currentPage) item.classList.add("thumb-active");
+
+    const canvasEl = document.createElement("canvas");
+    canvasEl.className = "thumb-canvas";
+    const label = document.createElement("span");
+    label.textContent = String(num);
+
+    item.append(canvasEl, label);
+    item.addEventListener("click", () => goToPage(num));
+    thumbnailRail.appendChild(item);
+    thumbObserver.observe(item);
+  }
+}
+
+async function renderThumbnail(num, canvasEl) {
+  if (!canvasEl || !pdfDoc) return;
+  try {
+    const page = await pdfDoc.getPage(num);
+    const nativeViewport = page.getViewport({ scale: 1 });
+    const scale = 100 / nativeViewport.width;
+    const viewport = page.getViewport({ scale });
+
+    canvasEl.width = viewport.width;
+    canvasEl.height = viewport.height;
+    await page.render({ canvasContext: canvasEl.getContext("2d"), viewport }).promise;
+  } catch (err) {
+    console.error(`Miniature de la page ${num} impossible :`, err);
+  }
+}
+
+function highlightActiveThumbnail(num) {
+  thumbnailRail.querySelectorAll(".thumb-item").forEach((item) => {
+    item.classList.toggle("thumb-active", Number(item.dataset.pageNum) === num);
+  });
+}
+
+// Réglage "Afficher la colonne de miniatures" (voir renderSettingsPanel()).
+function toggleThumbnailRail(show) {
+  showThumbnails = show;
+  saveSetting("showThumbnails", showThumbnails).catch((err) =>
+    console.error("Sauvegarde du réglage miniatures impossible :", err)
+  );
+  thumbnailRail.hidden = !show;
+  if (show && pdfDoc && thumbnailRail.childElementCount === 0) {
+    buildThumbnails();
+  }
+}
+
+// Réglage "Couleur de fond de la traduction plein document" (voir
+// renderSettingsPanel()) — un changement de couleur redessine juste les
+// pages déjà traduites depuis le cache, sans retraduire.
+function updateOverlayBackgroundColor(newColor) {
+  overlayBackgroundColor = newColor;
+  saveSetting("overlayBackgroundColor", overlayBackgroundColor).catch((err) =>
+    console.error("Sauvegarde de la couleur de traduction plein document impossible :", err)
+  );
+  if (fullDocTranslationEnabled) {
+    pageState.forEach((state, num) => {
+      if (state.translatedLines) drawOverlayFromCache(num);
+    });
+  }
 }
 
 // --- Préférences de langue (localStorage — voir UserSettings dans
@@ -864,16 +1448,11 @@ async function openDocumentFromLibrary(id) {
     pdfDoc = await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
     currentDocumentId = id;
     currentDocMeta = meta;
-    currentPage = meta.lastPage || 1;
-    if (currentPage > pdfDoc.numPages) currentPage = 1;
-
-    emptyState.hidden = true;
-    pageContainer.hidden = false;
-    prevBtn.disabled = false;
-    nextBtn.disabled = false;
+    let startPage = meta.lastPage || 1;
+    if (startPage > pdfDoc.numPages) startPage = 1;
 
     closeSidePanel();
-    await renderPage(currentPage); // met aussi à jour lastOpenedAt (voir renderPage)
+    await openViewer(startPage); // met aussi à jour lastOpenedAt (voir saveReadingProgress)
   } catch (err) {
     console.error("Erreur d'ouverture du document depuis la bibliothèque :", err);
   }
@@ -909,9 +1488,8 @@ async function renderHighlightsPanel() {
       </div>
     `;
     item.querySelector('[data-action="goto"]').addEventListener("click", async () => {
-      currentPage = highlight.page;
       closeSidePanel();
-      await renderPage(currentPage);
+      await goToPage(highlight.page);
     });
     item.querySelector('[data-action="delete"]').addEventListener("click", async () => {
       await deleteHighlight(highlight.id);
@@ -927,6 +1505,36 @@ function renderSettingsPanel() {
   const wrapper = document.createElement("div");
   wrapper.className = "settings-block";
   wrapper.innerHTML = `
+    <p class="settings-label">Mode de lecture</p>
+    <div class="settings-radio-group">
+      <label class="settings-radio-option">
+        <input type="radio" name="reading-mode" value="paged" ${readingMode === "paged" ? "checked" : ""} />
+        Page par page (flèches ◀ ▶)
+      </label>
+      <label class="settings-radio-option">
+        <input type="radio" name="reading-mode" value="scroll" ${readingMode === "scroll" ? "checked" : ""} />
+        Défilement continu (comme une page web)
+      </label>
+    </div>
+    <p class="settings-hint">Changer de mode revient au début du document ouvert.</p>
+
+    <hr class="settings-divider" />
+
+    <label class="settings-checkbox-option">
+      <input type="checkbox" id="thumbnail-rail-toggle" ${showThumbnails ? "checked" : ""} />
+      Afficher la colonne de miniatures (toutes les pages, même non visitées)
+    </label>
+
+    <hr class="settings-divider" />
+
+    <p class="settings-label">Traduction plein document — couleur de fond</p>
+    <div class="settings-color-row">
+      <input type="color" id="overlay-color-input" value="${overlayBackgroundColor}" />
+      <span>Recouvre chaque ligne traduite (bouton "Traduire tout le document")</span>
+    </div>
+
+    <hr class="settings-divider" />
+
     <label class="settings-label" for="ocr-threshold-input">
       Seuil de confiance OCR
     </label>
@@ -945,6 +1553,20 @@ function renderSettingsPanel() {
     <p class="settings-hint">Supprime tous les documents, fichiers et surlignages sauvegardés sur cet appareil.</p>
   `;
   sidePanelBody.appendChild(wrapper);
+
+  wrapper.querySelectorAll('input[name="reading-mode"]').forEach((radio) => {
+    radio.addEventListener("change", () => {
+      if (radio.checked) switchReadingMode(radio.value);
+    });
+  });
+
+  wrapper.querySelector("#thumbnail-rail-toggle").addEventListener("change", (event) => {
+    toggleThumbnailRail(event.target.checked);
+  });
+
+  wrapper.querySelector("#overlay-color-input").addEventListener("input", (event) => {
+    updateOverlayBackgroundColor(event.target.value);
+  });
 
   const input = wrapper.querySelector("#ocr-threshold-input");
   const valueLabel = wrapper.querySelector("#ocr-threshold-value");
