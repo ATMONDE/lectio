@@ -2,6 +2,82 @@
 
 Objectif de ce document : plus aucune décision ouverte pour le MVP. Tout ce qui restait à trancher est tranché ci-dessous. Un développeur peut démarrer directement.
 
+## En-têtes de sécurité HTTP (`vercel.json`) — le 10/09/2026
+
+Suite à une fausse alerte ("le site refuse de s'ouvrir pour mes amis", en réalité l'authentification Vercel — voir plus bas — puis un souci réseau du côté de l'ami, sans rapport avec notre code) : demande explicite de vérifier que "toutes les normes de sécurité" sont respectées.
+
+**Constat** : le site n'avait jusqu'ici aucun en-tête de sécurité HTTP configuré, à part le HSTS que Vercel ajoute automatiquement par défaut sur tout domaine `*.vercel.app`. Vérifié directement sur le déploiement réel (pas une supposition).
+
+**Ajouté dans `vercel.json` (nouveau fichier), sans risque de casser l'app** :
+- `X-Content-Type-Options: nosniff` — empêche le navigateur de deviner un autre type de fichier que celui déclaré (protection basique contre certaines attaques par injection de contenu).
+- `X-Frame-Options: DENY` — empêche que Lectio soit chargé dans une `<iframe>` sur un autre site (protection contre le "clickjacking").
+- `Referrer-Policy: strict-origin-when-cross-origin` — limite les informations envoyées à un autre site quand on clique un lien sortant.
+- `Permissions-Policy` — désactive explicitement l'accès caméra/micro/géolocalisation/paiement/USB, qu'on n'utilise nulle part dans l'app.
+
+### Mise à jour du 10/09/2026 — la vraie `Content-Security-Policy`, ajoutée en mode "observation"
+
+Demande explicite : ne rien laisser en suspens, y compris la CSP restrictive mentionnée ci-dessus comme risquée à deviner. Plutôt que de deviner les domaines exacts contactés par `transformers.js` et `tesseract.js`, ils ont été **vérifiés dans le code source réel des deux librairies** (paquets npm installés et lus directement, pas une supposition) :
+- `tesseract.js@7.0.0` : quand `workerPath`/`corePath`/`langPath` ne sont pas explicitement fournis (notre cas, voir `src/ocr.js`), les trois — le script du worker, le "core" WASM, et les données de langue — sont téléchargés depuis **`cdn.jsdelivr.net`** (vérifié dans `src/worker/browser/defaultOptions.js` et `src/worker-script/browser/getCore.js` du paquet).
+- `@huggingface/transformers@3.8.1` : `remoteHost` par défaut est **`https://huggingface.co/`** (vérifié dans `src/env.js` du paquet) ; les fichiers de modèles volumineux sont ensuite redirigés vers les CDN de stockage de Hugging Face (domaines `*.huggingface.co` et `*.hf.co`, sujets à changement — d'où le sous-domaine générique plutôt qu'une liste figée).
+- `pdf.js` et `tesseract.js` (les deux scripts `<script>` de `index.html`) viennent de `cdnjs.cloudflare.com`, déjà connu.
+- Polices : `fonts.googleapis.com` (feuille de style) + `fonts.gstatic.com` (fichiers de police), déjà dans `index.html`.
+
+CSP écrite à partir de cette liste vérifiée (`script-src`, `worker-src`, `style-src`, `font-src`, `img-src`, `connect-src`, etc. — voir `vercel.json`). `'wasm-unsafe-eval'` (pas `'unsafe-eval'`, plus dangereux) autorise la compilation WebAssembly dont `tesseract.js` et le moteur de traduction ont besoin, sans autoriser `eval()` généraliste. `worker-src` inclut `blob:` car `tesseract.js` crée son worker via un Blob (`importScripts(...)`) plutôt qu'une URL directe.
+
+**Mais toujours pas envoyée en mode bloquant — envoyée en mode "observation" (`Content-Security-Policy-Report-Only`).** C'est la différence entre "j'ai lu le code source" et "j'ai vu ce qui se passe vraiment dans un vrai navigateur, avec un vrai réseau" — cet environnement de développement ne peut pas faire le second (accès réseau restreint côté sandbox vers `cdn.jsdelivr.net`/`huggingface.co`). En mode "observation", le navigateur n'bloque RIEN : il continue de charger toutes les ressources normalement, mais note dans la console (F12) toute requête qui aurait été bloquée si la politique était active. C'est la méthode standard pour déployer une CSP sans risque de casser l'app en silence (le même genre de bug qu'on vient de corriger pour la traduction plein document, voir plus haut) : observer d'abord, activer ensuite.
+
+**Pour valider et passer en mode bloquant** (à faire par l'utilisateur, avec un vrai navigateur) : ouvrir le site en ligne, ouvrir un PDF, utiliser la traduction au survol, activer "Traduire tout le document", et — si un PDF scanné est disponible — laisser l'OCR se lancer. Puis ouvrir la console du navigateur (F12 → onglet "Console") et chercher des lignes commençant par "Content-Security-Policy". **Aucune ligne de ce type après ce test = la politique peut passer en mode bloquant réel** : dans `vercel.json`, renommer la clé `Content-Security-Policy-Report-Only` en `Content-Security-Policy` (la valeur ne change pas). Une ligne de violation trouvée = un domaine manque dans la liste ci-dessus — l'ajouter au bon endroit (`connect-src` pour un téléchargement, `script-src`/`worker-src` pour un script) avant de bloquer.
+
+Implémenté dans `vercel.json` (racine du projet).
+
+## Modularisation de `src/main.js` — le 10/09/2026
+
+Demande explicite : rendre le projet modulaire pour faciliter la maintenance, maintenant que le MVP est complet. Le tableau "Stack technique" du `README.md` avait déjà anticipé ce moment : "à revoir seulement si `src/main.js` devient difficile à maintenir" — c'était le cas (1684 lignes, 67 Ko, toutes les fonctionnalités des 6 étapes dans un seul fichier).
+
+**Découpage** : `src/main.js` ne contient plus que l'amorçage (préférences de langue, touche Échap) et l'import de chaque module — chaque import déclenche l'enregistrement des écouteurs d'évènements du module, exactement comme le faisait autrefois le code correspondant directement dans main.js. Aucun changement de comportement, seulement une réorganisation.
+
+- `state.js` — état partagé (un seul objet mutable exporté), remplace les variables `let` qui étaient au niveau du fichier.
+- `dom.js` — toutes les références aux éléments HTML, cherchées une seule fois.
+- `utils.js` — `escapeHtml`, `withTimeout` (sans état, utilisées par plusieurs modules).
+- `pdf-viewer.js` — ouverture d'un PDF, navigation, rendu des pages (page par page ou défilement continu).
+- `text-layer.js` — couche de texte transparente (texte natif et OCR), rattachement mot → phrase/paragraphe.
+- `hover-translate.js` — bulle de traduction au survol/tap/sélection libre.
+- `full-doc-overlay.js` — traduction plein document (sur-couche).
+- `thumbnails.js` — colonne de miniatures.
+- `view-controls.js` — bascule de mode de lecture, synchronisation barre d'outils ↔ réglages.
+- `pwa-update.js` — enregistrement du service worker, bandeau de mise à jour, préchargement hors-ligne.
+- `side-panel.js` / `library-panel.js` / `highlights-panel.js` / `settings-panel.js` — panneau latéral et ses trois contenus.
+- `status-bar.js` — barre de statut générique (chargement moteur, OCR, traduction plein document).
+
+**Dépendances circulaires, volontaires et sans risque.** Certains modules s'importent mutuellement (ex. : `pdf-viewer.js` appelle `buildThumbnails()` de `thumbnails.js`, qui appelle en retour `goToPage()` de `pdf-viewer.js`). Une dépendance circulaire entre modules ES est sûre tant qu'aucun module n'utilise la valeur importée pendant le chargement du graphe de modules lui-même (seulement plus tard, depuis une fonction ou un gestionnaire d'évènement) — c'est le cas ici : chaque import circulaire de ce projet n'est utilisé que depuis l'intérieur d'une fonction, jamais exécuté au chargement. Chaque cas est signalé par un commentaire à l'endroit de l'import.
+
+**Vérification** : le découpage d'un fichier de cette taille en 15 modules à la main est le genre de changement où une faute de frappe (mauvais nom exporté, import oublié) casse silencieusement une fonctionnalité sans erreur de syntaxe. Deux passes de vérification avant la livraison :
+1. Vérification statique automatisée : chaque `import { x } from "./y.js"` du projet comparé à la liste réelle des `export` de `y.js` — confirmé que tous les imports résolvent vers un export existant.
+2. Test automatisé (navigateur headless, même méthode que pour l'étape 6) : ouverture d'un PDF, navigation ◀/▶, alignement texte/canvas, traduction aux 3 modes de survol + sélection libre, bascule de mode de lecture (retour à la page 1 confirmé), miniatures, clic sur une miniature, panneau Réglages synchronisé, traduction plein document (chemin d'erreur visible, voir plus haut), bibliothèque, touche Échap (ferme bulle + panneau, deux modules différents), et le même test en largeur mobile (390px). Aucune erreur JavaScript, aucune régression détectée sur l'ensemble de ces parcours.
+
+Fichiers concernés : tous les fichiers sous `src/` sauf `translate.js`, `ocr.js` et `db.js` (déjà des modules autonomes depuis les étapes précédentes, non touchés par cette réorganisation).
+
+## Installation sur PC et téléphone — clarification du 10/09/2026
+
+Remarque du 10/09/2026 : "jusqu'ici on ne peut même pas l'installer sur le bureau du PC [...] ou aussi sur mon téléphone". Vérification faite directement sur le déploiement réel (`lectio-ivory.vercel.app`, pas une supposition) : le manifeste (`manifest.webmanifest`), les trois icônes et le service worker (`sw.js`) sont tous servis avec le bon contenu et le code 200 — **l'installation PWA (PC et Android) fonctionne déjà**, exactement comme vérifié et documenté à l'étape 5 (voir plus bas, "Installation PWA sur mobile") ; rien dans les changements de cette session ne l'a cassée.
+
+Ce qui explique probablement la confusion : contrairement à une app installée depuis un store, il n'y a pas de bouton "Télécharger" visible sur la page elle-même — l'installation se déclenche depuis le navigateur :
+- **PC (Chrome, Edge, Opera)** : une icône d'installation (⊕ ou un écran avec une flèche) apparaît directement dans la barre d'adresse, à droite de l'URL, une fois le site chargé ; sinon, menu ⋮ (trois points) → "Installer Lectio…". Une fois installée, l'app s'ouvre dans sa propre fenêtre (comme un vrai logiciel de bureau, avec une icône dans le menu Démarrer/le Dock), pas dans un onglet du navigateur — c'est le fonctionnement normal d'une PWA installée, et c'est plus proche d'un "vrai logiciel" qu'un onglet classique.
+- **Android (Chrome)** : menu ⋮ → "Installer l'application" (ou un bandeau automatique proposant l'installation apparaît après quelques visites). Une icône apparaît alors sur l'écran d'accueil, exactement comme une app du Play Store.
+- **iPhone** : limite d'Apple, pas un bug — voir "Installation PWA sur mobile" ci-dessous, seul Safari peut installer une PWA sur iOS.
+
+**Coût et sécurité** : gratuit (aucun compte développeur, aucun frais de store — contrairement à une vraie app Android publiée sur le Play Store, qui demande des frais et un compilateur natif, voir la réponse donnée plus tôt dans la conversation), et pas moins sécurisé qu'une app de store : le code tourne dans le même bac à sable que n'importe quel site https, avec les en-têtes de sécurité ajoutés dans cette même session.
+
+## Idée en suspens — application "intelligente" via un modèle de langage, le 10/09/2026
+
+Idée proposée le 10/09/2026 : rendre l'app plus "intelligente" plus tard, en utilisant un modèle Llama déjà installé sur le PC de l'utilisateur (probablement via Ollama). Mise en suspens explicitement par l'utilisateur ("on peut garder en suspens") — pas de développement lancé, mais le point technique important est noté ici pour ne pas repartir sur une mauvaise piste le jour où on y revient.
+
+**Le modèle installé sur le PC de l'utilisateur (via Ollama ou équivalent) ne peut pas servir de "cerveau" pour le site public.** Lectio est actuellement 100% côté client : chaque visiteur télécharge et fait tourner lui-même (dans son propre navigateur) les modèles de traduction et d'OCR — aucun serveur à héberger, coût nul quel que soit le nombre d'utilisateurs (voir tableau "Stack technique" du `README.md`). Brancher le site sur le Llama local du PC de l'utilisateur casserait ce principe de deux façons : (1) ça ne marcherait que lorsque l'utilisateur lit lui-même le PDF sur cette machine précise — impossible pour ses amis ou sur son téléphone ; (2) pour que ça marche pour d'autres, il faudrait transformer ce PC personnel en serveur exposé sur internet 24h/24 — risque de sécurité réel (exactement le genre de chose qu'on vient de vouloir éviter avec les en-têtes de sécurité ci-dessus) et fragile (le site tombe si le PC est éteint ou hors ligne).
+
+**La bonne approche, cohérente avec le reste du projet : un petit modèle de langage tournant directement dans le navigateur de chaque visiteur**, exactement comme pour la traduction (transformers.js) et l'OCR (Tesseract.js) aujourd'hui. Concrètement : un modèle "quantifié" (compressé) de taille réduite — par exemple Llama 3.2 1B/3B, Phi-3-mini ou Gemma 2B — chargé via `transformers.js` (déjà utilisé dans le projet) ou WebLLM, qui tourne ensuite en local dans l'onglet du visiteur, sans aucun serveur. Différences à anticiper par rapport à la traduction actuelle : ces modèles sont sensiblement plus gros et plus lents qu'un modèle de traduction dédié à une paire de langues, et le résultat dépend beaucoup de la machine du visiteur (WebGPU disponible ou pas, mémoire) — à tester sérieusement avant de s'engager, pas à supposer.
+
+**Utilité concrète à discuter plus tard** (pas tranché) : résumer une page ou tout le document, répondre à une question sur le contenu du PDF ouvert, expliquer un passage difficile en tenant compte du contexte autour (contrairement à la traduction actuelle, ligne par ligne et sans mémoire du reste du texte). À ce stade, ce n'est qu'une piste — reste "en suspens" comme demandé, pas dans le `README.md` "Fonctionnalités MVP" tant que rien n'est construit.
+
 ## Étape 6 — lecture au défilement, miniatures, barre d'outils fixe, traduction plein document, le 10/09/2026
 
 Demande du 10/09/2026 : pouvoir lire le PDF en défilement continu (pas seulement page par page), un panneau de réglages pour configurer l'interface (mode de lecture, colonne de miniatures), une barre d'outils qui ne bouge jamais pendant qu'on défile, et — validation explicite de l'idée proposée la veille — la traduction plein document en sur-couche, avec sa couleur de fond réglable.
@@ -47,6 +123,16 @@ Remarque du 10/09/2026 : après un push (déploiement automatique Vercel), le mo
 **Vérification** : même méthode que pour l'étape 6 (test automatisé headless, PDF de test à 5 pages, pdf.js vendé localement) — testé à deux largeurs d'écran (1200px desktop, 390px mobile). Vérifié : alignement canvas/texte correct aux deux largeurs, les deux boutons de la barre d'outils fonctionnent et restent synchronisés avec le panneau "Réglages", le canvas ne dépasse jamais la largeur de l'écran sur mobile, le tap-to-translate fonctionne sur mobile, et la colonne de miniatures devient bien horizontale (`position: static`) sur petit écran. Aucune régression détectée.
 
 Implémenté dans `sw.js` (stratégie network-first/cache-first, `CACHE_VERSION`), `index.html` (`#update-banner`, `.view-controls`), `src/main.js` (`computeRenderScale`, écouteur `updatefound`, `scrollModeToggleBtn`/`thumbnailsToggleBtn`, `syncViewControlButtons`) et `src/style.css` (`.update-banner`, `.icon-btn[aria-pressed="true"]`, `.view-controls`, la passe `@media`).
+
+### Message d'erreur manquant sur la traduction plein document — trouvé le 10/09/2026
+
+Remarque du 10/09/2026 (après un premier correctif de cache) : "la traduction plein document ne marche toujours pas". En rejouant le parcours en test automatisé (avec le réseau volontairement coupé, pour simuler un vrai échec de téléchargement du moteur de traduction), **un vrai bug indépendant du cache est apparu** : dans `applyFullPageOverlay()`, l'échec du chargement du moteur (`loadEngine()`, ~75-150 Mo téléchargés depuis un CDN externe) ou toute autre erreur pendant la traduction n'étaient signalés qu'en console (F12) — jamais dans l'interface. Pour l'utilisateur, cliquer sur "Traduire tout le document" dans ce cas ne faisait strictement rien de visible : pas de sur-couche, pas de message, le bouton restait même affiché comme "actif". Le bouton "Activer la traduction" séparé, lui, affichait déjà correctement ses échecs ("Échec du chargement — détail dans la console") — seul le chemin du bouton "Traduire tout le document" avait ce trou.
+
+**Corrigé** : le `catch` de `applyFullPageOverlay()` affiche maintenant clairement l'échec dans la barre de statut (fond/texte rouge déjà prévus par le CSS via `isError`, mais jamais utilisés jusqu'ici), remet le bouton "Traduire tout le document" à l'état désactivé (`aria-pressed="false"`) et masque les sur-couches déjà dessinées, plutôt que de laisser l'option "activée" en apparence sans rien afficher.
+
+**Vérification** : test automatisé avec réseau coupé (reproduit fidèlement un vrai échec de téléchargement du modèle) — confirmé que le message d'erreur s'affiche bien (`engine-status` visible, classe `status-error`, texte explicite) et que le bouton repasse à `aria-pressed="false"`. Si le problème initialement signalé persiste après ce correctif et le prochain rechargement, le message affiché à l'écran (au lieu de rien) donnera la vraie cause (ex. : réseau, mémoire insuffisante pour le modèle, paire de langues non prise en charge) plutôt que de deviner.
+
+Implémenté dans `src/main.js` (`applyFullPageOverlay`).
 
 ## Installation PWA sur mobile — pourquoi ça ne se propose pas sur iPhone, le 10/09/2026
 

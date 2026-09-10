@@ -23,7 +23,7 @@ Pensé pour la lecture d'articles, de cours et de documents dans une langue étr
 
 | Besoin | Choix retenu | Pourquoi |
 |---|---|---|
-| Langage / structure du code | **JavaScript natif (vanilla), HTML, CSS** — aucun framework (pas de React/Vue), aucun outil de build (pas de bundler), modules ES natifs du navigateur | Le projet est encore petit (quelques fichiers) : un framework ajouterait de la complexité sans bénéfice pour l'instant. À revoir seulement si `src/main.js` devient difficile à maintenir une fois la bibliothèque/réglages/historique ajoutés. |
+| Langage / structure du code | **JavaScript natif (vanilla), HTML, CSS** — aucun framework (pas de React/Vue), aucun outil de build (pas de bundler), modules ES natifs du navigateur, un module par fonctionnalité sous `src/` (voir "Modularisation" dans `docs/handoff-technique.md`) | Pas de framework : la complexité ajoutée n'aurait pas de bénéfice ici. `src/main.js` étant devenu difficile à maintenir (toutes les fonctionnalités dans un seul fichier), il a été découpé le 10/09/2026 — sans bundler, juste des imports ES natifs, que tous les navigateurs modernes savent charger directement. |
 | Lecture PDF (texte + position) | [pdf.js](https://mozilla.github.io/pdf.js/) | Open source, donne les coordonnées pour positionner la bulle |
 | Traduction | Petit modèle OPUS-MT par paire de langues, côté client ([transformers.js](https://huggingface.co/docs/transformers.js)) | Calcul sur l'appareil de chacun → coût nul quel que soit le nombre d'utilisateurs. ~100 Mo par paire au lieu d'un modèle universel trop lourd (voir `docs/handoff-technique.md`) |
 | OCR (texte dans une image) | [Tesseract.js](https://tesseract.projectnaptha.com/) | Tourne dans le navigateur, aucun serveur/clé API |
@@ -42,7 +42,9 @@ Le détail complet des décisions (y compris l'historique des deux mises à jour
 4. ✅ Bibliothèque de documents (IndexedDB, reprise de lecture), surlignages, réglages (seuil OCR configurable).
 5. ✅ PWA installable (manifest + service worker) + préchargement automatique anglais↔français à l'installation.
 6. ✅ Lecture au défilement continu, colonne de miniatures, traduction plein document (sur-couche), réglages d'interface — voir "Étape 6" dans `docs/handoff-technique.md`.
-7. (Post-MVP) Comptes utilisateurs + synchronisation multi-appareils, si le besoin est confirmé par les premiers utilisateurs.
+7. ✅ En-têtes de sécurité HTTP (`vercel.json`), y compris une `Content-Security-Policy` complète — envoyée pour l'instant en mode "observation" (`Report-Only`), à valider en conditions réelles avant de passer en mode bloquant. Voir "Mise à jour du 10/09/2026" dans `docs/handoff-technique.md`.
+8. ✅ Modularisation de `src/main.js` (devenu trop volumineux) en modules ES par fonctionnalité — voir "Modularisation" dans `docs/handoff-technique.md`. Comportement inchangé, entièrement revérifié par test automatisé.
+9. (Post-MVP) Onglets multi-documents (voir "Design" plus bas), comptes utilisateurs + synchronisation multi-appareils, et une éventuelle fonctionnalité "intelligente" (résumé, questions sur le document) via un petit modèle de langage tournant directement dans le navigateur — idée mise en suspens le 10/09/2026, voir `docs/handoff-technique.md`.
 
 ## Lancer le projet
 
