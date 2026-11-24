@@ -4,11 +4,13 @@ import { dom } from "./dom.js";
 import { LANGUAGES } from "./translate.js";
 import { animate, spring } from "./fx.js";
 
-export function showStatusBar(message, progress = null, isError = false) {
+// `dismissible` : affiche la croix sur une tâche longue qu'on peut annuler.
+export function showStatusBar(message, progress = null, isError = false, dismissible = false) {
   const wasHidden = dom.engineStatus.hidden;
   dom.engineStatus.hidden = false;
   dom.engineStatus.classList.toggle("status-error", isError);
-  dom.engineStatusClose.hidden = !isError;
+  dom.engineStatusClose.hidden = !isError && !dismissible;
+  dom.engineStatusClose.setAttribute("aria-label", isError ? "Fermer ce message" : "Annuler");
   if (progress !== null) {
     dom.engineProgressBar.style.width = `${Math.min(100, Math.max(0, progress))}%`;
   }

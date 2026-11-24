@@ -86,6 +86,6 @@ function exportHighlights(highlights) {
     rows.push([h.sourceText, h.translatedText, h.note, h.page].map(cell).join(","));
   });
   const name = (state.currentDocMeta?.title || "lectio").replace(/[^\p{L}\p{N}\-_ ]+/gu, "").trim() || "lectio";
-  downloadTextFile(`${name} — carnet.csv`, `﻿${rows.join("\r\n")}`, "text/csv");
+  downloadTextFile(`${name} - carnet.csv`, `﻿${rows.join("\r\n")}`, "text/csv");
   toast("Carnet exporté");
 }

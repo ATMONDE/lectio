@@ -2107,6 +2107,91 @@ kbd {
   color: var(--text);
 }
 
+/* Carte d'installation */
+.install-card {
+  position: fixed;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  z-index: 38;
+  width: min(380px, calc(100vw - 24px));
+  padding: 20px 20px 16px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+}
+.install-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.install-head h2 {
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 500;
+  font-style: italic;
+}
+.install-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.install-card > p {
+  margin-top: 10px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.install-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.install-steps li {
+  position: relative;
+  padding-left: 32px;
+  font-size: 14.5px;
+  line-height: 1.45;
+  counter-increment: step;
+}
+.install-steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.install-steps .install-note {
+  padding-left: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  counter-increment: none;
+}
+.install-steps .install-note::before {
+  content: none;
+}
+.install-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+body[data-view="reader"] .install-card {
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 70px);
+}
+
 /* ─── 13. Animations ────────────────────────────────────────────────── */
 @keyframes spin {
   to { transform: rotate(360deg); }
@@ -2188,8 +2273,15 @@ kbd {
   .lang-chip [data-short]::before {
     font-size: 13px;
   }
-  #open-btn {
+  #open-btn,
+  #export-btn {
     display: none;
+  }
+  .install-card {
+    left: 8px;
+    right: 8px;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    width: auto;
   }
 
   .viewer {

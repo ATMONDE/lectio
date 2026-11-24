@@ -13,6 +13,9 @@ import { toggleThumbnailRail } from "./thumbnails.js";
 import { updateOverlayBackgroundColor, setOverlayAutoColor } from "./full-doc-overlay.js";
 import { closeDocument } from "./pdf-viewer.js";
 import { renderShelf } from "./home.js";
+import { exportTranslatedPdf } from "./export-pdf.js";
+import { showInstallCard, isInstalled } from "./install.js";
+import { closeSidePanel } from "./side-panel.js";
 
 getSetting("ocrConfidenceThreshold", state.ocrConfidenceThreshold).then((value) => {
   state.ocrConfidenceThreshold = value;
@@ -93,6 +96,12 @@ export function renderSettingsPanel() {
         </div>
         ${switchHtml("overlay-auto-toggle", state.overlayAutoColor, "Fond assorti à la page")}
       </div>
+      <div>
+        <button type="button" id="settings-export-btn" class="btn btn-outline btn-small" ${state.pdfDoc ? "" : "disabled"}>
+          ${icon("download")} Exporter le document traduit en PDF
+        </button>
+      </div>
+      <p class="settings-hint">Un fichier PDF traduit, mis en page comme l'original. Créé sur ton appareil ; compte quelques secondes par page.</p>
       <div class="settings-row" id="overlay-color-row">
         <p class="settings-label">Ou une couleur de fond fixe</p>
         <input type="color" id="overlay-color-input" value="${state.overlayBackgroundColor}" aria-label="Couleur de fond de la traduction" />
@@ -125,6 +134,13 @@ export function renderSettingsPanel() {
     </section>
 
     <section class="settings-section">
+      <h3 class="settings-heading">Application</h3>
+      <div>
+        <button type="button" id="settings-install-btn" class="btn btn-outline btn-small">
+          ${icon("download")} Installer Lectio sur cet appareil
+        </button>
+      </div>
+      <p class="settings-hint">Une icône, sa propre fenêtre, et la lecture même sans connexion.</p>
       <button type="button" id="settings-shortcuts-btn" class="link-btn">${icon("keyboard")} Raccourcis clavier</button>
     </section>
   `;
@@ -192,6 +208,17 @@ export function renderSettingsPanel() {
       console.error("Impossible de vider la bibliothèque :", err);
       toast("La bibliothèque n'a pas pu être vidée.", { isError: true });
     }
+  });
+
+  $("#settings-export-btn").addEventListener("click", () => {
+    closeSidePanel();
+    exportTranslatedPdf();
+  });
+  const installBtn = $("#settings-install-btn");
+  installBtn.hidden = isInstalled();
+  installBtn.addEventListener("click", () => {
+    closeSidePanel();
+    showInstallCard();
   });
 
   $("#settings-shortcuts-btn").addEventListener("click", () => dom.shortcutsDialog.showModal());

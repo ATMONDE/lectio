@@ -162,10 +162,52 @@ function sentencesOf(text, lang) {
   return [...segmenters.get(lang).segment(text)].map((s) => s.segment);
 }
 
+// Une phrase qui commence par un pronom ou un démonstratif (« It », « She »,
+// « Elle », « Cela »…) dépend de la précédente : seule, le modèle ne sait pas
+// de quoi elle parle.
+const CONTEXT_STARTERS = {
+  en: "it he she they this that these those its his her their there",
+  fr: "il elle ils elles ce cela ça ceci celui celle ceux celles son sa ses leur leurs on y",
+  es: "él ella ellos ellas esto eso este esta estos estas su sus lo le",
+  de: "er sie es dies diese dieser dieses das ihr ihre sein seine dort",
+};
+const starterSets = Object.fromEntries(Object.entries(CONTEXT_STARTERS).map(([lang, words]) => [lang, new Set(words.split(" "))]));
+const CONTEXT_MAX_CHARS = 320;
+
+function needsContext(sentence, lang) {
+  const first = sentence.match(/[\p{L}']+/u)?.[0]?.toLowerCase().replace(/^(c|l|j|s|d|qu)'/, "");
+  return Boolean(first && starterSets[lang]?.has(first));
+}
+
+// Regroupe chaque phrase « dépendante » avec celle(s) qui la précède(nt).
+function groupForContext(sentences, lang) {
+  const groups = [];
+  sentences.forEach((sentence) => {
+    const last = groups[groups.length - 1];
+    const joinedLength = last ? last.join(" ").length + sentence.length : Infinity;
+    if (last && last.length < 3 && joinedLength <= CONTEXT_MAX_CHARS && needsContext(sentence, lang)) last.push(sentence);
+    else groups.push([sentence]);
+  });
+  return groups;
+}
+
+// Le modèle traduit mieux avec le contexte… mais, sur plusieurs phrases, il
+// lui arrive d'en OUBLIER une (mesuré : voir docs/handoff-technique.md). La
+// version « avec contexte » n'est donc acceptée que si rien ne manque :
+// longueur comparable à la traduction phrase par phrase, et tous les nombres
+// de l'original présents.
+function contextTranslationIsComplete(joint, solos, source) {
+  const reference = solos.join(" ").length || 1;
+  const ratio = joint.length / reference;
+  if (ratio < 0.72 || ratio > 1.35) return false;
+  return (source.match(/\d+/g) || []).every((number) => joint.includes(number));
+}
+
 /**
- * Traduit un texte de plusieurs phrases (paragraphe, sélection libre).
- * Les modèles OPUS-MT sont entraînés phrase par phrase et tronquent les
- * textes longs : on traduit donc chaque phrase, puis on recolle.
+ * Traduit un texte de plusieurs phrases (paragraphe, sélection libre, page
+ * entière) dans le sens du texte : phrase par phrase (les modèles OPUS-MT
+ * tronquent les textes longs), en donnant à chaque phrase qui en dépend
+ * celle qui la précède.
  */
 export async function translateLongText(text, sourceLang, targetLang, options = {}) {
   const sentences = sentencesOf(text, sourceLang)
@@ -173,11 +215,21 @@ export async function translateLongText(text, sourceLang, targetLang, options = 
     .filter(Boolean);
   if (sentences.length <= 1) return translateText(text, sourceLang, targetLang, options);
 
-  const parts = [];
-  for (const sentence of sentences) {
+  const translateOne = async (sentence) =>
     // Numéros, symboles, ponctuation seule : rien à traduire.
-    if (!/\p{L}/u.test(sentence)) parts.push(sentence);
-    else parts.push((await translateText(sentence, sourceLang, targetLang, options)) || sentence);
+    /\p{L}/u.test(sentence) ? (await translateText(sentence, sourceLang, targetLang, options)) || sentence : sentence;
+
+  const parts = [];
+  for (const group of groupForContext(sentences, sourceLang)) {
+    const solos = [];
+    for (const sentence of group) solos.push(await translateOne(sentence));
+    if (group.length === 1) {
+      parts.push(solos[0]);
+      continue;
+    }
+    const source = group.join(" ");
+    const joint = await translateText(source, sourceLang, targetLang, options);
+    parts.push(contextTranslationIsComplete(joint, solos, source) ? joint : solos.join(" "));
   }
   return parts.join(" ");
 }

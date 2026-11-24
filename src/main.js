@@ -17,6 +17,8 @@ import "./highlights-panel.js";
 import "./settings-panel.js";
 import "./status-bar.js";
 import "./shortcuts.js";
+import "./export-pdf.js";
+import "./install.js";
 
 import { dom } from "./dom.js";
 import { state } from "./state.js";

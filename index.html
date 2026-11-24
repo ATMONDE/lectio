@@ -88,6 +88,10 @@
         <span class="btn-label">Tout traduire</span>
       </button>
 
+      <button id="export-btn" class="btn btn-icon reader-only" type="button" aria-label="Exporter le document traduit en PDF" title="Exporter le document traduit en PDF">
+        <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
+      </button>
+
       <span class="topbar-sep reader-only" aria-hidden="true"></span>
 
       <button id="highlights-btn" class="btn btn-icon reader-only" type="button" aria-label="Carnet de gloses" title="Carnet (C)">
@@ -214,6 +218,9 @@
 
       <footer class="home-foot">
         <span>Lectio — logiciel libre (MIT)</span>
+        <button id="install-link" class="link-btn" type="button">
+          <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg> Installer l'application
+        </button>
         <button id="shortcuts-btn" class="link-btn" type="button">
           <svg class="icon" aria-hidden="true"><use href="#i-keyboard" /></svg> Raccourcis clavier
         </button>
@@ -325,6 +332,25 @@
       <p>Lâche ton PDF ici</p>
     </div>
   </div>
+
+  <!-- Proposition d'installation, adaptée au navigateur (src/install.js) -->
+  <aside id="install-card" class="install-card" aria-labelledby="install-title" hidden>
+    <button id="install-close-btn" class="btn btn-icon install-close" type="button" aria-label="Fermer">
+      <svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>
+    </button>
+    <div class="install-head">
+      <span class="brand-mark" aria-hidden="true">L</span>
+      <h2 id="install-title">Installer Lectio</h2>
+    </div>
+    <p id="install-text"></p>
+    <ol id="install-steps" class="install-steps" hidden></ol>
+    <div class="install-actions">
+      <button id="install-later-btn" class="btn btn-quiet" type="button">Plus tard</button>
+      <button id="install-now-btn" class="btn btn-primary" type="button" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg> Installer
+      </button>
+    </div>
+  </aside>
 
   <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 

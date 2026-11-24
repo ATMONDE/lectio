@@ -22,6 +22,8 @@ export const dom = {
   engineState: $("engine-state"),
   loadEngineBtn: $("load-engine-btn"),
   translateDocBtn: $("translate-doc-btn"),
+  exportBtn: $("export-btn"),
+  installCard: $("install-card"),
 
   home: $("home"),
   shelfSection: $("shelf-section"),

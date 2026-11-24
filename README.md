@@ -14,6 +14,8 @@ Pensé pour la lecture d'articles, de cours et de documents dans une langue étr
 - **Le sens avant le mot** : un mot est traduit *dans le sens de sa phrase* (« bank » → *bord* au bord d'une rivière, *banque* au guichet), et la glose montre la phrase traduite avec le mot repéré
 - **La glose** : traduction d'un mot, d'une phrase, d'un paragraphe (survol / tap / clavier) ou d'une sélection libre ; le passage entier s'allume, la glose suit le défilement et ne sort jamais de l'écran ; sur téléphone, c'est une feuille posée au-dessus de la réglette. Actions : garder, copier, écouter la prononciation
 - **Tout traduire** : sur-couche non destructive, traduite par paragraphe et recomposée dans la forme de l'original — police, gras, italique, couleur d'encre, justification — avec un cache assorti au papier (bords estompés sur les scans) ; les pages suivantes sont préparées en avance
+- **Export PDF** du document traduit, mis en page comme l'original, avec texte cherchable
+- **Installation proposée** à la première visite, avec le bon geste selon le navigateur (bouton natif sur Chrome/Edge/Samsung, consignes sur iPhone, Safari, Firefox)
 - 100 % côté client : aucun serveur, aucune clé API. Le moteur tourne dans un **Web Worker** (l'interface ne se fige plus), avec repli automatique
 - OCR automatique des pages scannées, correction des mots incertains d'un double-clic
 - **Le carnet** : passages gardés avec leur traduction, note personnelle, export CSV (Anki, tableur)

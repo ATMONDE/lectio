@@ -120,6 +120,46 @@ La glose affiche le résultat et, dessous, la phrase traduite avec le mot surlig
 
 `CACHE_VERSION` passe à `lectio-shell-v5`.
 
+## Export PDF, contexte de paragraphe, installation — le 24/11/2026 (suite)
+
+### Export du document traduit en PDF (`src/export-pdf.js`)
+
+Bouton ⤓ dans la barre du haut (et dans Réglages, seul accès sur téléphone). Pour chaque page : rendu de la page d'origine sur un canvas (≈ 180 ppp), texte natif ou OCR, traduction, puis la **même composition qu'à l'écran** (`composeParagraph` / `paintParagraph` de `full-doc-overlay.js`, désormais partagées) dessinée par-dessus. Le fichier PDF est écrit directement, sans librairie : une image JPEG par page (filtre `DCTDecode`) et une **couche de texte invisible** (Helvetica, WinAnsi) pour la recherche et le copier-coller. Tout reste sur l'appareil.
+
+- Réutilise les traductions et l'OCR déjà faits à l'écran (corrections manuelles comprises).
+- Progression page par page, annulable (croix de la pastille) ; abandonné proprement si on ouvre un autre document.
+- Vérifié avec le vrai modèle : 3 pages mises en forme en ≈ 15 s, une page scannée en ≈ 5 s ; fichiers relus avec un lecteur PDF indépendant (pages, dimensions A4, titre, texte extrait corrects).
+- Limites : le PDF est une image de chaque page (≈ 0,3 Mo par page) — le texte n'est pas redimensionnable ; sur un long document, compter quelques secondes par page.
+
+### Traduire une phrase dans le sens de son paragraphe
+
+Question posée : après le mot dans sa phrase, la phrase dans son paragraphe ? **Mesuré sur le vrai modèle** : donner au modèle la phrase précédente corrige bien certains sens (« The table is very old. It was made… » → *elle a été faite* au lieu de *C'était fait*), **mais le modèle oublie parfois une phrase entière** quand il en reçoit plusieurs (« My sister bought a new car. She loves it. It is red and very fast. » → *Ma sœur a acheté une voiture neuve, elle adore.* — la troisième phrase a disparu). Un oubli silencieux est pire qu'un pronom imprécis.
+
+D'où la règle retenue dans `translateLongText` (`translate.js`), utilisée par Paragraphe, Sélection, « Tout traduire » et l'export :
+
+1. une phrase qui commence par un pronom ou un démonstratif (« It », « She », « Elle », « Cela »…) est regroupée avec celle(s) qui la précède(nt) (3 phrases / 320 caractères au plus) ;
+2. le groupe est traduit d'un bloc ET phrase par phrase ;
+3. la version « avec contexte » n'est gardée que si rien ne manque : longueur comparable (entre 72 % et 135 % de la version phrase par phrase) et tous les nombres de l'original présents. Sinon, on garde la version phrase par phrase.
+
+Limite assumée : c'est un petit modèle de traduction (OPUS-MT, ≈ 75 Mo par paire), pas un grand modèle de langage. Il ne « comprend » pas un document entier ; certains pronoms restent faux (« J'ai perdu mon livre. Il était sur la table. » → *He was on the table*). Un vrai modèle de langage dans le navigateur (WebLLM, 1 à 2 Go, carte graphique récente) reste l'idée en suspens notée plus bas — trop lourd pour un téléphone aujourd'hui.
+
+### Proposition d'installation selon le navigateur (`src/install.js`)
+
+À la première visite, après 3,5 s sur l'accueil (jamais pendant une lecture), une carte propose d'installer Lectio. « Plus tard » la fait taire définitivement ; elle reste accessible dans Réglages → Application et en pied de page. Il n'existe pas une façon unique d'installer une application web :
+
+| Navigateur | Ce que fait Lectio |
+|---|---|
+| Chrome, Edge, Brave, Opera, Samsung Internet (Android et ordinateur) | bouton « Installer » qui ouvre la vraie fenêtre d'installation du navigateur (`beforeinstallprompt`) ; consignes de menu si le navigateur ne confie pas l'évènement |
+| iPhone / iPad (Safari, Chrome, Edge, Firefox) | consignes : Partager → « Sur l'écran d'accueil ». Apple ne permet aucun bouton programmable |
+| Safari sur Mac | consignes : Fichier → « Ajouter au Dock » (Safari 17+) |
+| Firefox sur Android | consignes : menu ⋮ → « Ajouter à l'écran d'accueil » |
+| Firefox sur ordinateur | pas d'installation possible : on le dit, et on suggère Chrome / Edge / Brave |
+| Navigateur intégré (Instagram, WhatsApp, Facebook, TikTok…) | on demande d'abord d'ouvrir le site dans le vrai navigateur |
+
+Corrige au passage la note du 10/09 : depuis iOS 16.4, Chrome et Edge sur iPhone peuvent aussi ajouter un site à l'écran d'accueil (menu Partager). Testé avec dix identités de navigateur ; le chemin « bouton natif » est testé en simulant l'évènement (un navigateur sans interface ne l'émet pas) — **le vrai clic d'installation reste à essayer une fois sur un téléphone et un ordinateur réels**.
+
+`CACHE_VERSION` passe à `lectio-shell-v6`.
+
 ## En-têtes de sécurité HTTP (`vercel.json`) — le 10/09/2026
 
 Suite à une fausse alerte ("le site refuse de s'ouvrir pour mes amis", en réalité l'authentification Vercel — voir plus bas — puis un souci réseau du côté de l'ami, sans rapport avec notre code) : demande explicite de vérifier que "toutes les normes de sécurité" sont respectées.

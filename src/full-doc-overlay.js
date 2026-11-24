@@ -210,8 +210,8 @@ function pageGeometry(pState) {
       right = Math.max(right, line.left + line.width);
     })
   );
-  const width = pState.wrapper?.clientWidth || right;
-  const height = pState.wrapper?.clientHeight || 0;
+  const width = pState.wrapper?.clientWidth || pState.width || right;
+  const height = pState.wrapper?.clientHeight || pState.height || 0;
   return { paragraphs: pState.paragraphs, right, width, height };
 }
 
@@ -343,10 +343,14 @@ function drawPending(pState, paragraph, index) {
   });
 }
 
-function drawParagraph(pState, page, index, text, animated) {
+/**
+ * Compose la traduction d'un paragraphe : la liste des lignes à dessiner
+ * (cache + texte), en coordonnées de la page. Sert à l'affichage (éléments
+ * HTML) comme à l'export PDF (dessin sur un canvas) — même rendu partout.
+ */
+export function composeParagraph(pState, page, index, text) {
   const paragraph = pState.paragraphs[index];
-  if (!paragraph?.lines.length || !pState.overlayEl) return;
-  removeParagraphElements(pState, index);
+  if (!paragraph?.lines.length) return [];
 
   const scanned = Boolean(paragraph.scanned);
   const look = paragraphLook(pState, paragraph);
@@ -361,6 +365,7 @@ function drawParagraph(pState, page, index, text, animated) {
   const ascent = metrics.fontBoundingBoxAscent ?? layout.size * 0.8;
   const descent = metrics.fontBoundingBoxDescent ?? layout.size * 0.2;
   const lastWithText = layout.lines.reduce((acc, line, i) => (line.text ? i : acc), 0);
+  const ops = [];
 
   layout.slots.forEach((slot, i) => {
     const content = layout.lines[i];
@@ -368,50 +373,111 @@ function drawParagraph(pState, page, index, text, animated) {
 
     const { padTop, height } = coverBox(slot, scanned);
     const background = look.backgrounds[Math.min(i, look.backgrounds.length - 1)];
-    const el = document.createElement("div");
-    el.className = "overlay-line";
-    el.dataset.p = String(index);
     // Le cache couvre toujours toute la ligne d'origine, et s'élargit si la
     // traduction va plus loin.
     const coverWidth = Math.max(slot.extra ? 0 : slot.width, Math.min(content.width, slot.maxWidth));
-    el.style.left = `${slot.left - 2}px`;
-    el.style.top = `${slot.top - padTop}px`;
-    el.style.width = `${coverWidth + 4}px`;
-    el.style.height = `${height}px`;
-    el.style.background = background;
-    el.style.color = look.color;
-    if (look.uneven) {
+    const op = {
+      left: slot.left - 2,
+      top: slot.top - padTop,
+      width: coverWidth + 4,
+      height,
+      background,
       // Fond non uni (scan, photo) : bords estompés, pas de rectangle net.
-      const blur = Math.max(2, slot.height * 0.3);
-      el.style.boxShadow = `0 0 ${blur}px ${blur * 0.5}px ${background}`;
-      el.style.borderRadius = `${blur * 0.5}px`;
-    }
-    if (animated) el.style.animationDelay = `${Math.min(i * 30, 300)}ms`;
-
-    if (content.text) {
-      const inner = document.createElement("span");
-      inner.textContent = content.text;
-      inner.style.font = font;
-      inner.style.lineHeight = `${ascent + descent}px`;
+      blur: look.uneven ? Math.max(2, slot.height * 0.3) : 0,
+      color: look.color,
+      font,
+      ascent,
+      descent,
+      text: content.text,
+      textWidth: Math.min(content.width, slot.maxWidth),
+      textLeft: slot.left,
       // Même ligne de base que le texte d'origine.
-      const baseline = padTop + slot.height * (scanned ? 0.78 : 1);
-      inner.style.top = `${baseline - ascent}px`;
-      inner.style.left = "2px";
-      if (!animated) inner.style.animation = "none";
-
+      baseline: slot.top + slot.height * (scanned ? 0.78 : 1),
+      scaleX: 1,
+      wordSpacing: 0,
+    };
+    if (content.text) {
       if (content.width > slot.maxWidth) {
         // Dernier recours : resserrer plutôt que déborder sur la page.
-        inner.style.transform = `scaleX(${slot.maxWidth / content.width})`;
+        op.scaleX = slot.maxWidth / content.width;
       } else if (paragraph.justified && i < lastWithText && content.width > slot.maxWidth * 0.78) {
         // Paragraphe justifié à l'origine : la traduction l'est aussi.
         const gaps = content.text.split(" ").length - 1;
-        if (gaps > 0) inner.style.wordSpacing = `${(slot.maxWidth - content.width) / gaps}px`;
+        if (gaps > 0) {
+          op.wordSpacing = (slot.maxWidth - content.width) / gaps;
+          op.textWidth = slot.maxWidth;
+        }
       }
+    }
+    ops.push(op);
+  });
+  return ops;
+}
+
+function drawParagraph(pState, page, index, text, animated) {
+  if (!pState.overlayEl) return;
+  removeParagraphElements(pState, index);
+
+  composeParagraph(pState, page, index, text).forEach((op, i) => {
+    const el = document.createElement("div");
+    el.className = "overlay-line";
+    el.dataset.p = String(index);
+    el.style.left = `${op.left}px`;
+    el.style.top = `${op.top}px`;
+    el.style.width = `${op.width}px`;
+    el.style.height = `${op.height}px`;
+    el.style.background = op.background;
+    el.style.color = op.color;
+    if (op.blur) {
+      el.style.boxShadow = `0 0 ${op.blur}px ${op.blur * 0.5}px ${op.background}`;
+      el.style.borderRadius = `${op.blur * 0.5}px`;
+    }
+    if (animated) el.style.animationDelay = `${Math.min(i * 30, 300)}ms`;
+
+    if (op.text) {
+      const inner = document.createElement("span");
+      inner.textContent = op.text;
+      inner.style.font = op.font;
+      inner.style.lineHeight = `${op.ascent + op.descent}px`;
+      inner.style.top = `${op.baseline - op.top - op.ascent}px`;
+      inner.style.left = `${op.textLeft - op.left}px`;
+      if (!animated) inner.style.animation = "none";
+      if (op.scaleX !== 1) inner.style.transform = `scaleX(${op.scaleX})`;
+      if (op.wordSpacing) inner.style.wordSpacing = `${op.wordSpacing}px`;
       el.appendChild(inner);
     }
     pState.overlayEl.appendChild(el);
   });
 }
+
+/** Dessine les mêmes lignes sur un canvas (export PDF). */
+export function paintParagraph(ctx, ops) {
+  ops.forEach((op) => {
+    ctx.save();
+    ctx.fillStyle = op.background;
+    if (op.blur) {
+      ctx.shadowColor = op.background;
+      ctx.shadowBlur = op.blur * 1.5;
+    }
+    ctx.fillRect(op.left, op.top, op.width, op.height);
+    if (op.blur) ctx.fillRect(op.left, op.top, op.width, op.height); // seconde passe : cache bien opaque au centre
+    ctx.restore();
+  });
+  ops.forEach((op) => {
+    if (!op.text) return;
+    ctx.save();
+    ctx.font = op.font;
+    ctx.fillStyle = op.color;
+    ctx.textBaseline = "alphabetic";
+    if (op.wordSpacing && "wordSpacing" in ctx) ctx.wordSpacing = `${op.wordSpacing}px`;
+    ctx.translate(op.textLeft, op.baseline);
+    if (op.scaleX !== 1) ctx.scale(op.scaleX, 1);
+    ctx.fillText(op.text, 0, 0);
+    ctx.restore();
+  });
+}
+
+export { pageGeometry, ensureFonts };
 
 // ─── Couleurs relevées sur la page ─────────────────────────────────────
 

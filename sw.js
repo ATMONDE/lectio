@@ -16,7 +16,7 @@
 // et incrémenter CACHE_VERSION. Un fichier oublié ici n'est pas disponible
 // au premier lancement hors connexion (c'était le cas de tous les modules
 // issus de la modularisation jusqu'à la v3).
-const CACHE_VERSION = "lectio-shell-v5";
+const CACHE_VERSION = "lectio-shell-v6";
 
 const APP_SHELL = [
   "./",
@@ -32,11 +32,13 @@ const APP_SHELL = [
   "./src/appearance.js",
   "./src/db.js",
   "./src/dom.js",
+  "./src/export-pdf.js",
   "./src/full-doc-overlay.js",
   "./src/fx.js",
   "./src/highlights-panel.js",
   "./src/home.js",
   "./src/hover-translate.js",
+  "./src/install.js",
   "./src/lang.js",
   "./src/library-panel.js",
   "./src/ocr.js",
