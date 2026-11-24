@@ -99,6 +99,27 @@ Limites assumées : la police est une police proche (Newsreader / Karla / DM Mon
 
 `CACHE_VERSION` passe à `lectio-shell-v4`.
 
+## Traduire un mot dans le sens de sa phrase — le 24/11/2026 (suite)
+
+Demande : une traduction « dans le sens des mots », pas mot à mot — un mot traduit seul peut prendre un sens qui n'a rien à voir avec ce qui est écrit.
+
+**Constat mesuré sur le vrai modèle.** Traduit isolément, OPUS-MT donne le sens le plus fréquent : « bank » → *banque* (même au bord d'une rivière), « bat » → *chauve-souris* (même pour une batte), « book a table » → *livre*, « spring » → *printemps* (pour un ressort), « bear » → *ours*, « la tour Eiffel » → *turn*. En revanche, quand il traduit la **phrase entière**, il choisit le bon sens à chaque fois.
+
+**Méthode (`src/word-in-context.js`).** Le mode « Mot » ne traduit donc plus le mot seul :
+
+1. la phrase complète est traduite (et gardée en mémoire : les autres mots de la même phrase ne l'attendent plus) ;
+2. la phrase est retraduite en remplaçant le mot par un repère (`XXXX`) que le modèle recopie tel quel. En comparant les deux traductions (plus longue sous-suite commune de mots), ce qui occupe la place du repère dans la première est la traduction du mot **en contexte** ; les articles et prépositions des bords sont retirés (« à la banque » → *banque*) ;
+3. si le repère n'est pas recopié, seconde tentative avec la phrase sans le mot ;
+4. si le repérage échoue, ou pour un mot outil (« of », « de »…) sans équivalent stable, on donne le sens courant du mot **en le disant**.
+
+La glose affiche le résultat et, dessous, la phrase traduite avec le mot surligné ; sa ligne d'en-tête précise « dans sa phrase » ou « sens courant ». La phrase traduite apparaît dès qu'elle est prête, pendant que le mot est repéré.
+
+**Résultats** (29 cas réels, anglais↔français, plus espagnol et allemand) : tous les mots à double sens testés sortent dans le bon sens — *bord*, *batte*, *réserver*, *ressort*, *supporter*, *allumette*, *pound*, *Tower*, *est partie* (« left »), *lente* (« Slow » dans un titre, au lieu de *Lentement*). Coût : deux traductions de phrase pour le premier mot d'une phrase (≈ 0,7 à 1,5 s sur la machine de test), une seule pour les suivants ; résultat mis en cache par mot.
+
+**Limites assumées** : le passage repéré contient parfois un mot de trop (« book » → *Veuillez réserver*, « poser » → *gonna ask you*) — le sens est juste, la découpe approximative ; la traduction de la phrase reste celle d'un petit modèle embarqué, moins fine qu'un grand modèle en ligne. Les modes Phrase, Paragraphe, Sélection et « Tout traduire » traduisaient déjà par phrase entière.
+
+`CACHE_VERSION` passe à `lectio-shell-v5`.
+
 ## En-têtes de sécurité HTTP (`vercel.json`) — le 10/09/2026
 
 Suite à une fausse alerte ("le site refuse de s'ouvrir pour mes amis", en réalité l'authentification Vercel — voir plus bas — puis un souci réseau du côté de l'ami, sans rapport avec notre code) : demande explicite de vérifier que "toutes les normes de sécurité" sont respectées.

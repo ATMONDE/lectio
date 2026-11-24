@@ -55,6 +55,7 @@ export const dom = {
   bubbleMeta: $("gloss-meta"),
   bubbleSource: $("gloss-source"),
   bubbleText: $("bubble-text"),
+  bubbleContext: $("gloss-context"),
   bubbleActions: $("gloss-actions"),
   bubbleHighlightBtn: $("bubble-highlight-btn"),
   bubbleCopyBtn: $("gloss-copy-btn"),

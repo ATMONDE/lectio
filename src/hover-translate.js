@@ -10,7 +10,8 @@ import { withTimeout, clamp } from "./utils.js";
 import { animate, spring } from "./fx.js";
 import { toast } from "./toast.js";
 import { initSegmented } from "./segmented.js";
-import { getTextForMode, getSpansForMode } from "./text-layer.js";
+import { getTextForMode, getSpansForMode, getWordContext } from "./text-layer.js";
+import { translateWordInContext } from "./word-in-context.js";
 
 const MODE_LABELS = { word: "mot", sentence: "phrase", paragraph: "paragraphe", selection: "sélection" };
 const SPEECH_LANG = { en: "en-US", fr: "fr-FR", es: "es-ES", de: "de-DE" };
@@ -96,7 +97,9 @@ function translateSpan(span) {
   // Même passage déjà affiché : inutile de tout relancer.
   if (!dom.bubble.hidden && spans.length === pinnedSpans.length && spans[0] === pinnedSpans[0]) return;
   pin(spans);
-  triggerTranslation(getTextForMode(span), span, state.currentMode);
+  // Un mot se traduit dans le sens de sa phrase, pas isolément.
+  const context = state.currentMode === "word" ? getWordContext(span) : null;
+  triggerTranslation(getTextForMode(span), span, state.currentMode, context);
 }
 
 // ─── Sélection libre ───────────────────────────────────────────────────
@@ -234,6 +237,22 @@ function showBubble() {
   }
 }
 
+// Sous la traduction d'un mot : la phrase traduite, avec le mot repéré
+// dedans (ou la phrase seule s'il n'a pas d'équivalent direct).
+function showContext(sentenceTranslation, range, lang) {
+  dom.bubbleContext.textContent = "";
+  dom.bubbleContext.lang = lang;
+  if (range) {
+    const mark = document.createElement("mark");
+    mark.textContent = sentenceTranslation.slice(range.start, range.end);
+    dom.bubbleContext.append(sentenceTranslation.slice(0, range.start), mark, sentenceTranslation.slice(range.end));
+  } else {
+    dom.bubbleContext.textContent = sentenceTranslation;
+  }
+  dom.bubbleContext.hidden = false;
+  positionBubble();
+}
+
 function setBubbleLoading(message) {
   dom.bubble.classList.add("is-loading");
   dom.bubble.classList.remove("bubble-error");
@@ -241,7 +260,7 @@ function setBubbleLoading(message) {
   dom.bubbleActions.hidden = true;
 }
 
-export async function triggerTranslation(text, anchorEl, mode = state.currentMode) {
+export async function triggerTranslation(text, anchorEl, mode = state.currentMode, context = null) {
   if (!text || !text.trim()) return;
   const id = (requestId += 1);
   const isCurrent = () => id === requestId;
@@ -252,7 +271,9 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
   state.lastTranslation = null;
   window.speechSynthesis?.cancel();
 
-  dom.bubbleMeta.textContent = `${LANGUAGES[sourceLang].label} → ${LANGUAGES[targetLang].label} · ${MODE_LABELS[mode]}`;
+  const metaBase = `${LANGUAGES[sourceLang].label} → ${LANGUAGES[targetLang].label} · ${MODE_LABELS[mode]}`;
+  dom.bubbleMeta.textContent = metaBase;
+  dom.bubbleContext.hidden = true;
   dom.bubbleSource.textContent = text;
   dom.bubbleSource.lang = sourceLang;
   dom.bubbleText.lang = targetLang;
@@ -275,11 +296,37 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
       setBubbleLoading("Traduction");
     }
 
-    const translated = await withTimeout(
-      translateLongText(text, sourceLang, targetLang, { channel: "gloss" }),
-      TRANSLATE_TIMEOUT_MS,
-      `La traduction met plus de ${TRANSLATE_TIMEOUT_MS / 1000} s. Essaie un passage plus court.`
-    );
+    const timeoutMessage = `La traduction met plus de ${TRANSLATE_TIMEOUT_MS / 1000} s. Essaie un passage plus court.`;
+    let translated;
+    if (context?.sentence) {
+      const result = await withTimeout(
+        translateWordInContext({
+          ...context,
+          sourceLang,
+          targetLang,
+          channel: "gloss",
+          // La phrase traduite s'affiche dès qu'elle est prête, pendant que
+          // le mot est repéré dedans.
+          onSentence: (sentenceTranslation) => {
+            if (isCurrent()) showContext(sentenceTranslation, null, targetLang);
+          },
+        }),
+        TRANSLATE_TIMEOUT_MS,
+        timeoutMessage
+      );
+      if (!isCurrent()) return;
+      translated = result.translation;
+      if (result.sentenceTranslation) {
+        showContext(result.sentenceTranslation, result.range, targetLang);
+        dom.bubbleMeta.textContent = `${metaBase} · ${result.inContext ? "dans sa phrase" : "sens courant"}`;
+      }
+    } else {
+      translated = await withTimeout(
+        translateLongText(text, sourceLang, targetLang, { channel: "gloss" }),
+        TRANSLATE_TIMEOUT_MS,
+        timeoutMessage
+      );
+    }
     if (!isCurrent()) return;
 
     dom.bubble.classList.remove("is-loading");

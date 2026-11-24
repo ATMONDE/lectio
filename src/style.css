@@ -1483,6 +1483,22 @@ body[data-view="home"] .status-pill {
   color: var(--text);
   overflow-wrap: anywhere;
 }
+.gloss-context {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--rule);
+  font-family: var(--serif);
+  font-size: 14.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+.gloss-context mark {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--lit);
+  color: var(--text);
+  font-weight: 500;
+}
 .gloss.is-loading .gloss-text {
   font-family: var(--sans);
   font-size: 13.5px;

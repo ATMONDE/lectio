@@ -68,6 +68,7 @@ export function renderNativeTextLayer(textContent, viewport, textLayerEl, lang, 
           width: token.width,
           height: token.height,
           gap: token.gap,
+          pos: token.pos,
         })
       );
     });
@@ -237,13 +238,20 @@ function buildParagraph(lines, lang) {
     }
   });
 
+  const sentences = splitIntoSentencesWithOffsets(text, lang);
   tokens.forEach((token) => {
     token.word = wordAt(text, token.start) || token.display;
+    // Position du mot dans sa phrase : sert à le traduire dans son contexte
+    // (et à viser la bonne occurrence s'il y apparaît plusieurs fois).
+    let wordStart = token.start;
+    while (wordStart > 0 && !/\s/.test(text[wordStart - 1])) wordStart -= 1;
+    const sentence = sentences[sentenceIndexAt(sentences, token.start)];
+    token.pos = Math.max(0, wordStart - sentence.textStart);
   });
 
   return {
     text: text.trim(),
-    sentences: splitIntoSentencesWithOffsets(text, lang),
+    sentences,
     lines: lineBoxes,
     // Apparence dominante du paragraphe, pour que sa traduction lui ressemble.
     kind: votes.mono > votes.serif && votes.mono > votes.sans ? "mono" : votes.serif >= votes.sans ? "serif" : "sans",
@@ -347,6 +355,7 @@ export function renderOcrTextLayer(ocrParagraphs, pageWidth, textLayerEl, lang, 
           word: word.text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "") || word.text,
           p: pIndex,
           s: sentenceIndexAt(sentences, cursor),
+          pos: Math.max(0, cursor - sentences[sentenceIndexAt(sentences, cursor)].textStart),
           ...box,
           gap: next ? Math.max(0, (next.left - word.left - word.width) * pageWidth) : 0,
         });
@@ -419,7 +428,7 @@ function startWordCorrection(span) {
 
 // ─── Commun ────────────────────────────────────────────────────────────
 
-function makeSpan({ display, word, p, s, left, top, width, height, gap }) {
+function makeSpan({ display, word, p, s, left, top, width, height, gap, pos }) {
   const span = document.createElement("span");
   span.className = "text-block";
   span.textContent = display;
@@ -427,6 +436,7 @@ function makeSpan({ display, word, p, s, left, top, width, height, gap }) {
   span.dataset.word = word;
   span.dataset.p = String(p);
   span.dataset.s = String(s);
+  span.dataset.o = String(pos ?? 0);
   span.style.left = `${left}px`;
   span.style.top = `${top}px`;
   span.style.width = `${width}px`;
@@ -503,6 +513,13 @@ export function getTextForMode(span, mode = state.currentMode) {
   return span.dataset.word;
 }
 
+/** Le mot, sa phrase et sa position dans celle-ci (traduction en contexte). */
+export function getWordContext(span) {
+  const paragraph = span.closest(".text-layer")?._model?.[Number(span.dataset.p)];
+  const sentence = paragraph?.sentences[Number(span.dataset.s)]?.text || "";
+  return { word: span.dataset.word, sentence, position: Number(span.dataset.o) || 0 };
+}
+
 /** Tous les mots du passage visé (pour le surligner d'un bloc). */
 export function getSpansForMode(span, mode = state.currentMode) {
   const layer = span.closest(".text-layer");
@@ -537,7 +554,10 @@ export function splitIntoSentencesWithOffsets(text, lang) {
 
   if (segmenter) {
     for (const { segment, index } of segmenter.segment(text)) {
-      if (segment.trim()) sentences.push({ text: segment.trim(), start: index, end: index + segment.length });
+      if (segment.trim()) {
+        const lead = segment.length - segment.trimStart().length;
+        sentences.push({ text: segment.trim(), start: index, end: index + segment.length, textStart: index + lead });
+      }
     }
   } else {
     const boundaryRegex = /[.!?…]+["'»”)\]]*(?=\s|$)/g;
@@ -545,14 +565,18 @@ export function splitIntoSentencesWithOffsets(text, lang) {
     let match;
     while ((match = boundaryRegex.exec(text)) !== null) {
       const end = match.index + match[0].length;
-      sentences.push({ text: text.slice(start, end).trim(), start, end });
+      const piece = text.slice(start, end);
+      sentences.push({ text: piece.trim(), start, end, textStart: start + piece.length - piece.trimStart().length });
       start = end;
     }
     if (start < text.length && text.slice(start).trim()) {
-      sentences.push({ text: text.slice(start).trim(), start, end: text.length });
+      const piece = text.slice(start);
+      sentences.push({ text: piece.trim(), start, end: text.length, textStart: start + piece.length - piece.trimStart().length });
     }
   }
-  return sentences.length ? sentences : [{ text: text.trim(), start: 0, end: text.length }];
+  return sentences.length
+    ? sentences
+    : [{ text: text.trim(), start: 0, end: text.length, textStart: text.length - text.trimStart().length }];
 }
 
 function sentenceIndexAt(sentences, offset) {
