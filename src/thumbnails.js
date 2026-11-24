@@ -1,102 +1,110 @@
-// Colonne de miniatures (étape 6) — extrait de main.js le 10/09/2026 (voir
-// "Modularisation" dans docs/handoff-technique.md). Toutes les pages du
-// document apparaissent ici, y compris celles jamais visitées ("voir
-// toutes les pages même si pas sélectionnées" — consigne du 10/09/2026) :
-// chaque miniature se rend en différé, seulement quand elle approche de la
-// colonne (même logique de rendu différé que le mode "défilement continu",
-// à plus petite échelle). Voir "Colonne de miniatures" dans
-// docs/handoff-technique.md.
-
+// Colonne de miniatures : toutes les pages du document, rendues à la
+// demande (seulement quand elles approchent de la zone visible).
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { saveSetting, getSetting } from "./db.js";
-// Dépendance circulaire volontaire avec pdf-viewer.js (goToPage() y est
-// défini, et pdf-viewer.js appelle buildThumbnails()/highlightActiveThumbnail()
-// d'ici) — sans risque : aucune des deux fonctions n'est utilisée avant que
-// tous les modules aient fini de se charger (uniquement dans des
-// gestionnaires d'évènements), et les imports ES sont des liaisons vivantes
-// résolues à l'appel, pas à l'import.
+// Dépendances circulaires volontaires (utilisées seulement dans des fonctions).
 import { goToPage } from "./pdf-viewer.js";
 import { syncViewControlButtons } from "./view-controls.js";
 
 getSetting("showThumbnails", state.showThumbnails).then((value) => {
   state.showThumbnails = value;
-  dom.thumbnailRail.hidden = !state.showThumbnails;
+  dom.thumbnailRail.hidden = !value;
   syncViewControlButtons();
 });
 
-dom.thumbnailsToggleBtn.addEventListener("click", () => {
-  toggleThumbnailRail(!state.showThumbnails);
-});
+dom.thumbnailsToggleBtn.addEventListener("click", () => toggleThumbnailRail(!state.showThumbnails));
 
 export function buildThumbnails() {
-  if (!state.pdfDoc) return;
-  dom.thumbnailRail.innerHTML = "";
+  const doc = state.pdfDoc;
+  if (!doc) return;
+  dom.thumbnailRail.textContent = "";
   state.thumbObserver?.disconnect();
 
   state.thumbObserver = new IntersectionObserver(
     (entries) => {
       entries.forEach((entry) => {
         if (!entry.isIntersecting) return;
-        const num = Number(entry.target.dataset.pageNum);
         state.thumbObserver.unobserve(entry.target);
-        renderThumbnail(num, entry.target.querySelector(".thumb-canvas"));
+        renderThumbnail(doc, Number(entry.target.dataset.pageNum), entry.target.querySelector(".thumb-canvas"));
       });
     },
-    { root: dom.thumbnailRail, rootMargin: "200px 0px", threshold: 0.01 }
+    { root: dom.thumbnailRail, rootMargin: "300px", threshold: 0.01 }
   );
 
-  for (let num = 1; num <= state.pdfDoc.numPages; num += 1) {
+  const fragment = document.createDocumentFragment();
+  for (let num = 1; num <= doc.numPages; num += 1) {
     const item = document.createElement("button");
     item.type = "button";
     item.className = "thumb-item";
     item.dataset.pageNum = String(num);
-    if (num === state.currentPage) item.classList.add("thumb-active");
+    item.setAttribute("aria-label", `Aller à la page ${num}`);
 
     const canvasEl = document.createElement("canvas");
     canvasEl.className = "thumb-canvas";
     const label = document.createElement("span");
     label.textContent = String(num);
+    label.setAttribute("aria-hidden", "true");
 
     item.append(canvasEl, label);
-    item.addEventListener("click", () => goToPage(num));
-    dom.thumbnailRail.appendChild(item);
+    fragment.appendChild(item);
     state.thumbObserver.observe(item);
   }
+  dom.thumbnailRail.appendChild(fragment);
+  highlightActiveThumbnail(state.currentPage);
 }
 
-async function renderThumbnail(num, canvasEl) {
-  if (!canvasEl || !state.pdfDoc) return;
-  try {
-    const page = await state.pdfDoc.getPage(num);
-    const nativeViewport = page.getViewport({ scale: 1 });
-    const scale = 100 / nativeViewport.width;
-    const viewport = page.getViewport({ scale });
+dom.thumbnailRail.addEventListener("click", (event) => {
+  const item = event.target.closest(".thumb-item");
+  if (item) goToPage(Number(item.dataset.pageNum));
+});
 
-    canvasEl.width = viewport.width;
-    canvasEl.height = viewport.height;
+async function renderThumbnail(doc, num, canvasEl) {
+  if (!canvasEl || doc !== state.pdfDoc) return;
+  try {
+    const page = await doc.getPage(num);
+    const native = page.getViewport({ scale: 1 });
+    // 2× la largeur affichée : net sur écran haute densité, coût négligeable.
+    const viewport = page.getViewport({ scale: 220 / native.width });
+    canvasEl.width = Math.round(viewport.width);
+    canvasEl.height = Math.round(viewport.height);
+    canvasEl.style.aspectRatio = `${viewport.width} / ${viewport.height}`;
     await page.render({ canvasContext: canvasEl.getContext("2d"), viewport }).promise;
   } catch (err) {
-    console.error(`Miniature de la page ${num} impossible :`, err);
+    if (doc === state.pdfDoc) console.error(`Miniature de la page ${num} impossible :`, err);
   }
 }
 
 export function highlightActiveThumbnail(num) {
-  dom.thumbnailRail.querySelectorAll(".thumb-item").forEach((item) => {
-    item.classList.toggle("thumb-active", Number(item.dataset.pageNum) === num);
-  });
+  if (dom.thumbnailRail.hidden) return;
+  dom.thumbnailRail.querySelector(".thumb-active")?.classList.remove("thumb-active");
+  const active = dom.thumbnailRail.querySelector(`.thumb-item[data-page-num="${num}"]`);
+  if (!active) return;
+  active.classList.add("thumb-active");
+  // Garde la miniature courante visible dans la colonne, sans faire
+  // défiler le document lui-même.
+  const rail = dom.thumbnailRail;
+  const vertical = rail.scrollHeight > rail.clientHeight;
+  if (vertical) {
+    const top = active.offsetTop - rail.offsetTop;
+    if (top < rail.scrollTop || top + active.offsetHeight > rail.scrollTop + rail.clientHeight) {
+      rail.scrollTo({ top: top - rail.clientHeight / 2 + active.offsetHeight / 2, behavior: "smooth" });
+    }
+  } else {
+    const left = active.offsetLeft - rail.offsetLeft;
+    if (left < rail.scrollLeft || left + active.offsetWidth > rail.scrollLeft + rail.clientWidth) {
+      rail.scrollTo({ left: left - rail.clientWidth / 2 + active.offsetWidth / 2, behavior: "smooth" });
+    }
+  }
 }
 
-// Réglage "Afficher la colonne de miniatures" (voir settings-panel.js et
-// le bouton ▥ de la barre d'outils, voir view-controls.js).
 export function toggleThumbnailRail(show) {
   state.showThumbnails = show;
-  saveSetting("showThumbnails", state.showThumbnails).catch((err) =>
+  saveSetting("showThumbnails", show).catch((err) =>
     console.error("Sauvegarde du réglage miniatures impossible :", err)
   );
   dom.thumbnailRail.hidden = !show;
   syncViewControlButtons();
-  if (show && state.pdfDoc && dom.thumbnailRail.childElementCount === 0) {
-    buildThumbnails();
-  }
+  if (show && state.pdfDoc && dom.thumbnailRail.childElementCount === 0) buildThumbnails();
+  else if (show) highlightActiveThumbnail(state.currentPage);
 }

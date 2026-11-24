@@ -1,116 +1,198 @@
-// Panneau "Réglages" (étapes 4 et 6) — extrait de main.js le 10/09/2026
-// (voir "Modularisation" dans docs/handoff-technique.md).
-
+// Réglages : apparence (thème, encre), lecture, traduction complète, OCR,
+// données. Tout est appliqué immédiatement, sans bouton « Enregistrer ».
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { saveSetting, getSetting, clearLibrary } from "./db.js";
+import { confirmDialog, icon } from "./utils.js";
+import { toast } from "./toast.js";
+import { initSegmented } from "./segmented.js";
+import { THEMES, INKS, getAppearance, setAppearance } from "./appearance.js";
+// Dépendances circulaires volontaires (utilisées seulement dans des fonctions).
 import { switchReadingMode } from "./view-controls.js";
 import { toggleThumbnailRail } from "./thumbnails.js";
-import { updateOverlayBackgroundColor } from "./full-doc-overlay.js";
+import { updateOverlayBackgroundColor, setOverlayAutoColor } from "./full-doc-overlay.js";
+import { closeDocument } from "./pdf-viewer.js";
+import { renderShelf } from "./home.js";
 
-// Sous ce seuil : mot OCR marqué "incertain" (abaissé de 70 à 60 le
-// 09/09/2026 : Tesseract donne des scores de confiance assez conservateurs
-// même sur du texte correctement reconnu, surtout sur des photos — 70
-// soulignait presque tout. Vraie limite de qualité d'image à part, pas un
-// bug — voir "Verdict de faisabilité" dans docs/handoff-technique.md.)
-// Rendu réglable par l'utilisateur à l'étape 4 (panneau "Réglages") — valeur
-// initiale restaurée depuis IndexedDB juste après, dès que possible.
 getSetting("ocrConfidenceThreshold", state.ocrConfidenceThreshold).then((value) => {
   state.ocrConfidenceThreshold = value;
 });
 
+const switchHtml = (id, checked, label) => `
+  <label class="switch">
+    <input type="checkbox" id="${id}" ${checked ? "checked" : ""} aria-label="${label}" />
+    <span></span>
+  </label>`;
+
 export function renderSettingsPanel() {
-  dom.sidePanelBody.innerHTML = "";
+  const appearance = getAppearance();
+  dom.sidePanelBody.textContent = "";
 
-  const wrapper = document.createElement("div");
-  wrapper.className = "settings-block";
-  wrapper.innerHTML = `
-    <p class="settings-label">Mode de lecture</p>
-    <div class="settings-radio-group">
-      <label class="settings-radio-option">
-        <input type="radio" name="reading-mode" value="paged" ${state.readingMode === "paged" ? "checked" : ""} />
-        Page par page (flèches ◀ ▶)
-      </label>
-      <label class="settings-radio-option">
-        <input type="radio" name="reading-mode" value="scroll" ${state.readingMode === "scroll" ? "checked" : ""} />
-        Défilement continu (comme une page web)
-      </label>
-    </div>
-    <p class="settings-hint">Changer de mode revient au début du document ouvert.</p>
+  const root = document.createElement("div");
+  root.innerHTML = `
+    <section class="settings-section">
+      <h3 class="settings-heading">Apparence</h3>
+      <fieldset class="segmented" id="theme-group">
+        <legend class="visually-hidden">Thème</legend>
+        <span class="seg-thumb" aria-hidden="true"></span>
+        ${THEMES.map(
+          (t) => `<label><input type="radio" name="theme" value="${t.value}" ${
+            appearance.theme === t.value ? "checked" : ""
+          } /><span>${t.label}</span></label>`
+        ).join("")}
+      </fieldset>
+      <div class="settings-row">
+        <div>
+          <p class="settings-label">Encre</p>
+          <p class="settings-hint" id="ink-name"></p>
+        </div>
+        <div class="ink-swatches" role="radiogroup" aria-label="Couleur de l'encre">
+          ${INKS.map(
+            (ink) => `<button type="button" class="ink-swatch" role="radio" data-ink="${ink.value}"
+              aria-checked="${appearance.ink === ink.value}" aria-label="${ink.label}" title="${ink.label}"></button>`
+          ).join("")}
+        </div>
+      </div>
+      <div class="settings-row">
+        <div>
+          <p class="settings-label">Teinter les pages du PDF</p>
+          <p class="settings-hint">En sépia et en nuit, les pages prennent la couleur du thème au lieu de rester blanches.</p>
+        </div>
+        ${switchHtml("tint-toggle", appearance.tint, "Teinter les pages du PDF")}
+      </div>
+    </section>
 
-    <hr class="settings-divider" />
+    <section class="settings-section">
+      <h3 class="settings-heading">Lecture</h3>
+      <fieldset class="segmented" id="reading-mode-group">
+        <legend class="visually-hidden">Mode de lecture</legend>
+        <span class="seg-thumb" aria-hidden="true"></span>
+        <label><input type="radio" name="reading-mode" value="paged" ${
+          state.readingMode === "paged" ? "checked" : ""
+        } /><span>Page par page</span></label>
+        <label><input type="radio" name="reading-mode" value="scroll" ${
+          state.readingMode === "scroll" ? "checked" : ""
+        } /><span>Défilement continu</span></label>
+      </fieldset>
+      <p class="settings-hint">Changer de mode revient au début du document ouvert.</p>
+      <div class="settings-row">
+        <div>
+          <p class="settings-label">Colonne de miniatures</p>
+          <p class="settings-hint">Toutes les pages d'un coup d'œil, même celles pas encore lues.</p>
+        </div>
+        ${switchHtml("thumbnail-rail-toggle", state.showThumbnails, "Afficher la colonne de miniatures")}
+      </div>
+    </section>
 
-    <label class="settings-checkbox-option">
-      <input type="checkbox" id="thumbnail-rail-toggle" ${state.showThumbnails ? "checked" : ""} />
-      Afficher la colonne de miniatures (toutes les pages, même non visitées)
-    </label>
+    <section class="settings-section">
+      <h3 class="settings-heading">Traduction du document entier</h3>
+      <div class="settings-row">
+        <div>
+          <p class="settings-label">Fond assorti à la page</p>
+          <p class="settings-hint">La traduction reprend la couleur du papier sous le texte d'origine.</p>
+        </div>
+        ${switchHtml("overlay-auto-toggle", state.overlayAutoColor, "Fond assorti à la page")}
+      </div>
+      <div class="settings-row" id="overlay-color-row">
+        <p class="settings-label">Ou une couleur de fond fixe</p>
+        <input type="color" id="overlay-color-input" value="${state.overlayBackgroundColor}" aria-label="Couleur de fond de la traduction" />
+      </div>
+    </section>
 
-    <hr class="settings-divider" />
+    <section class="settings-section">
+      <h3 class="settings-heading">Pages scannées</h3>
+      <label class="settings-label" for="ocr-threshold-input">Exigence de la reconnaissance de texte</label>
+      <div class="settings-row">
+        <input type="range" id="ocr-threshold-input" min="0" max="100" step="5" value="${state.ocrConfidenceThreshold}" />
+        <span class="range-value" id="ocr-threshold-value">${state.ocrConfidenceThreshold}</span>
+      </div>
+      <p class="settings-hint">
+        En dessous de ce score de confiance, un mot reconnu est souligné en pointillés : double-clique dessus pour le corriger.
+        Baisse la valeur si trop de mots corrects sont soulignés.
+      </p>
+    </section>
 
-    <p class="settings-label">Traduction plein document — couleur de fond</p>
-    <div class="settings-color-row">
-      <input type="color" id="overlay-color-input" value="${state.overlayBackgroundColor}" />
-      <span>Recouvre chaque ligne traduite (bouton "Traduire tout le document")</span>
-    </div>
+    <section class="settings-section">
+      <h3 class="settings-heading">Tes données</h3>
+      <p class="settings-hint">
+        Documents, carnet et réglages sont stockés uniquement dans ce navigateur. Rien n'est envoyé sur un serveur.
+      </p>
+      <div>
+        <button type="button" id="clear-library-btn" class="btn btn-outline btn-danger-quiet btn-small">
+          ${icon("trash")} Vider toute la bibliothèque
+        </button>
+      </div>
+    </section>
 
-    <hr class="settings-divider" />
-
-    <label class="settings-label" for="ocr-threshold-input">
-      Seuil de confiance OCR
-    </label>
-    <div class="settings-row">
-      <input type="range" id="ocr-threshold-input" min="0" max="100" step="5" value="${state.ocrConfidenceThreshold}" />
-      <span id="ocr-threshold-value">${state.ocrConfidenceThreshold}</span>
-    </div>
-    <p class="settings-hint">
-      Sous ce seuil, un mot reconnu par OCR est souligné en pointillés comme "incertain".
-      Diminue-le si l'OCR souligne trop de mots pourtant corrects ; augmente-le pour être plus strict.
-    </p>
-    <hr class="settings-divider" />
-    <button type="button" id="clear-library-btn" class="panel-btn panel-btn-danger">
-      Vider toute la bibliothèque
-    </button>
-    <p class="settings-hint">Supprime tous les documents, fichiers et surlignages sauvegardés sur cet appareil.</p>
+    <section class="settings-section">
+      <button type="button" id="settings-shortcuts-btn" class="link-btn">${icon("keyboard")} Raccourcis clavier</button>
+    </section>
   `;
-  dom.sidePanelBody.appendChild(wrapper);
+  dom.sidePanelBody.append(...root.children);
+  const $ = (selector) => dom.sidePanelBody.querySelector(selector);
 
-  wrapper.querySelectorAll('input[name="reading-mode"]').forEach((radio) => {
-    radio.addEventListener("change", () => {
-      if (radio.checked) switchReadingMode(radio.value);
+  // Apparence
+  initSegmented($("#theme-group"), (theme) => setAppearance({ theme }));
+  const inkName = $("#ink-name");
+  const syncInk = (value) => {
+    inkName.textContent = INKS.find((ink) => ink.value === value)?.label || "";
+    dom.sidePanelBody.querySelectorAll(".ink-swatch").forEach((swatch) => {
+      swatch.setAttribute("aria-checked", String(swatch.dataset.ink === value));
+    });
+  };
+  syncInk(appearance.ink);
+  dom.sidePanelBody.querySelectorAll(".ink-swatch").forEach((swatch) => {
+    swatch.addEventListener("click", () => {
+      setAppearance({ ink: swatch.dataset.ink });
+      syncInk(swatch.dataset.ink);
     });
   });
+  $("#tint-toggle").addEventListener("change", (event) => setAppearance({ tint: event.target.checked }));
 
-  wrapper.querySelector("#thumbnail-rail-toggle").addEventListener("change", (event) => {
-    toggleThumbnailRail(event.target.checked);
+  // Lecture
+  initSegmented($("#reading-mode-group"), (mode) => switchReadingMode(mode));
+  $("#thumbnail-rail-toggle").addEventListener("change", (event) => toggleThumbnailRail(event.target.checked));
+
+  // Traduction complète
+  const colorRow = $("#overlay-color-row");
+  colorRow.hidden = state.overlayAutoColor;
+  $("#overlay-auto-toggle").addEventListener("change", (event) => {
+    colorRow.hidden = event.target.checked;
+    setOverlayAutoColor(event.target.checked);
+  });
+  $("#overlay-color-input").addEventListener("input", (event) => updateOverlayBackgroundColor(event.target.value));
+
+  // OCR
+  const threshold = $("#ocr-threshold-input");
+  const thresholdValue = $("#ocr-threshold-value");
+  threshold.addEventListener("input", () => {
+    thresholdValue.textContent = threshold.value;
+  });
+  threshold.addEventListener("change", () => {
+    state.ocrConfidenceThreshold = Number(threshold.value);
+    saveSetting("ocrConfidenceThreshold", state.ocrConfidenceThreshold).catch((err) =>
+      console.error("Sauvegarde du réglage OCR impossible :", err)
+    );
   });
 
-  wrapper.querySelector("#overlay-color-input").addEventListener("input", (event) => {
-    updateOverlayBackgroundColor(event.target.value);
-  });
-
-  const input = wrapper.querySelector("#ocr-threshold-input");
-  const valueLabel = wrapper.querySelector("#ocr-threshold-value");
-  input.addEventListener("input", () => {
-    valueLabel.textContent = input.value;
-  });
-  input.addEventListener("change", async () => {
-    state.ocrConfidenceThreshold = Number(input.value);
+  // Données
+  $("#clear-library-btn").addEventListener("click", async () => {
+    const confirmed = await confirmDialog({
+      title: "Vider toute la bibliothèque ?",
+      text: "Tous les documents et tous les carnets seront supprimés de cet appareil. Cette action est définitive.",
+      okLabel: "Tout supprimer",
+    });
+    if (!confirmed) return;
     try {
-      await saveSetting("ocrConfidenceThreshold", state.ocrConfidenceThreshold);
+      await clearLibrary();
+      if (state.pdfDoc) await closeDocument();
+      renderShelf();
+      toast("Bibliothèque vidée");
     } catch (err) {
-      console.error("Sauvegarde du réglage OCR impossible :", err);
+      console.error("Impossible de vider la bibliothèque :", err);
+      toast("La bibliothèque n'a pas pu être vidée.", { isError: true });
     }
   });
 
-  wrapper.querySelector("#clear-library-btn").addEventListener("click", async () => {
-    const confirmed = window.confirm(
-      "Supprimer tous les documents, fichiers et surlignages de la bibliothèque ? Cette action est irréversible."
-    );
-    if (!confirmed) return;
-
-    await clearLibrary();
-    state.currentDocumentId = null;
-    state.currentDocMeta = null;
-    renderSettingsPanel();
-  });
+  $("#settings-shortcuts-btn").addEventListener("click", () => dom.shortcutsDialog.showModal());
 }

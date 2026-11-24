@@ -6,24 +6,29 @@ Pensé pour la lecture d'articles, de cours et de documents dans une langue étr
 
 **En ligne :** [lectio-ivory.vercel.app](https://lectio-ivory.vercel.app) — déployé sur Vercel, relié au dépôt GitHub : chaque `git push` sur `main` redéploie automatiquement (voir "Déploiement" plus bas).
 
-## Fonctionnalités MVP
+## Fonctionnalités
 
-- Import et lecture de PDF (texte natif + PDF scannés/images), page par page ou en défilement continu (au choix, dans "Réglages")
-- Traduction interactive avec 4 modes : mot, phrase, paragraphe (au survol/tap) ou sélection libre d'un passage — tactile et souris
-- Traduction plein document en un clic : sur-couche non destructive qui recouvre chaque ligne de sa traduction (couleur réglable), sans jamais modifier le PDF d'origine
-- Colonne de miniatures optionnelle pour naviguer dans tout le document d'un coup d'œil
-- 100% côté client : aucun serveur de traduction, aucune clé API, gratuit à tout volume
-- OCR automatique pour les pages scannées (aucun texte natif détecté), avec correction manuelle des mots incertains
-- Surlignages et notes personnelles sur les blocs de texte
-- Bibliothèque de documents, historique de lecture, réglages (mode de lecture, miniatures, seuil OCR, couleur de traduction)
-- Application installable (PWA) sur PC et mobile (Android), utilisable hors connexion pour la lecture — sur iPhone, l'installation passe par Safari (limitation d'Apple, voir `docs/handoff-technique.md`)
-- Aucun compte requis pour le MVP — tout reste sur l'appareil (IndexedDB)
+- **Le pupitre** (accueil) : un spécimen manipulable qui montre le produit sans rien installer, et **l'étagère** — tes documents avec leur couverture, un signet dont la longueur indique où tu en es, reprise à la bonne page
+- Import par bouton, **glisser-déposer** n'importe où, ou « Ouvrir avec Lectio » une fois l'app installée ; un même fichier rouvert ne crée pas de doublon
+- Lecture page par page ou en défilement continu, **zoom**, miniatures, rendu net sur écrans haute densité, pages libérées de la mémoire quand elles s'éloignent (longs documents)
+- **La glose** : traduction d'un mot, d'une phrase, d'un paragraphe (survol / tap / clavier) ou d'une sélection libre ; le passage entier s'allume, la glose suit le défilement et ne sort jamais de l'écran ; sur téléphone, c'est une feuille posée au-dessus de la réglette. Actions : garder, copier, écouter la prononciation
+- **Tout traduire** : sur-couche non destructive, traduite par paragraphe (plus par ligne) et répartie sur les lignes d'origine, fond assorti automatiquement à la couleur de la page
+- 100 % côté client : aucun serveur, aucune clé API. Le moteur tourne dans un **Web Worker** (l'interface ne se fige plus), avec repli automatique
+- OCR automatique des pages scannées, correction des mots incertains d'un double-clic
+- **Le carnet** : passages gardés avec leur traduction, note personnelle, export CSV (Anki, tableur)
+- **Personnalisation** : thèmes Papier / Sépia / Nuit / Auto, cinq encres (couleur d'accent), pages du PDF teintées selon le thème
+- Raccourcis clavier (`?` pour la liste), navigation au clavier dans le texte, « réduire les animations » respecté
+- Application installable (PWA), utilisable hors connexion — sur iPhone, l'installation passe par Safari (limitation d'Apple, voir `docs/handoff-technique.md`)
+- Aucun compte — tout reste sur l'appareil (IndexedDB)
+
+Aperçus de l'interface : dossier [`docs/maquette/`](docs/maquette).
 
 ## Stack technique (MVP à 0 €, même à l'échelle)
 
 | Besoin | Choix retenu | Pourquoi |
 |---|---|---|
 | Langage / structure du code | **JavaScript natif (vanilla), HTML, CSS** — aucun framework (pas de React/Vue), aucun outil de build (pas de bundler), modules ES natifs du navigateur, un module par fonctionnalité sous `src/` (voir "Modularisation" dans `docs/handoff-technique.md`) | Pas de framework : la complexité ajoutée n'aurait pas de bénéfice ici. `src/main.js` étant devenu difficile à maintenir (toutes les fonctionnalités dans un seul fichier), il a été découpé le 10/09/2026 — sans bundler, juste des imports ES natifs, que tous les navigateurs modernes savent charger directement. |
+| Animations | [Motion](https://motion.dev) (version « vanilla » de Framer Motion), copie locale dans `vendor/` | Ressorts physiques pour la glose, le tiroir, la réglette ; aucune requête externe, compatible CSP et hors-ligne. L'app reste utilisable si le script manque |
 | Lecture PDF (texte + position) | [pdf.js](https://mozilla.github.io/pdf.js/) | Open source, donne les coordonnées pour positionner la bulle |
 | Traduction | Petit modèle OPUS-MT par paire de langues, côté client ([transformers.js](https://huggingface.co/docs/transformers.js)) | Calcul sur l'appareil de chacun → coût nul quel que soit le nombre d'utilisateurs. ~100 Mo par paire au lieu d'un modèle universel trop lourd (voir `docs/handoff-technique.md`) |
 | OCR (texte dans une image) | [Tesseract.js](https://tesseract.projectnaptha.com/) | Tourne dans le navigateur, aucun serveur/clé API |
@@ -44,7 +49,8 @@ Le détail complet des décisions (y compris l'historique des deux mises à jour
 6. ✅ Lecture au défilement continu, colonne de miniatures, traduction plein document (sur-couche), réglages d'interface — voir "Étape 6" dans `docs/handoff-technique.md`.
 7. ✅ En-têtes de sécurité HTTP (`vercel.json`), y compris une `Content-Security-Policy` complète — envoyée pour l'instant en mode "observation" (`Report-Only`), à valider en conditions réelles avant de passer en mode bloquant. Voir "Mise à jour du 10/09/2026" dans `docs/handoff-technique.md`.
 8. ✅ Modularisation de `src/main.js` (devenu trop volumineux) en modules ES par fonctionnalité — voir "Modularisation" dans `docs/handoff-technique.md`. Comportement inchangé, entièrement revérifié par test automatisé.
-9. (Post-MVP) Onglets multi-documents (voir "Design" plus bas), comptes utilisateurs + synchronisation multi-appareils, et une éventuelle fonctionnalité "intelligente" (résumé, questions sur le document) via un petit modèle de langage tournant directement dans le navigateur — idée mise en suspens le 10/09/2026, voir `docs/handoff-technique.md`.
+9. ✅ Refonte de l'interface et de l'expérience (24/11/2026) : pupitre, étagère, glose, réglette, thèmes et encres, zoom, moteur de traduction en Web Worker, traduction complète par paragraphe, corrections de fond (hors-ligne, netteté, mémoire) — voir `docs/handoff-technique.md`.
+10. (Post-MVP) Onglets multi-documents (voir "Design" plus bas), comptes utilisateurs + synchronisation multi-appareils, et une éventuelle fonctionnalité "intelligente" (résumé, questions sur le document) via un petit modèle de langage tournant directement dans le navigateur — idée mise en suspens le 10/09/2026, voir `docs/handoff-technique.md`.
 
 ## Lancer le projet
 
@@ -62,7 +68,7 @@ C'est aussi là que tester l'installation PWA (étape 5) a du sens : `file://` (
 
 ## Design
 
-Les maquettes (App Shell et MVP Design) ont été réalisées avec Claude Design et se trouvent dans le dossier de travail local du projet. Leur palette (bordeaux/prune, teinte `oklch(... 340)`) et leur typographie (Lora + Karla) sont déjà appliquées à l'app réelle depuis le 09/09/2026 — voir `docs/handoff-technique.md`, section "Passe de design". Les écrans pas encore construits (bibliothèque de documents, panneau de surlignages, onglets multi-documents) seront habillés dans ce même langage visuel au fur et à mesure.
+Refonte complète le 24/11/2026 — voir « Refonte de l'interface » dans `docs/handoff-technique.md`. Le langage visuel est celui du **manuscrit glosé** : papier chaud, encre, et une seule couleur « rubrique » (le bordeaux d'origine, `oklch(40% 0.15 340)`, conservé comme encre par défaut) réservée à la traduction et à l'action principale. Typographie : Newsreader (lecture, titres), Karla (interface, conservée), DM Mono (numéros de page). Toute traduction porte le même signe distinctif — un filet rubriqué à gauche — que ce soit dans la glose, le carnet ou le spécimen d'accueil.
 
 ## Licence
 

@@ -1,60 +1,82 @@
-// Service worker — Étape 5 (PWA). Rôle unique : mettre en cache l'app
-// shell (nos fichiers + les 2 scripts CDN nécessaires au démarrage) pour
-// rendre l'app installable et utilisable dès le premier chargement
-// hors-ligne. Voir docs/handoff-technique.md — section "Étape 5".
+// Service worker de Lectio — voir docs/handoff-technique.md ("Étape 5" et
+// "Correction du cache").
 //
-// Important : ce service worker ne touche à RIEN d'autre. Les modèles de
-// traduction (transformers.js) et Tesseract.js gèrent déjà leur propre
-// cache persistant (Cache Storage / IndexedDB) — les intercepter ici
-// risquerait de doubler le stockage ou d'entrer en conflit avec leur
-// mécanisme. On les laisse filer directement au réseau/à leur cache.
+// Stratégie :
+//  - nos propres fichiers (HTML/CSS/JS) : "network-first" — toujours la
+//    version en ligne quand le réseau répond, le cache seulement hors
+//    connexion. Un déploiement est donc visible dès le rechargement suivant ;
+//  - scripts CDN à version figée dans l'URL (pdf.js, Tesseract.js) :
+//    "cache-first" — leur contenu ne change jamais pour une URL donnée.
 //
-// Stratégie de cache pour NOS PROPRES fichiers (HTML/CSS/JS) — corrigée le
-// 10/09/2026, voir "Correction du cache" dans docs/handoff-technique.md :
-// "cache-first" pour l'app shell donnait l'impression qu'un déploiement
-// n'avait servi à rien — une fois un fichier en cache, il n'était plus
-// jamais redemandé au réseau, quel que soit le contenu réellement en ligne.
-// Ces fichiers passent donc en "network-first" : on essaie toujours le
-// réseau d'abord (donc la dernière version poussée sur GitHub/Vercel), et
-// on ne retombe sur le cache qu'en cas d'échec réseau (hors-ligne) — le
-// hors-ligne continue de fonctionner, mais en ligne on ne voit plus jamais
-// une version périmée. Les scripts CDN externes (pdf.js, Tesseract.js),
-// eux, restent en "cache-first" : leur URL est figée à une version précise
-// qui ne change jamais, cache-first y est donc sans risque et évite de
-// re-télécharger ~1 Mo à chaque visite pour rien.
-const CACHE_VERSION = "lectio-shell-v2";
+// Volontairement hors de portée : les modèles de traduction et les données
+// d'OCR, qui gèrent déjà leur propre cache persistant.
+//
+// ⚠ À CHAQUE NOUVEAU FICHIER sous src/ ou vendor/ : l'ajouter à APP_SHELL
+// et incrémenter CACHE_VERSION. Un fichier oublié ici n'est pas disponible
+// au premier lancement hors connexion (c'était le cas de tous les modules
+// issus de la modularisation jusqu'à la v3).
+const CACHE_VERSION = "lectio-shell-v3";
 
-// Nos propres fichiers, chemins relatifs à la racine du site.
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "./src/main.js",
-  "./src/translate.js",
-  "./src/ocr.js",
-  "./src/db.js",
+  "./vendor/motion.js",
   "./src/style.css",
+  "./src/theme-boot.js",
+  "./src/main.js",
+  "./src/appearance.js",
+  "./src/db.js",
+  "./src/dom.js",
+  "./src/full-doc-overlay.js",
+  "./src/fx.js",
+  "./src/highlights-panel.js",
+  "./src/home.js",
+  "./src/hover-translate.js",
+  "./src/lang.js",
+  "./src/library-panel.js",
+  "./src/ocr.js",
+  "./src/pdf-viewer.js",
+  "./src/pwa-update.js",
+  "./src/segmented.js",
+  "./src/settings-panel.js",
+  "./src/shortcuts.js",
+  "./src/side-panel.js",
+  "./src/state.js",
+  "./src/status-bar.js",
+  "./src/text-layer.js",
+  "./src/thumbnails.js",
+  "./src/toast.js",
+  "./src/translate.js",
+  "./src/translate-core.js",
+  "./src/translate-worker.js",
+  "./src/utils.js",
+  "./src/view-controls.js",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/icon-maskable-512.png",
 ];
 
-// Scripts externes indispensables au démarrage (pdf.js + Tesseract.js).
-// Mis en cache un par un (pas via cache.addAll) : si l'un des trois est
-// injoignable au moment de l'installation, ça ne doit pas empêcher tout
-// le reste de se mettre en cache.
 const EXTERNAL_SHELL = [
   "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js",
   "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js",
   "https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/7.0.0/tesseract.min.js",
 ];
 
+// Polices (Google Fonts) : mises en cache au fil de l'eau pour que
+// l'interface garde sa typographie hors connexion.
+const FONT_ORIGINS = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"];
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE_VERSION);
-      await cache.addAll(APP_SHELL);
+      // { cache: "reload" } : on ne veut pas pré-remplir le cache avec une
+      // copie périmée venue du cache HTTP du navigateur.
+      await cache.addAll(APP_SHELL.map((url) => new Request(url, { cache: "reload" })));
 
+      // Ressources externes : au mieux. Un CDN momentanément injoignable ne
+      // doit pas faire échouer l'installation de l'app.
       await Promise.all(
         EXTERNAL_SHELL.map(async (url) => {
           try {
@@ -73,8 +95,6 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      // Nettoyage des anciennes versions du cache (si CACHE_VERSION change
-      // dans une future mise à jour de l'app).
       const keys = await caches.keys();
       await Promise.all(keys.filter((key) => key !== CACHE_VERSION).map((key) => caches.delete(key)));
       await self.clients.claim();
@@ -89,19 +109,15 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   const isSameOrigin = url.origin === self.location.origin;
   const isExternalShell = EXTERNAL_SHELL.includes(request.url);
+  const isFont = FONT_ORIGINS.includes(url.origin);
 
-  // On ne répond nous-mêmes que pour l'app shell (nos fichiers + les 3
-  // scripts CDN listés ci-dessus). Tout le reste (modèles de traduction,
-  // Google Fonts, etc.) n'est pas intercepté — voir le commentaire en
-  // tête de fichier.
-  if (!isSameOrigin && !isExternalShell) return;
+  // Tout le reste (modèles de traduction, données OCR…) part directement
+  // au réseau / à son propre cache.
+  if (!isSameOrigin && !isExternalShell && !isFont) return;
 
   event.respondWith(isSameOrigin ? networkFirst(request) : cacheFirst(request));
 });
 
-// Nos propres fichiers : toujours essayer le réseau d'abord, pour ne
-// jamais servir une version périmée tant qu'on est en ligne. Voir le
-// commentaire sur CACHE_VERSION en tête de fichier.
 async function networkFirst(request) {
   const cache = await caches.open(CACHE_VERSION);
   try {
@@ -109,8 +125,7 @@ async function networkFirst(request) {
     if (response && response.ok) cache.put(request, response.clone());
     return response;
   } catch (err) {
-    // Hors-ligne : on retombe sur la dernière version mise en cache.
-    const cached = await cache.match(request);
+    const cached = await cache.match(request, { ignoreSearch: request.mode === "navigate" });
     if (cached) return cached;
     if (request.mode === "navigate") {
       const fallback = await cache.match("./index.html");
@@ -120,15 +135,14 @@ async function networkFirst(request) {
   }
 }
 
-// Scripts CDN externes à version figée dans leur URL (pdf.js, Tesseract.js) :
-// leur contenu ne change jamais pour une URL donnée, cache-first est donc
-// sans risque et évite un re-téléchargement inutile à chaque visite.
 async function cacheFirst(request) {
   const cache = await caches.open(CACHE_VERSION);
   const cached = await cache.match(request);
   if (cached) return cached;
 
   const response = await fetch(request);
-  if (response && response.ok) cache.put(request, response.clone());
+  // "opaque" : réponse d'un autre domaine sans CORS (feuille de style des
+  // polices) — utilisable telle quelle, donc on la garde aussi.
+  if (response && (response.ok || response.type === "opaque")) cache.put(request, response.clone());
   return response;
 }

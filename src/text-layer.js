@@ -1,326 +1,501 @@
-// Couche de texte transparente posée sur chaque page (mots réels
-// positionnés par-dessus le canvas du PDF), pour le texte natif ET pour
-// l'OCR — plus le rattachement mot → phrase/paragraphe et le déclenchement
-// de la traduction au survol/tap. Extrait de main.js le 10/09/2026 (voir
-// "Modularisation" dans docs/handoff-technique.md).
-
+// Couche de texte transparente, positionnée par-dessus le rendu de chaque
+// page : texte natif du PDF, ou résultat de l'OCR pour une page scannée.
+// Elle porte le survol, le tap, le clavier et la sélection libre.
+//
+// Chaque page produit un « modèle » : la liste de ses paragraphes, avec
+// leur texte, leurs phrases et la géométrie de leurs lignes. Les mots
+// (<span>) ne stockent que deux indices (paragraphe, phrase) — le texte
+// d'une phrase n'est plus recopié sur chacun de ses mots — et le même
+// modèle sert à la traduction du document entier (full-doc-overlay.js).
 import { dom } from "./dom.js";
-import { state, HOVER_DEBOUNCE_MS } from "./state.js";
+import { state } from "./state.js";
 import { recognizeCanvas } from "./ocr.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
-import { getTextForMode, triggerTranslation } from "./hover-translate.js";
+// Dépendance circulaire volontaire et sans risque : utilisée seulement
+// depuis des gestionnaires d'évènements, jamais au chargement du module.
+import { onWordEnter, onWordLeave, onWordActivate } from "./hover-translate.js";
 
-// --- Couche de texte (PDF avec texte natif) : mots réels (transparents)
-// positionnés sur le canvas, regroupés en phrases et paragraphes pour les
-// 3 modes de survol. Retourne aussi une liste "à plat" des lignes (texte +
-// position) — utilisée par la traduction plein document (étape 6, voir
-// full-doc-overlay.js). -------------------------------------------------
-export function renderNativeTextLayer(textContent, viewport, textLayerEl) {
-  const rawItems = textContent.items.filter((item) => item.str && item.str.trim());
+const measureCtx = document.createElement("canvas").getContext("2d");
 
-  const lines = rawItems.map((item) => {
-    const transform = pdfjsLib.Util.transform(viewport.transform, item.transform);
-    const fontHeight = Math.hypot(transform[2], transform[3]);
-    return {
-      str: item.str,
-      left: transform[4],
-      top: transform[5] - fontHeight,
-      width: item.width * viewport.scale,
-      height: fontHeight,
-      baseline: transform[5],
-    };
-  });
+// ─── Texte natif ───────────────────────────────────────────────────────
 
-  // Regroupement en paragraphes : un grand écart vertical entre deux lignes
-  // (par rapport à la hauteur de ligne) signale un nouveau paragraphe.
-  const paragraphs = [];
-  let prevBaseline = null;
-  let prevHeight = null;
-  lines.forEach((line) => {
-    const isNewParagraph =
-      prevBaseline === null ||
-      Math.abs(line.baseline - prevBaseline) > (prevHeight || line.height) * 1.6;
-    if (isNewParagraph) paragraphs.push({ lines: [] });
-    paragraphs[paragraphs.length - 1].lines.push(line);
-    prevBaseline = line.baseline;
-    prevHeight = line.height;
-  });
+export function renderNativeTextLayer(textContent, viewport, textLayerEl, lang) {
+  const runs = textContent.items
+    .filter((item) => item.str && item.str.trim())
+    .map((item) => {
+      const transform = pdfjsLib.Util.transform(viewport.transform, item.transform);
+      const height = Math.hypot(transform[2], transform[3]);
+      const family = textContent.styles?.[item.fontName]?.fontFamily || "sans-serif";
+      return {
+        str: item.str,
+        left: transform[4],
+        top: transform[5] - height,
+        width: item.width * viewport.scale,
+        height,
+        baseline: transform[5],
+        family,
+      };
+    })
+    .filter((run) => run.height > 0.5 && run.width > 0);
 
-  paragraphs.forEach((paragraph) => {
-    // Construction du texte du paragraphe ET de la position exacte (en
-    // caractères) de chaque mot dans ce texte, dans la même passe — voir
-    // "Fiabilité mot/phrase/paragraphe" dans docs/handoff-technique.md.
-    // L'ancienne version comptait les mots un par un pour deviner à quelle
-    // phrase chacun appartenait ; un simple point dans un nombre ou une
-    // abréviation suffisait à décaler ce compte et à rattacher un mot à
-    // la mauvaise phrase (parfois une ligne entière plus haut).
-    // Rattacher par position exacte élimine ce décalage.
-    let paragraphText = "";
-    const lineStarts = [];
-    paragraph.lines.forEach((line, i) => {
-      lineStarts.push(paragraphText.length);
-      paragraphText += line.str;
-      if (i < paragraph.lines.length - 1) paragraphText += " ";
+  const model = groupIntoParagraphs(runs).map((lines) => buildParagraph(lines, lang));
+
+  model.forEach((paragraph, pIndex) => {
+    paragraph.tokens.forEach((token) => {
+      textLayerEl.appendChild(
+        makeSpan({
+          display: token.display,
+          word: token.word,
+          p: pIndex,
+          s: sentenceIndexAt(paragraph.sentences, token.start),
+          left: token.left,
+          top: token.top,
+          width: token.width,
+          height: token.height,
+          gap: token.gap,
+        })
+      );
     });
-
-    const sentences = splitIntoSentencesWithOffsets(paragraphText);
-    const paragraphDisplayText = paragraphText.trim();
-
-    paragraph.lines.forEach((line, lineIndex) => {
-      const tokens = line.str.split(/(\s+)/); // on garde les espaces pour le positionnement
-      const totalChars = line.str.length || 1;
-      let cursorX = line.left;
-      let withinLineOffset = 0;
-
-      tokens.forEach((token) => {
-        const tokenWidth = (token.length / totalChars) * line.width;
-
-        if (token.trim()) {
-          const tokenStart = lineStarts[lineIndex] + withinLineOffset;
-          const sentence = findSentenceAt(sentences, tokenStart);
-
-          const span = document.createElement("span");
-          span.className = "text-block";
-          span.textContent = token;
-          span.tabIndex = 0;
-          span.dataset.word = token;
-          span.dataset.sentence = sentence ? sentence.text : paragraphDisplayText;
-          span.dataset.paragraph = paragraphDisplayText;
-          span.style.left = `${cursorX}px`;
-          span.style.top = `${line.top}px`;
-          span.style.width = `${tokenWidth}px`;
-          span.style.height = `${line.height}px`;
-          span.style.fontSize = `${line.height}px`;
-          span.style.lineHeight = `${line.height}px`;
-
-          attachHoverHandlers(span);
-          textLayerEl.appendChild(span);
-        }
-
-        withinLineOffset += token.length;
-        cursorX += tokenWidth;
-      });
-    });
+    delete paragraph.tokens; // seulement utile le temps de créer les <span>
   });
 
-  return lines.map((line) => ({
-    text: line.str,
-    left: line.left,
-    top: line.top,
-    width: line.width,
-    height: line.height,
-  }));
+  finishLayer(textLayerEl, model);
+  return model;
 }
 
-// --- Couche de texte (page scannée, sans texte natif) : OCR via
-// Tesseract.js, avec confiance par mot et correction manuelle. Retourne, là
-// aussi, une liste à plat des lignes pour la traduction plein document. ---
-export async function renderOcrTextLayer(pdfCanvas, textLayerEl, pageNum) {
-  showStatusBar(`Reconnaissance de texte (OCR) — page ${pageNum} en cours…`, 0);
+// Interligne le plus fréquent de la page (en multiples de la hauteur de
+// police) : sert d'étalon pour reconnaître un saut de paragraphe, que le
+// document soit en interligne simple ou double.
+function typicalLineGap(runs) {
+  const counts = new Map();
+  for (let i = 1; i < runs.length; i += 1) {
+    const dy = (runs[i].baseline - runs[i - 1].baseline) / runs[i].height;
+    if (dy < 0.6 || dy > 3) continue;
+    const bucket = Math.round(dy * 20) / 20;
+    counts.set(bucket, (counts.get(bucket) || 0) + 1);
+  }
+  let best = 1.2;
+  let bestCount = 0;
+  counts.forEach((count, bucket) => {
+    if (count > bestCount) {
+      best = bucket;
+      bestCount = count;
+    }
+  });
+  return best;
+}
+
+// Regroupe les fragments de pdf.js en lignes visuelles puis en paragraphes.
+// Retourne un tableau de paragraphes, chacun étant un tableau de lignes
+// ({ runs, height }).
+function groupIntoParagraphs(runs) {
+  const paragraphBreak = Math.max(1.35, typicalLineGap(runs) * 1.35);
+  const paragraphs = [];
+  let line = null;
+  let prev = null;
+
+  runs.forEach((run) => {
+    const dy = prev ? run.baseline - prev.baseline : 0;
+    const sameLine = prev && Math.abs(dy) < Math.min(run.height, prev.height) * 0.5;
+
+    if (sameLine) {
+      const gap = run.left - (prev.left + prev.width);
+      // Grand vide sur une même ligne (colonnes, cellules de tableau) ou
+      // retour en arrière : c'est un autre bloc de texte.
+      if (gap > run.height * 3.5 || gap < -run.height * 2) {
+        line = { runs: [run], height: run.height };
+        paragraphs.push([line]);
+      } else {
+        line.runs.push(run);
+        line.height = Math.max(line.height, run.height);
+      }
+    } else {
+      const ratio = line ? run.height / line.height : 1;
+      const isNewParagraph =
+        !prev || dy < 0 || dy > Math.max(run.height, line.height) * paragraphBreak || ratio > 1.25 || ratio < 0.8;
+      line = { runs: [run], height: run.height };
+      if (isNewParagraph) paragraphs.push([line]);
+      else paragraphs[paragraphs.length - 1].push(line);
+    }
+    prev = run;
+  });
+
+  return paragraphs;
+}
+
+function buildParagraph(lines, lang) {
+  let text = "";
+  const tokens = [];
+  const lineBoxes = [];
+  let serifVotes = 0;
+
+  lines.forEach((line, lineIndex) => {
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+
+    line.runs.forEach((run, runIndex) => {
+      // Espace entre deux fragments d'une même ligne : seulement s'il y a
+      // un vrai vide entre eux (pdf.js coupe parfois au milieu d'un mot).
+      if (runIndex > 0) {
+        const previous = line.runs[runIndex - 1];
+        const gap = run.left - (previous.left + previous.width);
+        if (gap > run.height * 0.12 && !/\s$/.test(text) && !/^\s/.test(run.str)) text += " ";
+      }
+      const runStart = text.length;
+      text += run.str;
+      serifVotes += /serif/.test(run.family) && !/sans/.test(run.family) ? 1 : -1;
+
+      // Largeur de chaque mot : mesurée avec une police de même famille puis
+      // ramenée à la largeur réelle du fragment (plus fidèle qu'un partage
+      // au nombre de caractères, faux dès que la police est proportionnelle).
+      measureCtx.font = `${Math.max(1, run.height)}px ${run.family}`;
+      const parts = run.str.split(/(\s+)/);
+      const widths = parts.map((part) => measureCtx.measureText(part).width);
+      const measured = widths.reduce((sum, w) => sum + w, 0) || 1;
+      const k = run.width / measured;
+
+      let x = run.left;
+      let offset = 0;
+      parts.forEach((part, i) => {
+        const width = widths[i] * k;
+        if (part.trim()) {
+          tokens.push({
+            display: part,
+            start: runStart + offset,
+            left: x,
+            top: run.top,
+            width,
+            height: run.height,
+            gap: i + 1 < parts.length ? widths[i + 1] * k : 0,
+          });
+        }
+        x += width;
+        offset += part.length;
+      });
+
+      left = Math.min(left, run.left);
+      top = Math.min(top, run.top);
+      right = Math.max(right, run.left + run.width);
+    });
+
+    lineBoxes.push({ left, top, width: right - left, height: line.height });
+
+    if (lineIndex < lines.length - 1) {
+      const nextStart = lines[lineIndex + 1].runs[0].str.trimStart();
+      // Césure en fin de ligne (« trans- » / « lation ») : on recolle le
+      // mot, sans quoi ni le mot ni la phrase ne se traduisent correctement.
+      if (/\p{L}-$/u.test(text) && /^\p{Ll}/u.test(nextStart)) text = text.slice(0, -1);
+      else if (!/\s$/.test(text)) text += " ";
+    }
+  });
+
+  tokens.forEach((token) => {
+    token.word = wordAt(text, token.start) || token.display;
+  });
+
+  return {
+    text: text.trim(),
+    sentences: splitIntoSentencesWithOffsets(text, lang),
+    lines: lineBoxes,
+    serif: serifVotes > 0,
+    tokens,
+  };
+}
+
+// Mot complet autour d'une position du texte du paragraphe, sans la
+// ponctuation qui l'entoure (« digested. » → « digested »).
+function wordAt(text, offset) {
+  let start = offset;
+  let end = offset;
+  while (start > 0 && !/\s/.test(text[start - 1])) start -= 1;
+  while (end < text.length && !/\s/.test(text[end])) end += 1;
+  return text.slice(start, end).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+}
+
+// ─── OCR ───────────────────────────────────────────────────────────────
+
+const ocrCleanup = { timer: null };
+
+/**
+ * Reconnaît le texte d'une page scannée. Retourne des paragraphes dont les
+ * coordonnées sont exprimées en fractions de la largeur de la page — ainsi
+ * le résultat reste valable si la page est re-rendue à un autre zoom.
+ */
+export async function runOcr(pdfCanvas, pageNum) {
+  clearTimeout(ocrCleanup.timer);
+  showStatusBar(`Lecture de la page ${pageNum} (reconnaissance du texte)…`, 0);
 
   let paragraphs = [];
   try {
     paragraphs = await recognizeCanvas(pdfCanvas, dom.sourceLangSelect.value, (progress) => {
-      showStatusBar(`Reconnaissance de texte (OCR) — page ${pageNum} en cours… ${Math.round(progress)}%`, progress);
+      showStatusBar(`Lecture de la page ${pageNum} (reconnaissance du texte)… ${Math.round(progress)} %`, progress);
     });
   } catch (err) {
     console.error("Échec de l'OCR :", err);
-    showStatusBar(`Échec de la reconnaissance de texte (OCR) — page ${pageNum} (détail dans la console, F12).`, 100, true);
-    return [];
+    showStatusBar(`La page ${pageNum} n'a pas pu être lue (reconnaissance du texte indisponible).`, null, true);
+    return null; // null = échec, on pourra réessayer au prochain rendu
   }
 
   if (!paragraphs.length) {
-    showStatusBar(
-      `Aucun texte détecté sur la page ${pageNum} (image sans texte, ou reconnaissance trop incertaine).`,
-      100,
-      true
-    );
+    showStatusBar(`Aucun texte trouvé sur la page ${pageNum} — c'est peut-être une image.`, 100);
+    ocrCleanup.timer = setTimeout(hideStatusBar, 3500);
     return [];
   }
-
   hideStatusBar();
 
-  const overlayLines = [];
-
-  paragraphs.forEach((paragraph) => {
-    // Même principe que renderNativeTextLayer() : position exacte en
-    // caractères plutôt que comptage de mots. paragraph.text (voir ocr.js)
-    // est la concaténation, dans l'ordre, de tous les mots de toutes les
-    // lignes, séparés par un espace simple — donc facile à reconstruire ici
-    // avec un curseur qu'on avance mot par mot.
-    const sentences = splitIntoSentencesWithOffsets(paragraph.text);
-    const paragraphDisplayText = paragraph.text.trim();
-
-    let cursor = 0;
-    const totalWords = paragraph.lines.reduce((sum, line) => sum + line.words.length, 0);
-    let wordIndex = 0;
-
-    paragraph.lines.forEach((line) => {
-      // Boîte englobante de la ligne (min/max des mots) — pour la
-      // traduction plein document, qui recouvre une ligne entière plutôt
-      // qu'un mot à la fois.
-      let lineLeft = Infinity;
-      let lineTop = Infinity;
-      let lineRight = -Infinity;
-      let lineBottom = -Infinity;
-
+  const unit = pdfCanvas.width || 1;
+  paragraphs.forEach((paragraph) =>
+    paragraph.lines.forEach((line) =>
       line.words.forEach((word) => {
-        const wordStart = cursor;
-        const sentence = findSentenceAt(sentences, wordStart);
-
-        const span = document.createElement("span");
-        span.className = "text-block";
-        if (word.confidence < state.ocrConfidenceThreshold) {
-          span.classList.add("text-block-uncertain");
-          span.title = "Reconnaissance incertaine — double-clique pour corriger le mot";
-        }
-        span.textContent = word.text;
-        span.tabIndex = 0;
-        span.dataset.word = word.text;
-        span.dataset.sentence = sentence ? sentence.text : paragraphDisplayText;
-        span.dataset.paragraph = paragraphDisplayText;
-        span.dataset.source = "ocr";
-        span.dataset.confidence = String(word.confidence);
-        span.style.left = `${word.left}px`;
-        span.style.top = `${word.top}px`;
-        span.style.width = `${word.width}px`;
-        span.style.height = `${word.height}px`;
-        span.style.fontSize = `${word.height}px`;
-        span.style.lineHeight = `${word.height}px`;
-
-        attachHoverHandlers(span);
-        textLayerEl.appendChild(span);
-
-        lineLeft = Math.min(lineLeft, word.left);
-        lineTop = Math.min(lineTop, word.top);
-        lineRight = Math.max(lineRight, word.left + word.width);
-        lineBottom = Math.max(lineBottom, word.top + word.height);
-
-        // Avance le curseur exactement comme paragraph.text a été
-        // construit (lines.map(l => l.text).join(" "), et
-        // l.text = words.map(w => w.text).join(" ")) : un espace après
-        // chaque mot, sauf après le tout dernier mot du paragraphe.
-        wordIndex += 1;
-        cursor += word.text.length;
-        if (wordIndex < totalWords) cursor += 1;
-      });
-
-      if (line.words.length) {
-        overlayLines.push({
-          text: line.text,
-          left: lineLeft,
-          top: lineTop,
-          width: lineRight - lineLeft,
-          height: lineBottom - lineTop,
-        });
-      }
-    });
-  });
-
-  return overlayLines;
+        word.left /= unit;
+        word.top /= unit;
+        word.width /= unit;
+        word.height /= unit;
+      })
+    )
+  );
+  return paragraphs;
 }
 
-// Correction manuelle d'un mot OCR incertain (double-clic) — voir
-// "traduction incertaine avec correction manuelle" dans docs/handoff-technique.md.
+export function renderOcrTextLayer(ocrParagraphs, pageWidth, textLayerEl, lang, model = []) {
+  model.length = 0;
+  textLayerEl.textContent = "";
+
+  ocrParagraphs.forEach((paragraph, pIndex) => {
+    const text = paragraph.lines.map((line) => line.words.map((w) => w.text).join(" ")).join(" ");
+    const sentences = splitIntoSentencesWithOffsets(text, lang);
+    const lineBoxes = [];
+    let cursor = 0;
+
+    paragraph.lines.forEach((line) => {
+      let left = Infinity;
+      let top = Infinity;
+      let right = -Infinity;
+      let bottom = -Infinity;
+
+      line.words.forEach((word, i) => {
+        const box = {
+          left: word.left * pageWidth,
+          top: word.top * pageWidth,
+          width: word.width * pageWidth,
+          height: word.height * pageWidth,
+        };
+        const next = line.words[i + 1];
+        const span = makeSpan({
+          display: word.text,
+          word: word.text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "") || word.text,
+          p: pIndex,
+          s: sentenceIndexAt(sentences, cursor),
+          ...box,
+          gap: next ? Math.max(0, (next.left - word.left - word.width) * pageWidth) : 0,
+        });
+        span.dataset.source = "ocr";
+        span._ocrWord = word;
+        if (word.confidence < state.ocrConfidenceThreshold) {
+          span.classList.add("text-block-uncertain");
+          span.title = "Mot incertain — double-clique pour le corriger";
+        }
+        textLayerEl.appendChild(span);
+
+        left = Math.min(left, box.left);
+        top = Math.min(top, box.top);
+        right = Math.max(right, box.left + box.width);
+        bottom = Math.max(bottom, box.top + box.height);
+        cursor += word.text.length + 1;
+      });
+
+      lineBoxes.push({ left, top, width: right - left, height: bottom - top });
+    });
+
+    model.push({ text, sentences, lines: lineBoxes, serif: true });
+  });
+
+  // Après correction d'un mot, on reconstruit la couche : le texte des
+  // phrases et paragraphes doit refléter la correction.
+  textLayerEl._rebuild = () => renderOcrTextLayer(ocrParagraphs, pageWidth, textLayerEl, lang, model);
+  finishLayer(textLayerEl, model);
+  return model;
+}
+
 function startWordCorrection(span) {
+  const layer = span.closest(".text-layer");
   const input = document.createElement("input");
   input.type = "text";
   input.className = "word-correction-input";
-  input.value = span.dataset.word;
+  input.value = span._ocrWord.text;
+  input.setAttribute("aria-label", "Corriger le mot reconnu");
   input.style.left = span.style.left;
   input.style.top = span.style.top;
-  input.style.width = `${Math.max(parseFloat(span.style.width) || 0, 48)}px`;
+  input.style.width = `${Math.max(parseFloat(span.style.width) || 0, 56)}px`;
   input.style.height = span.style.height;
-  input.style.fontSize = span.style.fontSize;
+  input.style.fontSize = `${Math.max(12, parseFloat(span.style.height) * 0.8)}px`;
 
-  const commit = () => {
-    const corrected = input.value.trim() || span.dataset.word;
-    span.textContent = corrected;
-    span.dataset.word = corrected;
-    span.classList.remove("text-block-uncertain");
-    span.removeAttribute("title");
-    input.replaceWith(span);
+  let finished = false;
+  const finish = (save) => {
+    if (finished) return;
+    finished = true;
+    const corrected = input.value.trim();
+    if (save && corrected) {
+      span._ocrWord.text = corrected;
+      span._ocrWord.confidence = 100;
+    }
+    input.remove();
+    layer._rebuild?.();
   };
-  const cancel = () => input.replaceWith(span);
 
   input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      commit();
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      cancel();
-    }
+    event.stopPropagation();
+    if (event.key === "Enter") finish(true);
+    else if (event.key === "Escape") finish(false);
   });
-  input.addEventListener("blur", commit);
+  input.addEventListener("blur", () => finish(true));
+  input.addEventListener("click", (event) => event.stopPropagation());
 
-  span.replaceWith(input);
+  layer.appendChild(input);
   input.focus();
   input.select();
 }
 
-// Découpe un texte en phrases en gardant la position exacte (début/fin en
-// caractères) de chacune dans ce texte — condition nécessaire pour pouvoir
-// ensuite rattacher n'importe quel mot à SA phrase par simple comparaison
-// de position, sans dérive possible. Voir "Fiabilité mot/phrase/paragraphe"
-// dans docs/handoff-technique.md.
-export function splitIntoSentencesWithOffsets(text) {
-  const sentences = [];
-  const boundaryRegex = /[.!?]+(?=\s|$)/g;
-  let start = 0;
-  let match;
-  while ((match = boundaryRegex.exec(text)) !== null) {
-    const end = match.index + match[0].length;
-    sentences.push({ text: text.slice(start, end).trim(), start, end });
-    start = end;
+// ─── Commun ────────────────────────────────────────────────────────────
+
+function makeSpan({ display, word, p, s, left, top, width, height, gap }) {
+  const span = document.createElement("span");
+  span.className = "text-block";
+  span.textContent = display;
+  span.tabIndex = -1;
+  span.dataset.word = word;
+  span.dataset.p = String(p);
+  span.dataset.s = String(s);
+  span.style.left = `${left}px`;
+  span.style.top = `${top}px`;
+  span.style.width = `${width}px`;
+  span.style.height = `${height}px`;
+  span.style.fontSize = `${height}px`;
+  if (gap > 0.5) span.style.setProperty("--gap", `${gap}px`);
+  return span;
+}
+
+function finishLayer(textLayerEl, model) {
+  textLayerEl._model = model;
+  // Un seul arrêt de tabulation par page (puis ← → entre les mots) : avec
+  // un arrêt par mot, il fallait des centaines de Tab pour traverser une page.
+  const first = textLayerEl.querySelector(".text-block");
+  if (first) first.tabIndex = 0;
+  bindTextLayer(textLayerEl);
+}
+
+// Un seul jeu d'écouteurs par page (délégation) plutôt que quatre par mot.
+function bindTextLayer(textLayerEl) {
+  if (textLayerEl._bound) return;
+  textLayerEl._bound = true;
+  const wordOf = (event) => (event.target.classList?.contains("text-block") ? event.target : null);
+
+  textLayerEl.addEventListener("mouseover", (event) => {
+    const span = wordOf(event);
+    if (span) onWordEnter(span);
+  });
+  textLayerEl.addEventListener("mouseout", (event) => {
+    if (wordOf(event)) onWordLeave();
+  });
+  textLayerEl.addEventListener("click", (event) => {
+    const span = wordOf(event);
+    if (!span || state.currentMode === "selection") return;
+    event.stopPropagation(); // ne pas déclencher le clic global qui ferme la glose
+    onWordActivate(span);
+  });
+  textLayerEl.addEventListener("dblclick", (event) => {
+    const span = wordOf(event);
+    if (span?._ocrWord) {
+      event.stopPropagation();
+      startWordCorrection(span);
+    }
+  });
+  textLayerEl.addEventListener("keydown", (event) => {
+    const span = wordOf(event);
+    if (!span) return;
+    if (event.key === "Enter" || event.key === " ") {
+      if (state.currentMode === "selection") return;
+      event.preventDefault();
+      onWordActivate(span);
+    } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+      let target = span;
+      do {
+        target = event.key === "ArrowRight" ? target.nextElementSibling : target.previousElementSibling;
+      } while (target && !target.classList.contains("text-block"));
+      if (!target) return;
+      event.preventDefault();
+      event.stopPropagation(); // ← → ne doivent pas aussi tourner la page
+      span.tabIndex = -1;
+      target.tabIndex = 0;
+      target.focus();
+    }
+  });
+}
+
+/** Texte à traduire pour un mot donné, selon le mode courant. */
+export function getTextForMode(span, mode = state.currentMode) {
+  const paragraph = span.closest(".text-layer")?._model?.[Number(span.dataset.p)];
+  if (mode === "paragraph" && paragraph) return paragraph.text;
+  if (mode === "sentence" && paragraph) {
+    return paragraph.sentences[Number(span.dataset.s)]?.text || paragraph.text;
   }
-  if (start < text.length) {
-    sentences.push({ text: text.slice(start).trim(), start, end: text.length });
+  return span.dataset.word;
+}
+
+/** Tous les mots du passage visé (pour le surligner d'un bloc). */
+export function getSpansForMode(span, mode = state.currentMode) {
+  const layer = span.closest(".text-layer");
+  if (!layer || mode === "word" || mode === "selection") return [span];
+  const selector =
+    mode === "paragraph"
+      ? `.text-block[data-p="${span.dataset.p}"]`
+      : `.text-block[data-p="${span.dataset.p}"][data-s="${span.dataset.s}"]`;
+  return [...layer.querySelectorAll(selector)];
+}
+
+const segmenters = new Map();
+function getSegmenter(lang) {
+  if (!("Segmenter" in Intl)) return null;
+  if (!segmenters.has(lang)) {
+    try {
+      segmenters.set(lang, new Intl.Segmenter(lang || undefined, { granularity: "sentence" }));
+    } catch {
+      segmenters.set(lang, null);
+    }
+  }
+  return segmenters.get(lang);
+}
+
+// Découpe un texte en phrases en conservant la position de début/fin de
+// chacune dans le texte d'origine. Intl.Segmenter (règles Unicode, propres
+// à chaque langue) gère bien mieux les abréviations et les décimales qu'une
+// expression régulière ; celle-ci reste en repli pour les vieux navigateurs.
+export function splitIntoSentencesWithOffsets(text, lang) {
+  const sentences = [];
+  const segmenter = getSegmenter(lang);
+
+  if (segmenter) {
+    for (const { segment, index } of segmenter.segment(text)) {
+      if (segment.trim()) sentences.push({ text: segment.trim(), start: index, end: index + segment.length });
+    }
+  } else {
+    const boundaryRegex = /[.!?…]+["'»”)\]]*(?=\s|$)/g;
+    let start = 0;
+    let match;
+    while ((match = boundaryRegex.exec(text)) !== null) {
+      const end = match.index + match[0].length;
+      sentences.push({ text: text.slice(start, end).trim(), start, end });
+      start = end;
+    }
+    if (start < text.length && text.slice(start).trim()) {
+      sentences.push({ text: text.slice(start).trim(), start, end: text.length });
+    }
   }
   return sentences.length ? sentences : [{ text: text.trim(), start: 0, end: text.length }];
 }
 
-// Retrouve la phrase à laquelle appartient une position (en caractères)
-// donnée — dernier repli sur la dernière phrase si l'arrondi de fin de
-// texte ne tombe pas exactement dans un intervalle.
-export function findSentenceAt(sentences, offset) {
-  return sentences.find((s) => offset >= s.start && offset < s.end) || sentences[sentences.length - 1] || null;
-}
-
-// Déclenche la traduction au survol (souris, PC) ET au clic/tap (souris ET
-// tactile — voir "Support tactile" dans docs/handoff-technique.md : sur
-// téléphone/tablette il n'y a pas de "survol" possible, mouseenter/mouseleave
-// ne se déclenchent pas de façon fiable (souvent jamais) sur un tap. "click"
-// se déclenche de façon uniforme aussi bien pour un clic souris que pour un
-// tap tactile — c'est donc lui qui sert de déclencheur universel, en plus
-// (et pas à la place) du survol qui reste utile sur PC.
-export function attachHoverHandlers(span) {
-  span.addEventListener("mouseenter", () => {
-    if (state.currentMode === "selection") return;
-    clearTimeout(state.hoverTimer);
-    state.hoverTimer = setTimeout(() => triggerTranslation(getTextForMode(span), span), HOVER_DEBOUNCE_MS);
-  });
-  span.addEventListener("mouseleave", () => clearTimeout(state.hoverTimer));
-  span.addEventListener("keydown", (event) => {
-    if (state.currentMode === "selection") return;
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      triggerTranslation(getTextForMode(span), span);
-    }
-  });
-  // Déclencheur tactile/clic : en mode "sélection", on laisse la sélection
-  // de texte native faire son travail (voir plus bas et style.css) plutôt
-  // que de traduire un mot isolé au tap.
-  span.addEventListener("click", (event) => {
-    if (state.currentMode === "selection") return;
-    event.stopPropagation(); // ne pas déclencher aussi le listener "click" global qui ferme la bulle
-    clearTimeout(state.hoverTimer);
-    triggerTranslation(getTextForMode(span), span);
-  });
-  if (span.dataset.source === "ocr") {
-    span.addEventListener("dblclick", (event) => {
-      event.stopPropagation();
-      startWordCorrection(span);
-    });
-  }
+function sentenceIndexAt(sentences, offset) {
+  const index = sentences.findIndex((s) => offset >= s.start && offset < s.end);
+  return index === -1 ? sentences.length - 1 : index;
 }

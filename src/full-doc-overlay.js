@@ -1,27 +1,44 @@
-// Traduction plein document (sur-couche non destructive) — extrait de
-// main.js le 10/09/2026 (voir "Modularisation" dans
-// docs/handoff-technique.md). Principe validé le 10/09/2026 : on ne
-// modifie jamais le PDF source. On dessine, par-dessus le canvas du PDF,
-// un rectangle opaque (couleur réglable dans "Réglages") suivi du texte
-// traduit, ligne par ligne — voir "Traduction plein document" dans
-// docs/handoff-technique.md pour l'analyse complète.
-
+// Traduction du document entier — sur-couche non destructive : chaque
+// paragraphe est recouvert par sa traduction, le PDF d'origine n'est jamais
+// modifié (désactiver l'option le fait réapparaître aussitôt).
+//
+// Depuis la refonte :
+//  - on traduit par PARAGRAPHE (phrase par phrase), plus ligne par ligne :
+//    une ligne est un fragment de phrase, que le modèle traduisait hors
+//    contexte ; le texte traduit est ensuite réparti sur les lignes du
+//    paragraphe d'origine ;
+//  - la sur-couche est faite d'éléments HTML (texte net à tout zoom) et
+//    reprend automatiquement la couleur réelle de la page ;
+//  - les traductions sont gardées par page, indépendamment du zoom.
 import { dom } from "./dom.js";
 import { state } from "./state.js";
-import { translateText, loadEngine, isEngineReady } from "./translate.js";
+import { translateLongText, loadEngine, isEngineReady, friendlyTranslationError } from "./translate.js";
 import { saveSetting, getSetting } from "./db.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
+
+const measureCtx = document.createElement("canvas").getContext("2d");
+const SERIF_STACK = '"Newsreader", Georgia, serif';
+const SANS_STACK = '"Karla", system-ui, sans-serif';
 
 getSetting("overlayBackgroundColor", state.overlayBackgroundColor).then((value) => {
   state.overlayBackgroundColor = value;
 });
+getSetting("overlayAutoColor", state.overlayAutoColor).then((value) => {
+  state.overlayAutoColor = value;
+});
 
 dom.translateDocBtn.addEventListener("click", () => {
-  if (!state.pdfDoc) return;
-  state.fullDocTranslationEnabled = !state.fullDocTranslationEnabled;
-  dom.translateDocBtn.setAttribute("aria-pressed", String(state.fullDocTranslationEnabled));
+  if (state.pdfDoc) setFullDocTranslation(!state.fullDocTranslationEnabled);
+});
 
-  if (state.fullDocTranslationEnabled) {
+export function setFullDocTranslation(enabled) {
+  state.fullDocTranslationEnabled = enabled;
+  dom.translateDocBtn.setAttribute("aria-pressed", String(enabled));
+  dom.translateDocBtn.title = enabled
+    ? "Revenir au texte d'origine (T)"
+    : "Recouvrir chaque paragraphe de sa traduction (T)";
+
+  if (enabled) {
     state.pageState.forEach((pState, num) => {
       if (pState.rendered) queueOverlay(num);
     });
@@ -29,156 +46,193 @@ dom.translateDocBtn.addEventListener("click", () => {
     hideAllOverlays();
     hideStatusBar();
   }
-});
+}
 
-// Changer de langue rend caduques les traductions plein document déjà en
-// cache pour l'ancienne paire — plutôt que de les mélanger avec la
-// nouvelle langue, on désactive simplement le mode (le cache par page reste
-// disponible si on revient à cette paire de langues, voir
-// applyFullPageOverlay()).
+// Changer de langue pendant que l'option est active : on la désactive
+// plutôt que de mélanger deux langues sans prévenir.
 [dom.sourceLangSelect, dom.targetLangSelect].forEach((select) => {
   select.addEventListener("change", () => {
     if (!state.fullDocTranslationEnabled) return;
-    state.fullDocTranslationEnabled = false;
-    dom.translateDocBtn.setAttribute("aria-pressed", "false");
-    hideAllOverlays();
-    showStatusBar(
-      "Changement de langue : traduction plein document désactivée — réactive-la pour retraduire.",
-      100
-    );
-    setTimeout(hideStatusBar, 3000);
+    setFullDocTranslation(false);
+    showStatusBar("Langue modifiée : relance « Tout traduire » pour retraduire le document.", 100);
+    setTimeout(hideStatusBar, 3500);
   });
 });
 
-export function overlayLangKey() {
+function overlayLangKey() {
   return `${dom.sourceLangSelect.value}:${dom.targetLangSelect.value}`;
 }
 
-// Sérialise les traductions plein document (une page à la fois, chaque
-// page traduisant ses lignes une à une) — évite de bombarder le moteur de
-// traduction de dizaines d'appels en parallèle si plusieurs pages
-// deviennent visibles d'un coup pendant qu'on défile vite.
+// Une seule page à la fois : en défilant vite, plusieurs pages deviennent
+// visibles d'un coup — on ne lance pas des dizaines de traductions en
+// parallèle.
 export function queueOverlay(num) {
-  state.overlayChain = state.overlayChain.then(() => applyFullPageOverlay(num)).catch((err) => {
-    console.error("Traduction plein document impossible pour la page", num, err);
-  });
+  state.overlayChain = state.overlayChain
+    .then(() => applyFullPageOverlay(num))
+    .catch((err) => console.error("Traduction plein document impossible pour la page", num, err));
   return state.overlayChain;
 }
 
 async function applyFullPageOverlay(num) {
-  if (!state.fullDocTranslationEnabled) return;
+  const doc = state.pdfDoc;
   const pState = state.pageState.get(num);
-  if (!pState || !pState.rendered || !pState.lines.length) return;
+  if (!state.fullDocTranslationEnabled || !pState?.rendered || !pState.paragraphs.length) return;
 
   const langKey = overlayLangKey();
+  const paragraphs = pState.paragraphs;
+  const stillWanted = () =>
+    state.fullDocTranslationEnabled && doc === state.pdfDoc && overlayLangKey() === langKey && pState.rendered;
 
-  // Déjà traduite pour cette paire de langues (page déjà vue avec la
-  // traduction plein document active) : on redessine juste depuis le
-  // cache, aucun nouvel appel de traduction nécessaire.
-  if (pState.translatedLines && pState.overlayLangKey === langKey) {
-    drawOverlayFromCache(num);
+  // Déjà traduite dans cette paire de langues (retour sur la page, zoom,
+  // changement de couleur) : simple re-dessin, sans repasser par le moteur.
+  if (pState.overlayLangKey === langKey && pState.translated?.length === paragraphs.length) {
+    drawOverlay(num, false);
     return;
   }
 
-  const sourceLang = dom.sourceLangSelect.value;
-  const targetLang = dom.targetLangSelect.value;
+  const [sourceLang, targetLang] = langKey.split(":");
 
   try {
     if (!isEngineReady(sourceLang, targetLang)) {
-      showStatusBar("Traduction du document — chargement du moteur de traduction…", 0);
+      showStatusBar("Premier usage : téléchargement du traducteur…", 0);
       await loadEngine(sourceLang, targetLang, (progress) =>
-        showStatusBar(`Traduction du document — chargement du moteur… ${Math.round(progress)}%`, progress)
+        showStatusBar(`Téléchargement du traducteur… ${Math.round(progress)} %`, progress)
       );
     }
 
-    const translatedLines = [];
-    for (let i = 0; i < pState.lines.length; i += 1) {
-      if (!state.fullDocTranslationEnabled) return; // désactivé pendant la boucle : on arrête proprement
-      const line = pState.lines[i];
-      showStatusBar(
-        `Traduction du document — page ${num}, ligne ${i + 1}/${pState.lines.length}…`,
-        ((i + 1) / pState.lines.length) * 100
-      );
+    const translated = [];
+    pState.overlayEl.textContent = "";
+    pState.overlayEl.hidden = false;
 
-      let translated = line.text;
-      try {
-        translated = (await translateText(line.text, sourceLang, targetLang)) || line.text;
-      } catch (err) {
-        // On garde le texte original plutôt que de laisser un rectangle
-        // vide — une ligne non traduite reste lisible, un trou ne l'est pas.
-        console.error(`Ligne non traduite (page ${num}) :`, err);
-      }
-      translatedLines.push({ ...line, translated });
+    for (let i = 0; i < paragraphs.length; i += 1) {
+      if (!stillWanted()) return; // désactivé, page libérée ou langue changée : on s'arrête proprement
+      showStatusBar(`Traduction de la page ${num}…`, (i / paragraphs.length) * 100);
+
+      const text = await translateLongText(paragraphs[i].text, sourceLang, targetLang);
+      translated.push(text);
+      // Chaque paragraphe s'écrit dès qu'il est prêt.
+      if (stillWanted()) drawParagraph(pState, paragraphs[i], text, true);
     }
 
-    pState.translatedLines = translatedLines;
+    if (!stillWanted()) return;
+    pState.translated = translated;
     pState.overlayLangKey = langKey;
     hideStatusBar();
-    drawOverlayFromCache(num);
   } catch (err) {
-    // Bug réel trouvé le 10/09/2026 (voir docs/handoff-technique.md,
-    // "Message d'erreur manquant") : cette erreur n'était affichée qu'en
-    // console (F12) — pour l'utilisateur, cliquer sur "Traduire tout le
-    // document" semblait alors ne rien faire du tout, sans aucune
-    // indication de la cause (échec réseau au chargement du moteur, paire
-    // de langues non prise en charge, etc.). On affiche maintenant
-    // clairement l'échec, et on désactive proprement l'option plutôt que
-    // de la laisser "activée" (bouton enfoncé) sans rien afficher.
     console.error("Traduction plein document impossible :", err);
-    state.fullDocTranslationEnabled = false;
-    dom.translateDocBtn.setAttribute("aria-pressed", "false");
-    hideAllOverlays();
-    showStatusBar(
-      `Traduction plein document impossible : ${err?.message || "erreur inconnue"} (détail dans la console, F12).`,
-      null,
-      true
-    );
+    setFullDocTranslation(false);
+    showStatusBar(friendlyTranslationError(err), null, true);
   }
 }
 
-// Dessine (ou redessine) la sur-couche d'une page à partir des traductions
-// déjà en cache — utilisé aussi bien après une traduction fraîche que
-// lorsqu'on change juste la couleur de fond dans les réglages (pas besoin
-// de retraduire pour ça, voir settings-panel.js).
-export function drawOverlayFromCache(num) {
+/** (Re)dessine toute la sur-couche d'une page à partir des traductions en cache. */
+export function drawOverlay(num, animated = false) {
   const pState = state.pageState.get(num);
-  if (!pState || !pState.translatedLines || !pState.overlayCanvas) return;
-
-  const canvas = pState.overlayCanvas;
-  const ctx = canvas.getContext("2d");
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-  const textColor = pickReadableTextColor(state.overlayBackgroundColor);
-
-  pState.translatedLines.forEach((line) => {
-    const padY = 2;
-    ctx.fillStyle = state.overlayBackgroundColor;
-    ctx.fillRect(line.left - 1, line.top - padY, line.width + 2, line.height + padY * 2);
-
-    // La traduction n'a presque jamais la même longueur que l'original : on
-    // réduit la taille de police jusqu'à ce qu'elle rentre dans la largeur
-    // de la ligne (repli MVP plutôt qu'un retour à la ligne, qui déplacerait
-    // le texte des lignes suivantes).
-    let fontSize = Math.max(6, Math.round(line.height));
-    ctx.font = `${fontSize}px Karla, sans-serif`;
-    while (fontSize > 6 && ctx.measureText(line.translated).width > line.width) {
-      fontSize -= 1;
-      ctx.font = `${fontSize}px Karla, sans-serif`;
-    }
-
-    ctx.fillStyle = textColor;
-    ctx.textBaseline = "top";
-    const verticalOffset = Math.max(0, (line.height - fontSize) / 2);
-    ctx.fillText(line.translated, line.left, line.top + verticalOffset);
+  if (!pState?.overlayEl || !pState.translated) return;
+  pState.overlayEl.textContent = "";
+  pState.paragraphs.forEach((paragraph, i) => {
+    if (pState.translated[i] != null) drawParagraph(pState, paragraph, pState.translated[i], animated);
   });
-
-  canvas.hidden = false;
+  pState.overlayEl.hidden = false;
 }
 
-// Choix simple noir/blanc selon la luminance perçue de la couleur de fond
-// choisie dans les réglages — pas un vrai calcul de contraste WCAG (pas
-// nécessaire ici, juste garder le texte traduit lisible quelle que soit la
-// couleur choisie).
+// Répartit la traduction sur les lignes du paragraphe d'origine : on
+// remplit chaque ligne mot après mot, en réduisant un peu le corps si la
+// traduction est plus longue que l'original.
+function drawParagraph(pState, paragraph, text, animated) {
+  const lines = paragraph.lines;
+  if (!lines.length || !pState.overlayEl) return;
+
+  const family = paragraph.serif ? SERIF_STACK : SANS_STACK;
+  const words = text.split(/\s+/).filter(Boolean);
+  const baseSize = median(lines.map((line) => line.height)) * 0.96;
+  const background = state.overlayAutoColor ? samplePageColor(pState, lines[0]) : state.overlayBackgroundColor;
+  const color = pickReadableTextColor(background);
+
+  let layout = null;
+  let size = baseSize;
+  for (; size >= baseSize * 0.62; size -= Math.max(0.25, baseSize * 0.04)) {
+    layout = fillLines(words, lines, size, family);
+    if (!layout.overflow) break;
+  }
+
+  lines.forEach((line, i) => {
+    const el = document.createElement("div");
+    el.className = "overlay-line";
+    // La boîte d'une ligne va de la hauteur de police jusqu'à la ligne de
+    // base : on déborde au-dessus (accents) et surtout en dessous
+    // (jambages de g, p, y…) pour masquer entièrement le texte d'origine.
+    const padTop = Math.max(1, line.height * 0.12);
+    const padBottom = Math.max(2, line.height * 0.32);
+    const boxHeight = line.height + padTop + padBottom;
+    el.style.left = `${line.left - 2}px`;
+    el.style.top = `${line.top - padTop}px`;
+    el.style.width = `${line.width + 4}px`;
+    el.style.height = `${boxHeight}px`;
+    el.style.paddingLeft = "2px";
+    el.style.background = background;
+    el.style.color = color;
+    el.style.font = `${size}px/${boxHeight}px ${family}`;
+    if (animated) el.style.animationDelay = `${Math.min(i * 35, 400)}ms`;
+    else el.style.animation = "none";
+
+    const lineText = layout.lines[i] || "";
+    if (lineText) {
+      const inner = document.createElement("span");
+      inner.textContent = lineText;
+      // Dernier recours (titre d'une seule ligne, traduction très longue) :
+      // on resserre horizontalement plutôt que de déborder sur la page.
+      measureCtx.font = `${size}px ${family}`;
+      const width = measureCtx.measureText(lineText).width;
+      if (width > line.width) inner.style.transform = `scaleX(${line.width / width})`;
+      el.appendChild(inner);
+    }
+    pState.overlayEl.appendChild(el);
+  });
+}
+
+function fillLines(words, lines, size, family) {
+  measureCtx.font = `${size}px ${family}`;
+  const space = measureCtx.measureText(" ").width;
+  const out = lines.map(() => "");
+  let lineIndex = 0;
+  let used = 0;
+
+  for (const word of words) {
+    const width = measureCtx.measureText(word).width;
+    if (used > 0 && used + space + width > lines[lineIndex].width && lineIndex < lines.length - 1) {
+      lineIndex += 1;
+      used = 0;
+    }
+    out[lineIndex] += (used > 0 ? " " : "") + word;
+    used += (used > 0 ? space : 0) + width;
+  }
+  const last = lines.length - 1;
+  measureCtx.font = `${size}px ${family}`;
+  return { lines: out, overflow: measureCtx.measureText(out[last]).width > lines[last].width * 1.02 };
+}
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)] || 10;
+}
+
+// Couleur réelle de la page juste à gauche du paragraphe : la sur-couche se
+// fond dans le document, qu'il soit blanc, crème ou sombre.
+function samplePageColor(pState, line) {
+  try {
+    const k = pState.outputScale;
+    const x = Math.max(0, Math.round((line.left - 4) * k));
+    const y = Math.max(0, Math.round((line.top + line.height / 2) * k));
+    const [r, g, b, a] = pState.canvas.getContext("2d").getImageData(x, y, 1, 1).data;
+    if (a < 250) return "#ffffff";
+    return `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+  } catch {
+    return "#ffffff";
+  }
+}
+
+// Texte noir ou blanc selon la luminance perçue du fond.
 function pickReadableTextColor(hexColor) {
   const hex = hexColor.replace("#", "");
   if (hex.length !== 6) return "#1a1a1a";
@@ -189,23 +243,31 @@ function pickReadableTextColor(hexColor) {
   return luminance > 0.55 ? "#1a1a1a" : "#ffffff";
 }
 
-export function hideAllOverlays() {
+function hideAllOverlays() {
   state.pageState.forEach((pState) => {
-    if (pState.overlayCanvas) pState.overlayCanvas.hidden = true;
+    if (pState.overlayEl) pState.overlayEl.hidden = true;
   });
 }
 
-// Réglage "Couleur de fond de la traduction plein document" (voir
-// settings-panel.js) — un changement de couleur redessine juste les pages
-// déjà traduites depuis le cache, sans retraduire.
+function redrawAll() {
+  if (!state.fullDocTranslationEnabled) return;
+  state.pageState.forEach((pState, num) => {
+    if (pState.rendered && pState.translated) drawOverlay(num, false);
+  });
+}
+
 export function updateOverlayBackgroundColor(newColor) {
   state.overlayBackgroundColor = newColor;
-  saveSetting("overlayBackgroundColor", state.overlayBackgroundColor).catch((err) =>
-    console.error("Sauvegarde de la couleur de traduction plein document impossible :", err)
+  saveSetting("overlayBackgroundColor", newColor).catch((err) =>
+    console.error("Sauvegarde de la couleur de traduction impossible :", err)
   );
-  if (state.fullDocTranslationEnabled) {
-    state.pageState.forEach((pState, num) => {
-      if (pState.translatedLines) drawOverlayFromCache(num);
-    });
-  }
+  redrawAll();
+}
+
+export function setOverlayAutoColor(auto) {
+  state.overlayAutoColor = auto;
+  saveSetting("overlayAutoColor", auto).catch((err) =>
+    console.error("Sauvegarde du réglage de couleur impossible :", err)
+  );
+  redrawAll();
 }

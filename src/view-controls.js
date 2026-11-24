@@ -1,55 +1,51 @@
-// Contrôles de mode d'affichage visibles dans la barre d'outils (étape 6) —
-// extrait de main.js le 10/09/2026 (voir "Modularisation" dans
-// docs/handoff-technique.md) : basculer entre "page par page" et
-// "défilement continu", et garder la barre d'outils synchronisée avec le
-// panneau "Réglages" dans les deux sens (voir "Visibilité des réglages"
-// dans docs/handoff-technique.md).
-
+// Contrôles d'affichage de la réglette : mode de lecture, miniatures, zoom.
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { saveSetting, getSetting } from "./db.js";
-// Dépendance circulaire volontaire avec pdf-viewer.js — voir le commentaire
-// équivalent dans thumbnails.js, même raisonnement (aucun appel avant la
-// fin du chargement de tous les modules).
-import { openViewer } from "./pdf-viewer.js";
-
-// La colonne de miniatures est "sticky" sous la barre d'outils — sa
-// position et sa hauteur dépendent de la vraie hauteur de <header>, qui
-// change selon la largeur d'écran (les contrôles passent à la ligne). On la
-// republie dans une variable CSS à chaque changement de taille plutôt que
-// de deviner une valeur fixe — voir docs/handoff-technique.md.
-function syncHeaderHeightVar() {
-  document.documentElement.style.setProperty("--header-height", `${dom.header.offsetHeight}px`);
-}
-new ResizeObserver(syncHeaderHeightVar).observe(dom.header);
-syncHeaderHeightVar();
+// Dépendance circulaire volontaire (utilisée seulement dans des fonctions).
+import { openViewer, setZoom } from "./pdf-viewer.js";
 
 getSetting("readingMode", state.readingMode).then((value) => {
   state.readingMode = value;
   syncViewControlButtons();
 });
 
-// Change le mode de lecture (réglages, voir settings-panel.js). Consigne
-// explicite du 10/09/2026 : changer de mode doit revenir au début du
-// document plutôt que d'essayer de préserver la position de lecture dans
-// une mise en page complètement différente.
+// Changer de mode revient toujours à la page 1 du document (consigne
+// explicite, voir "Étape 6" dans docs/handoff-technique.md).
 export function switchReadingMode(newMode) {
   if (newMode === state.readingMode) return;
   state.readingMode = newMode;
-  saveSetting("readingMode", state.readingMode).catch((err) =>
-    console.error("Sauvegarde du mode de lecture impossible :", err)
-  );
+  saveSetting("readingMode", newMode).catch((err) => console.error("Sauvegarde du mode de lecture impossible :", err));
   syncViewControlButtons();
   if (state.pdfDoc) openViewer(1);
 }
 
-// Reflète l'état courant (mode de lecture, miniatures) sur les boutons de
-// la barre d'outils.
 export function syncViewControlButtons() {
-  dom.scrollModeToggleBtn.setAttribute("aria-pressed", String(state.readingMode === "scroll"));
+  const scroll = state.readingMode === "scroll";
+  dom.scrollModeToggleBtn.setAttribute("aria-pressed", String(scroll));
+  dom.scrollModeToggleBtn.title = scroll ? "Passer en page par page" : "Passer en défilement continu";
   dom.thumbnailsToggleBtn.setAttribute("aria-pressed", String(state.showThumbnails));
+  dom.zoomResetBtn.textContent = `${Math.round(state.zoom * 100)} %`;
+  dom.zoomResetBtn.setAttribute("aria-label", `Zoom ${Math.round(state.zoom * 100)} % — revenir à la largeur idéale`);
 }
 
 dom.scrollModeToggleBtn.addEventListener("click", () => {
   switchReadingMode(state.readingMode === "scroll" ? "paged" : "scroll");
 });
+
+const ZOOM_STEPS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+export function zoomIn() {
+  setZoom(ZOOM_STEPS.find((step) => step > state.zoom + 0.001) ?? ZOOM_STEPS.at(-1));
+}
+export function zoomOut() {
+  setZoom([...ZOOM_STEPS].reverse().find((step) => step < state.zoom - 0.001) ?? ZOOM_STEPS[0]);
+}
+export function zoomReset() {
+  setZoom(1);
+}
+
+dom.zoomInBtn.addEventListener("click", zoomIn);
+dom.zoomOutBtn.addEventListener("click", zoomOut);
+dom.zoomResetBtn.addEventListener("click", zoomReset);
+
+syncViewControlButtons();

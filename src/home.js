@@ -1,0 +1,200 @@
+// Le pupitre (écran d'accueil) : le spécimen manipulable, l'étagère des
+// documents, l'ouverture d'un PDF (bouton, glisser-déposer, « Ouvrir avec »).
+import { dom } from "./dom.js";
+import { state } from "./state.js";
+import { listDocuments } from "./db.js";
+import { escapeHtml, icon, timeAgo } from "./utils.js";
+import { animate, spring, stagger, rise, prefersReducedMotion } from "./fx.js";
+// Dépendances circulaires volontaires (utilisées seulement dans des fonctions).
+import { openPdfFile, openDocumentFromLibrary } from "./pdf-viewer.js";
+import { coverHtml, progressLabel, confirmAndDeleteDocument } from "./library-panel.js";
+
+// ─── Bascule pupitre ↔ lecteur ─────────────────────────────────────────
+
+export function showHome() {
+  document.body.dataset.view = "home";
+  dom.viewer.hidden = true;
+  dom.dock.hidden = true;
+  dom.docHeading.hidden = true;
+  dom.thumbnailRail.hidden = true;
+  dom.home.hidden = false;
+  dom.readProgressBar.style.transform = "scaleX(0)";
+  dom.homeBtn.setAttribute("aria-label", "Lectio");
+  document.title = "Lectio — lis dans leur langue, comprends dans la tienne";
+  window.scrollTo({ top: 0, behavior: "auto" });
+  renderShelf();
+  startSpecimenDemo();
+}
+
+export function showReader() {
+  const wasHome = document.body.dataset.view !== "reader";
+  document.body.dataset.view = "reader";
+  dom.home.hidden = true;
+  dom.viewer.hidden = false;
+  dom.dock.hidden = false;
+  dom.docHeading.hidden = false;
+  dom.thumbnailRail.hidden = !state.showThumbnails;
+  dom.homeBtn.setAttribute("aria-label", "Fermer le document et revenir au pupitre");
+  document.title = `${state.currentDocMeta?.title || "Document"} — Lectio`;
+  stopSpecimenDemo();
+  if (wasHome) {
+    animate(dom.dock, { opacity: [0, 1], y: [30, 0] }, { ...spring(380, 30), delay: 0.12 });
+    animate(dom.docHeading, { opacity: [0, 1], x: [-10, 0] }, { duration: 0.35 });
+  }
+}
+
+// ─── Ouvrir un PDF ─────────────────────────────────────────────────────
+
+dom.homeOpenBtn.addEventListener("click", () => dom.fileInput.click());
+dom.openBtn.addEventListener("click", () => dom.fileInput.click());
+
+// Glisser-déposer n'importe où dans la fenêtre.
+let dragDepth = 0;
+const hasFiles = (event) => [...(event.dataTransfer?.types || [])].includes("Files");
+
+window.addEventListener("dragenter", (event) => {
+  if (!hasFiles(event)) return;
+  event.preventDefault();
+  dragDepth += 1;
+  if (dom.dropOverlay.hidden) {
+    dom.dropOverlay.hidden = false;
+    animate(dom.dropOverlay, { opacity: [0, 1] }, { duration: 0.15 });
+    animate(dom.dropOverlay.firstElementChild, { scale: [0.94, 1] }, spring(420, 26));
+  }
+});
+window.addEventListener("dragover", (event) => {
+  if (hasFiles(event)) event.preventDefault();
+});
+window.addEventListener("dragleave", (event) => {
+  if (!hasFiles(event)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) dom.dropOverlay.hidden = true;
+});
+window.addEventListener("drop", (event) => {
+  if (!hasFiles(event)) return;
+  event.preventDefault();
+  dragDepth = 0;
+  dom.dropOverlay.hidden = true;
+  const file = [...event.dataTransfer.files].find((f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
+  openPdfFile(file || event.dataTransfer.files[0]);
+});
+
+// Application installée : « Ouvrir avec Lectio » depuis l'explorateur de
+// fichiers (file_handlers du manifeste — Chrome/Edge sur ordinateur).
+if ("launchQueue" in window) {
+  window.launchQueue.setConsumer(async (params) => {
+    const handle = params.files?.[0];
+    if (handle) openPdfFile(await handle.getFile());
+  });
+}
+
+// ─── L'étagère ─────────────────────────────────────────────────────────
+
+let shelfSignature = "";
+
+export async function renderShelf() {
+  let docs = [];
+  try {
+    docs = await listDocuments();
+  } catch (err) {
+    console.error("Lecture de la bibliothèque impossible :", err);
+  }
+
+  dom.shelfSection.hidden = docs.length === 0;
+  dom.shelfCount.textContent = docs.length > 1 ? `${docs.length} documents` : "";
+
+  // Ne reconstruit (et ne ré-anime) l'étagère que si elle a changé.
+  const signature = docs.map((d) => `${d.id}:${d.lastPage}:${d.cover ? 1 : 0}`).join("|");
+  if (signature === shelfSignature) return;
+  shelfSignature = signature;
+
+  dom.shelf.textContent = "";
+  docs.forEach((doc) => {
+    const progress = doc.numPages > 1 ? ((doc.lastPage || 1) - 1) / (doc.numPages - 1) : 0;
+    const item = document.createElement("li");
+    item.className = "book";
+    item.innerHTML = `
+      <button type="button" class="book-open" aria-label="Reprendre ${escapeHtml(doc.title)}, ${escapeHtml(progressLabel(doc))}">
+        <span class="book-cover">
+          ${
+            doc.cover
+              ? coverHtml(doc)
+              : `<span class="book-cover-type"><b>${coverHtml(doc)}</b><span>${escapeHtml(doc.title)}</span></span>`
+          }
+          <span class="book-ribbon"></span>
+        </span>
+        <span class="book-title">${escapeHtml(doc.title)}</span>
+        <span class="book-meta">${escapeHtml(progressLabel(doc))} · ${escapeHtml(timeAgo(doc.lastOpenedAt))}</span>
+      </button>
+      <button type="button" class="btn btn-icon book-delete" aria-label="Retirer ${escapeHtml(doc.title)} de la bibliothèque">
+        ${icon("trash")}
+      </button>
+    `;
+    item.querySelector(".book-ribbon").style.setProperty("--progress", progress.toFixed(3));
+    item.querySelector(".book-open").addEventListener("click", () => openDocumentFromLibrary(doc.id));
+    item.querySelector(".book-delete").addEventListener("click", () => confirmAndDeleteDocument(doc));
+    dom.shelf.appendChild(item);
+  });
+
+  if (!dom.home.hidden && docs.length) {
+    animate(dom.shelf.children, { opacity: [0, 1], y: [18, 0] }, { duration: 0.45, delay: stagger(0.05) });
+  }
+}
+
+// ─── Le spécimen ───────────────────────────────────────────────────────
+// Tant que personne n'y touche, les gloses défilent toutes seules ; dès
+// qu'on survole la feuille, c'est le curseur qui commande.
+
+const specimenWords = [...dom.specimenText.querySelectorAll(".sw")];
+let demoTimer = null;
+let demoIndex = -1;
+let demoPaused = false;
+
+function clearSpecimen() {
+  specimenWords.forEach((word) => word.classList.remove("is-lit"));
+}
+
+function startSpecimenDemo() {
+  stopSpecimenDemo();
+  if (prefersReducedMotion()) return;
+  demoTimer = setInterval(() => {
+    if (demoPaused || document.hidden) return;
+    clearSpecimen();
+    demoIndex = (demoIndex + 1) % (specimenWords.length + 2); // deux temps de pause en fin de phrase
+    specimenWords[demoIndex]?.classList.add("is-lit");
+  }, 1300);
+}
+
+function stopSpecimenDemo() {
+  clearInterval(demoTimer);
+  demoTimer = null;
+  clearSpecimen();
+}
+
+const specimen = dom.specimenText.closest(".specimen");
+specimen.addEventListener("pointerenter", () => {
+  demoPaused = true;
+  clearSpecimen();
+});
+specimen.addEventListener("pointerleave", () => {
+  clearSpecimen();
+  demoPaused = false;
+});
+dom.specimenText.addEventListener("pointerover", (event) => {
+  const word = event.target.closest(".sw");
+  clearSpecimen();
+  word?.classList.add("is-lit");
+});
+dom.specimenText.addEventListener("focusin", () => {
+  demoPaused = true;
+  clearSpecimen();
+});
+dom.specimenText.addEventListener("focusout", () => {
+  demoPaused = false;
+});
+
+// Entrée en scène de l'accueil (une seule fois, au chargement).
+export function playHomeIntro() {
+  rise(dom.home.querySelectorAll("[data-rise]"), { delay: stagger(0.08) });
+  animate(dom.home.querySelectorAll(".principle"), { opacity: [0, 1], y: [14, 0] }, { duration: 0.5, delay: stagger(0.08, { startDelay: 0.45 }) });
+}

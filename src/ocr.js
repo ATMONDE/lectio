@@ -1,37 +1,65 @@
-// Étape 3 : OCR pour les pages PDF sans texte natif (scans/images).
-// Voir docs/handoff-technique.md — "la partie la plus incertaine
-// techniquement", donc traitée avec un vrai retour de confiance et une
-// correction manuelle plutôt que de faire semblant que ça marche toujours.
+// OCR (reconnaissance de texte dans une image) — étape 3 du MVP, voir
+// docs/handoff-technique.md. Tesseract.js : open source, tourne
+// entièrement dans le navigateur (aucun serveur, aucune clé API, coût nul).
 //
-// Choix technique : on demande à Tesseract.js une sortie hOCR (standard
-// ouvert, stable) plutôt que sa structure JS interne `data.blocks`, qui a
-// changé de forme plusieurs fois entre les versions récentes de la
-// librairie. hOCR donne la hiérarchie paragraphe > ligne > mot avec la
-// position (bbox) et la confiance (x_wconf) de façon fiable.
+// Appelé uniquement pour les pages sans texte natif (scans, images) — voir
+// renderOcrTextLayer() dans text-layer.js.
 
 const TESSERACT_LANG = { en: "eng", fr: "fra", es: "spa", de: "deu" };
+
+// Un seul worker Tesseract par langue, gardé en vie entre deux pages :
+// en créer un par page (comportement d'avant) rechargeait le moteur et les
+// données de langue à chaque fois. Les reconnaissances sont mises en file —
+// en défilement continu, plusieurs pages scannées peuvent arriver d'un coup.
+let current = null; // { lang, workerPromise }
+let progressListener = null;
+let chain = Promise.resolve();
+
+function getWorker(lang) {
+  if (current?.lang === lang) return current.workerPromise;
+  const previous = current;
+  const workerPromise = (async () => {
+    if (previous) {
+      try {
+        (await previous.workerPromise).terminate();
+      } catch {
+        // l'ancien worker n'avait pas démarré : rien à arrêter
+      }
+    }
+    return Tesseract.createWorker(lang, 1, {
+      logger: (m) => {
+        if (m.status === "recognizing text" && typeof m.progress === "number") {
+          progressListener?.(m.progress * 100);
+        }
+      },
+    });
+  })();
+  current = { lang, workerPromise };
+  workerPromise.catch(() => {
+    if (current?.workerPromise === workerPromise) current = null;
+  });
+  return workerPromise;
+}
 
 /**
  * Lance l'OCR sur un canvas déjà rendu (une page PDF) et retourne une
  * structure simple : un tableau de paragraphes, chacun avec ses lignes et
- * ses mots (texte, position en pixels relatifs au canvas, confiance 0-100).
+ * ses mots (texte, position en pixels du canvas, confiance 0-100).
  */
-export async function recognizeCanvas(canvas, sourceLang, onProgress) {
+export function recognizeCanvas(canvas, sourceLang, onProgress) {
   const lang = TESSERACT_LANG[sourceLang] ?? "eng";
-  const worker = await Tesseract.createWorker(lang, 1, {
-    logger: (m) => {
-      if (m.status === "recognizing text" && typeof m.progress === "number") {
-        onProgress?.(m.progress * 100);
-      }
-    },
+  const job = chain.then(async () => {
+    const worker = await getWorker(lang);
+    progressListener = onProgress;
+    try {
+      const { data } = await worker.recognize(canvas, {}, { text: true, hocr: true });
+      return parseHocr(data.hocr || "");
+    } finally {
+      progressListener = null;
+    }
   });
-
-  try {
-    const { data } = await worker.recognize(canvas, {}, { text: true, hocr: true });
-    return parseHocr(data.hocr || "");
-  } finally {
-    await worker.terminate();
-  }
+  chain = job.catch(() => {});
+  return job;
 }
 
 function parseHocr(hocrHtml) {
@@ -63,14 +91,10 @@ function parseHocr(hocrHtml) {
         });
       });
 
-      if (words.length) {
-        lines.push({ words, text: words.map((w) => w.text).join(" ") });
-      }
+      if (words.length) lines.push({ words });
     });
 
-    if (lines.length) {
-      paragraphs.push({ lines, text: lines.map((l) => l.text).join(" ") });
-    }
+    if (lines.length) paragraphs.push({ lines });
   });
 
   return paragraphs;

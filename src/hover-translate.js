@@ -1,75 +1,168 @@
-// Traduction interactive : bulle flottante au survol/tap d'un mot, d'une
-// phrase, d'un paragraphe, ou d'une sélection libre. Extrait de main.js le
-// 10/09/2026 (voir "Modularisation" dans docs/handoff-technique.md).
-
+// La glose : la traduction d'un mot, d'une phrase, d'un paragraphe ou
+// d'une sélection libre, posée près du passage (ou en feuille basse sur
+// téléphone). Survol, tap, clavier.
 import { dom } from "./dom.js";
-import { state, TRANSLATE_TIMEOUT_MS } from "./state.js";
-import { translateText, loadEngine, isEngineReady } from "./translate.js";
+import { state, HOVER_DEBOUNCE_MS, TRANSLATE_TIMEOUT_MS } from "./state.js";
+import { translateLongText, loadEngine, isEngineReady, isSuperseded, friendlyTranslationError, LANGUAGES } from "./translate.js";
 import { addHighlight } from "./db.js";
-import { setEngineStatus } from "./status-bar.js";
-import { withTimeout } from "./utils.js";
+import { setEngineStatus, showStatusBar, hideStatusBar } from "./status-bar.js";
+import { withTimeout, clamp } from "./utils.js";
+import { animate, spring } from "./fx.js";
+import { toast } from "./toast.js";
+import { initSegmented } from "./segmented.js";
+import { getTextForMode, getSpansForMode } from "./text-layer.js";
 
-// --- Mode de traduction ----------------------------------------------------
-dom.modeSelect.addEventListener("change", () => {
-  state.currentMode = dom.modeSelect.value;
+const MODE_LABELS = { word: "mot", sentence: "phrase", paragraph: "paragraphe", selection: "sélection" };
+const SPEECH_LANG = { en: "en-US", fr: "fr-FR", es: "es-ES", de: "de-DE" };
+const narrowScreen = window.matchMedia("(max-width: 720px)");
+
+let requestId = 0; // seule la demande la plus récente a le droit d'écrire dans la glose
+let anchor = null; // élément près duquel la glose est posée
+let litSpans = []; // mots actuellement surlignés
+let pinnedSpans = []; // mots du passage dont la glose est affichée
+
+// ─── Mode de traduction ────────────────────────────────────────────────
+
+const modeControl = initSegmented(dom.modeGroup, setMode);
+
+export function setMode(mode) {
+  if (!(mode in MODE_LABELS)) return;
+  state.currentMode = mode;
+  modeControl.set(mode);
   hideBubble();
   hideSelectionButton();
-  // Plusieurs ".text-layer" peuvent exister à la fois depuis l'étape 6
-  // (mode "défilement continu" : une par page) — on les met toutes à jour,
-  // et renderPageIntoWrapper() applique déjà le bon état aux pages
-  // rendues plus tard pendant qu'on est en mode "sélection".
+  window.getSelection()?.removeAllRanges();
   document.querySelectorAll(".text-layer").forEach((el) => {
-    el.classList.toggle("selection-mode", state.currentMode === "selection");
+    el.classList.toggle("selection-mode", mode === "selection");
   });
-});
-
-export function getTextForMode(span) {
-  if (state.currentMode === "sentence") return span.dataset.sentence;
-  if (state.currentMode === "paragraph") return span.dataset.paragraph;
-  return span.dataset.word;
+  try {
+    localStorage.setItem("lectio:mode", mode);
+  } catch {
+    // préférence non mémorisée, sans conséquence
+  }
 }
 
-// --- Mode "sélection libre" -------------------------------------------------
-// "selectionchange" (plutôt que "mouseup") est l'événement fiable pour
-// détecter la fin d'une sélection de texte quel que soit l'appareil :
-// souris (glisser-déposer), tactile (appui long puis glisser les poignées
-// de sélection), ou clavier (Maj + flèches). "mouseup" ne se déclenche pas
-// du tout pour une sélection tactile — c'est ce qui empêchait le mode
-// "sélection libre" de fonctionner sur téléphone. "selectionchange" se
-// déclenche en continu pendant qu'on ajuste la sélection : on debounce
-// pour ne réagir qu'une fois le geste terminé — voir "Support tactile"
-// dans docs/handoff-technique.md.
+try {
+  const saved = localStorage.getItem("lectio:mode");
+  if (saved && saved in MODE_LABELS) {
+    state.currentMode = saved;
+    modeControl.set(saved);
+  }
+} catch {
+  // stockage indisponible
+}
+
+// ─── Surlignage du passage visé ────────────────────────────────────────
+
+function light(spans) {
+  if (spans === litSpans) return;
+  litSpans.forEach((span) => {
+    if (!pinnedSpans.includes(span)) span.classList.remove("is-lit");
+  });
+  litSpans = spans;
+  spans.forEach((span) => span.classList.add("is-lit"));
+}
+
+function pin(spans) {
+  pinnedSpans.forEach((span) => span.classList.remove("is-lit"));
+  pinnedSpans = spans;
+  spans.forEach((span) => span.classList.add("is-lit"));
+}
+
+// ─── Évènements venus de la couche de texte ────────────────────────────
+
+export function onWordEnter(span) {
+  if (state.currentMode === "selection") return;
+  // Le passage s'allume tout de suite ; la traduction attend que le
+  // curseur se pose vraiment (pas de rafale en traversant la page).
+  light(getSpansForMode(span));
+  clearTimeout(state.hoverTimer);
+  state.hoverTimer = setTimeout(() => translateSpan(span), HOVER_DEBOUNCE_MS);
+}
+
+export function onWordLeave() {
+  clearTimeout(state.hoverTimer);
+  light([]);
+}
+
+export function onWordActivate(span) {
+  clearTimeout(state.hoverTimer);
+  translateSpan(span);
+}
+
+function translateSpan(span) {
+  if (!span.isConnected) return;
+  const spans = getSpansForMode(span);
+  // Même passage déjà affiché : inutile de tout relancer.
+  if (!dom.bubble.hidden && spans.length === pinnedSpans.length && spans[0] === pinnedSpans[0]) return;
+  pin(spans);
+  triggerTranslation(getTextForMode(span), span, state.currentMode);
+}
+
+// ─── Sélection libre ───────────────────────────────────────────────────
+
+// "selectionchange" est le seul évènement fiable à la fois à la souris, au
+// tactile (poignées de sélection) et au clavier.
 document.addEventListener("selectionchange", () => {
   if (state.currentMode !== "selection") return;
   clearTimeout(state.selectionCheckTimer);
   state.selectionCheckTimer = setTimeout(() => {
     const selection = window.getSelection();
-    const text = selection.toString().trim();
     const anchorNode = selection.anchorNode;
     const anchorEl = anchorNode && (anchorNode.nodeType === 1 ? anchorNode : anchorNode.parentElement);
-    const insideTextLayer = anchorEl && anchorEl.closest(".text-layer");
-
-    if (!text || !insideTextLayer) {
+    if (selection.isCollapsed || !selection.rangeCount || !anchorEl?.closest(".text-layer")) {
       hideSelectionButton();
       return;
     }
-    showSelectionButton(selection, text);
-  }, 150);
+    const range = selection.getRangeAt(0);
+    const text = textOfRange(range);
+    if (!text) {
+      hideSelectionButton();
+      return;
+    }
+    showSelectionButton(range, text);
+  }, 180);
 });
 
-export function showSelectionButton(selection, text) {
-  const range = selection.getRangeAt(0);
-  const rect = range.getBoundingClientRect();
+// Texte d'une sélection dans la couche de mots. Chaque mot est un élément
+// positionné à part, sans espace entre eux dans le DOM : selection.toString()
+// renverrait les mots collés (« Studiesservefor… »). On reconstruit donc le
+// texte mot par mot, en respectant une sélection qui commence ou finit au
+// milieu d'un mot.
+function textOfRange(range) {
+  const root = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
+  const scope = root.closest(".text-block") ? root.closest(".text-layer") : root;
+  const words = [];
+  scope.querySelectorAll(".text-block").forEach((span) => {
+    if (!range.intersectsNode(span)) return;
+    let word = span.textContent;
+    const end = span.contains(range.endContainer) && range.endContainer.nodeType === 3 ? range.endOffset : word.length;
+    const start = span.contains(range.startContainer) && range.startContainer.nodeType === 3 ? range.startOffset : 0;
+    word = word.slice(start, end);
+    if (word.trim()) words.push(word);
+  });
+  return words.join(" ").trim();
+}
 
-  // position: fixed (voir style.css) : coordonnées écran directement, pas
-  // besoin de soustraire la position d'un conteneur — ça marche pareil
-  // qu'il y ait une page ou cent (étape 6).
-  dom.selectionButton.style.left = `${rect.left}px`;
-  dom.selectionButton.style.top = `${rect.bottom + 6}px`;
+function showSelectionButton(range, text) {
+  const rect = range.getBoundingClientRect();
+  const wasHidden = dom.selectionButton.hidden;
   dom.selectionButton.hidden = false;
-  dom.selectionButton.onclick = () => {
-    triggerTranslation(text, dom.selectionButton);
+  const width = dom.selectionButton.offsetWidth;
+  const left = clamp(rect.left + rect.width / 2 - width / 2, 8, window.innerWidth - width - 8);
+  // Sous la sélection, sauf s'il n'y a plus la place (bas d'écran).
+  const below = rect.bottom + 10;
+  const top = below + 44 > window.innerHeight ? Math.max(8, rect.top - 46) : below;
+  dom.selectionButton.style.left = `${left}px`;
+  dom.selectionButton.style.top = `${top}px`;
+  if (wasHidden) animate(dom.selectionButton, { opacity: [0, 1], scale: [0.85, 1] }, spring(560, 30));
+
+  dom.selectionButton.onclick = (event) => {
+    event.stopPropagation();
+    // La glose s'ancre sur la sélection elle-même, pas sur le bouton.
+    const virtualAnchor = { isConnected: true, getBoundingClientRect: () => range.getBoundingClientRect() };
     hideSelectionButton();
+    triggerTranslation(text, virtualAnchor, "selection");
   };
 }
 
@@ -77,111 +170,199 @@ export function hideSelectionButton() {
   dom.selectionButton.hidden = true;
 }
 
-// Fermeture de la bulle : clic ailleurs, ou survol d'un autre bloc
-// (triggerTranslation() remplace alors le contenu de la bulle). La touche
-// Échap est gérée dans main.js (elle ferme aussi le panneau latéral, qui
-// vit dans un autre module).
+// ─── La glose ──────────────────────────────────────────────────────────
+
 document.addEventListener("click", (event) => {
-  const clickedInsideBubble = dom.bubble.contains(event.target);
-  const clickedTextBlock = event.target.classList?.contains("text-block");
-  const clickedSelectionBtn = event.target === dom.selectionButton;
-  if (!clickedInsideBubble && !clickedTextBlock && !clickedSelectionBtn) {
-    hideBubble();
+  if (dom.bubble.hidden) return;
+  const target = event.target;
+  if (dom.bubble.contains(target) || target.classList?.contains("text-block") || dom.selectionButton.contains(target)) {
+    return;
   }
+  hideBubble();
 });
 
-// Changer de langue rend caduques les traductions plein document déjà en
-// cache pour l'ancienne paire — voir full-doc-overlay.js, qui écoute aussi
-// ce changement pour désactiver l'option.
+// La glose suit son passage quand on défile, et s'efface s'il sort de l'écran.
+let followFrame = 0;
+function followAnchor() {
+  if (dom.bubble.hidden || followFrame) return;
+  followFrame = requestAnimationFrame(() => {
+    followFrame = 0;
+    if (dom.bubble.hidden || !anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    if (!anchor.isConnected || rect.bottom < 0 || rect.top > window.innerHeight) hideBubble();
+    else positionBubble();
+  });
+}
+window.addEventListener("scroll", followAnchor, { passive: true, capture: true });
+window.addEventListener("resize", followAnchor);
 
-// --- Traduction (avec filet de sécurité : jamais bloqué indéfiniment) -----
-export async function triggerTranslation(text, anchorEl) {
-  if (!text || !text.trim()) return;
-  const sourceLang = dom.sourceLangSelect.value;
-  const targetLang = dom.targetLangSelect.value;
+function positionBubble() {
+  if (!anchor || narrowScreen.matches) {
+    dom.bubble.style.left = "";
+    dom.bubble.style.top = "";
+    return;
+  }
+  const rect = anchor.getBoundingClientRect();
+  const margin = 10;
+  const bubbleWidth = dom.bubble.offsetWidth;
+  const bubbleHeight = dom.bubble.offsetHeight;
+  const anchorX = clamp(rect.left + Math.min(rect.width / 2, 60), margin, window.innerWidth - margin);
 
-  positionBubbleNear(anchorEl);
+  const left = clamp(anchorX - 28, margin, Math.max(margin, window.innerWidth - bubbleWidth - margin));
+  const topbar = dom.topbar.getBoundingClientRect().bottom;
+  const spaceBelow = window.innerHeight - rect.bottom - 90; // la réglette occupe le bas de l'écran
+  const spaceAbove = rect.top - topbar;
+  const below = spaceBelow >= bubbleHeight + 14 || spaceBelow >= spaceAbove;
+  const top = below ? rect.bottom + 12 : rect.top - bubbleHeight - 12;
+
+  dom.bubble.dataset.side = below ? "below" : "above";
+  dom.bubble.style.left = `${left}px`;
+  dom.bubble.style.top = `${Math.max(topbar + 4, top)}px`;
+  dom.bubble.style.setProperty("--caret-x", `${clamp(anchorX - left, 16, bubbleWidth - 16)}px`);
+}
+
+function showBubble() {
+  const wasHidden = dom.bubble.hidden;
   dom.bubble.hidden = false;
-  dom.bubble.classList.remove("bubble-error");
-  dom.bubbleText.textContent = "Traduction…";
-  // Réinitialisé à chaque traduction — le bouton ne réapparaît que si
-  // celle-ci réussit vraiment (voir plus bas) et qu'un document est ouvert.
-  dom.bubbleHighlightBtn.hidden = true;
-  dom.bubbleHighlightBtn.disabled = false;
-  dom.bubbleHighlightBtn.textContent = "☆ Surligner";
-  state.lastTranslation = null;
-
-  try {
-    if (!isEngineReady(sourceLang, targetLang)) {
-      dom.bubbleText.textContent = "Chargement du moteur de traduction (une seule fois)…";
-      await loadEngine(sourceLang, targetLang, (progress) => {
-        setEngineStatus(progress);
-        dom.bubbleText.textContent = `Téléchargement du moteur de traduction… ${Math.round(progress)}%`;
-      });
-      dom.engineStatusText.textContent = "Moteur de traduction prêt ✅";
-      setTimeout(() => (dom.engineStatus.hidden = true), 1500);
-    }
-
-    dom.bubbleText.textContent = "Traduction…";
-    const translated = await withTimeout(
-      translateText(text, sourceLang, targetLang),
-      TRANSLATE_TIMEOUT_MS,
-      `La traduction dépasse ${TRANSLATE_TIMEOUT_MS / 1000}s — vérifie la console (F12) pour le détail.`
-    );
-    dom.bubbleText.textContent = translated || "(traduction vide)";
-
-    // Surlignage (étape 4) : seulement si la traduction a vraiment abouti
-    // et qu'elle appartient à un document (pas de surlignage "hors sol").
-    if (translated && state.currentDocumentId) {
-      state.lastTranslation = {
-        sourceText: text,
-        translatedText: translated,
-        sourceLang,
-        targetLang,
-        page: state.currentPage,
-      };
-      dom.bubbleHighlightBtn.hidden = false;
-    }
-  } catch (err) {
-    console.error("Traduction indisponible :", err);
-    dom.bubbleText.textContent = err?.message || "Traduction indisponible pour le moment.";
-    dom.bubble.classList.add("bubble-error");
+  positionBubble();
+  if (!wasHidden) return;
+  if (narrowScreen.matches) {
+    animate(dom.bubble, { opacity: [0, 1], y: [24, 0] }, spring(420, 34));
+  } else {
+    const from = dom.bubble.dataset.side === "above" ? 8 : -8;
+    animate(dom.bubble, { opacity: [0, 1], y: [from, 0], scale: [0.96, 1] }, spring(560, 32));
   }
 }
 
-// Bouton "☆ Surligner" dans la bulle — enregistre la traduction affichée
-// comme surlignage du document courant (voir "Surlignages" dans
-// docs/handoff-technique.md).
-dom.bubbleHighlightBtn.addEventListener("click", async (event) => {
-  event.stopPropagation(); // ne pas fermer la bulle (voir listener "click" plus haut)
-  if (!state.lastTranslation || !state.currentDocumentId) return;
+function setBubbleLoading(message) {
+  dom.bubble.classList.add("is-loading");
+  dom.bubble.classList.remove("bubble-error");
+  dom.bubbleText.textContent = message;
+  dom.bubbleActions.hidden = true;
+}
 
-  dom.bubbleHighlightBtn.disabled = true;
+export async function triggerTranslation(text, anchorEl, mode = state.currentMode) {
+  if (!text || !text.trim()) return;
+  const id = (requestId += 1);
+  const isCurrent = () => id === requestId;
+  const sourceLang = dom.sourceLangSelect.value;
+  const targetLang = dom.targetLangSelect.value;
+
+  anchor = anchorEl;
+  state.lastTranslation = null;
+  window.speechSynthesis?.cancel();
+
+  dom.bubbleMeta.textContent = `${LANGUAGES[sourceLang].label} → ${LANGUAGES[targetLang].label} · ${MODE_LABELS[mode]}`;
+  dom.bubbleSource.textContent = text;
+  dom.bubbleSource.lang = sourceLang;
+  dom.bubbleText.lang = targetLang;
+  setBubbleLoading("Traduction");
+  showBubble();
+
+  try {
+    if (!isEngineReady(sourceLang, targetLang)) {
+      setBubbleLoading("Premier usage : téléchargement du traducteur");
+      await loadEngine(sourceLang, targetLang, (progress) => {
+        setEngineStatus(progress, sourceLang, targetLang);
+        if (isCurrent()) {
+          dom.bubbleText.textContent = `Téléchargement du traducteur… ${Math.round(progress)} %`;
+          positionBubble();
+        }
+      });
+      showStatusBar("Traducteur prêt — il reste disponible hors connexion.", 100);
+      setTimeout(hideStatusBar, 2200);
+      if (!isCurrent()) return;
+      setBubbleLoading("Traduction");
+    }
+
+    const translated = await withTimeout(
+      translateLongText(text, sourceLang, targetLang, { channel: "gloss" }),
+      TRANSLATE_TIMEOUT_MS,
+      `La traduction met plus de ${TRANSLATE_TIMEOUT_MS / 1000} s. Essaie un passage plus court.`
+    );
+    if (!isCurrent()) return;
+
+    dom.bubble.classList.remove("is-loading");
+    dom.bubbleText.textContent = translated || "(traduction vide)";
+
+    if (translated) {
+      state.lastTranslation = { sourceText: text, translatedText: translated, sourceLang, targetLang, page: pageOf(anchorEl) };
+      dom.bubbleHighlightBtn.hidden = !state.currentDocumentId;
+      setKeepButton(false);
+      dom.bubbleSpeakBtn.hidden = !("speechSynthesis" in window);
+      dom.bubbleActions.hidden = false;
+    }
+    positionBubble();
+    animate(dom.bubbleText, { opacity: [0, 1], y: [4, 0] }, { duration: 0.22 });
+  } catch (err) {
+    if (isSuperseded(err) || !isCurrent()) return;
+    console.error("Traduction indisponible :", err);
+    dom.bubble.classList.remove("is-loading");
+    dom.bubble.classList.add("bubble-error");
+    dom.bubbleText.textContent = friendlyTranslationError(err);
+    positionBubble();
+  }
+}
+
+// Page du passage traduit (en défilement continu, ce n'est pas forcément
+// la page « courante » affichée dans la réglette).
+function pageOf(el) {
+  const wrapper = el?.closest?.(".page-wrapper");
+  return wrapper ? Number(wrapper.dataset.pageNum) : state.currentPage;
+}
+
+export function hideBubble() {
+  requestId += 1; // toute traduction encore en cours n'écrira plus rien
+  clearTimeout(state.hoverTimer);
+  if (!dom.bubble.hidden) window.speechSynthesis?.cancel();
+  dom.bubble.hidden = true;
+  anchor = null;
+  pin([]);
+}
+
+// ─── Actions de la glose ───────────────────────────────────────────────
+
+function setKeepButton(kept) {
+  dom.bubbleHighlightBtn.disabled = kept;
+  dom.bubbleHighlightBtn.classList.toggle("is-done", kept);
+  dom.bubbleHighlightBtn.querySelector("use").setAttribute("href", kept ? "#i-bookmark-fill" : "#i-bookmark");
+  dom.bubbleHighlightBtn.querySelector("span").textContent = kept ? "Dans le carnet" : "Garder";
+}
+
+dom.bubbleHighlightBtn.addEventListener("click", async () => {
+  if (!state.lastTranslation || !state.currentDocumentId) return;
+  setKeepButton(true);
+  animate(dom.bubbleHighlightBtn.querySelector(".icon"), { scale: [1, 1.5, 1], rotate: [0, -12, 0] }, { duration: 0.4 });
   try {
     await addHighlight({
       id: crypto.randomUUID(),
       documentId: state.currentDocumentId,
-      page: state.lastTranslation.page,
-      sourceText: state.lastTranslation.sourceText,
-      translatedText: state.lastTranslation.translatedText,
-      sourceLang: state.lastTranslation.sourceLang,
-      targetLang: state.lastTranslation.targetLang,
+      ...state.lastTranslation,
+      note: "",
       createdAt: Date.now(),
     });
-    dom.bubbleHighlightBtn.textContent = "★ Surligné";
   } catch (err) {
-    console.error("Impossible d'enregistrer le surlignage :", err);
-    dom.bubbleHighlightBtn.disabled = false;
+    console.error("Impossible d'enregistrer dans le carnet :", err);
+    setKeepButton(false);
+    toast("Ce passage n'a pas pu être ajouté au carnet.", { isError: true });
   }
 });
 
-export function positionBubbleNear(el) {
-  // position: fixed (voir style.css) : coordonnées écran directement.
-  const rect = el.getBoundingClientRect();
-  dom.bubble.style.left = `${rect.left}px`;
-  dom.bubble.style.top = `${rect.bottom + 6}px`;
-}
+dom.bubbleCopyBtn.addEventListener("click", async () => {
+  if (!state.lastTranslation) return;
+  try {
+    await navigator.clipboard.writeText(state.lastTranslation.translatedText);
+    toast("Traduction copiée");
+  } catch {
+    toast("Copie impossible dans ce navigateur.", { isError: true });
+  }
+});
 
-export function hideBubble() {
-  dom.bubble.hidden = true;
-}
+dom.bubbleSpeakBtn.addEventListener("click", () => {
+  if (!state.lastTranslation || !("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(state.lastTranslation.sourceText);
+  utterance.lang = SPEECH_LANG[state.lastTranslation.sourceLang] || state.lastTranslation.sourceLang;
+  utterance.rate = 0.95;
+  window.speechSynthesis.speak(utterance);
+});

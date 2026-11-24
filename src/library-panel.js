@@ -1,47 +1,74 @@
-// Panneau "Bibliothèque" (étape 4) — extrait de main.js le 10/09/2026
-// (voir "Modularisation" dans docs/handoff-technique.md).
-
+// Bibliothèque, version liste (dans le tiroir). La version « étagère » de
+// l'accueil est dans home.js ; les deux partagent deleteDocumentWithUndo().
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { listDocuments, deleteDocument } from "./db.js";
-import { escapeHtml } from "./utils.js";
-import { openDocumentFromLibrary } from "./pdf-viewer.js";
+import { escapeHtml, icon, timeAgo, confirmDialog } from "./utils.js";
+import { toast } from "./toast.js";
+// Dépendances circulaires volontaires (utilisées seulement dans des fonctions).
+import { openDocumentFromLibrary, closeDocument } from "./pdf-viewer.js";
 import { closeSidePanel } from "./side-panel.js";
+import { renderShelf } from "./home.js";
+
+export function coverHtml(doc) {
+  if (doc.cover) return `<img src="${escapeHtml(doc.cover)}" alt="" loading="lazy" />`;
+  return escapeHtml((doc.title || "?").trim().charAt(0).toUpperCase());
+}
+
+export function progressLabel(doc) {
+  const page = Math.min(doc.lastPage || 1, doc.numPages);
+  if (doc.numPages > 1 && page >= doc.numPages) return `terminé · ${doc.numPages} p.`;
+  return `p. ${page} / ${doc.numPages}`;
+}
+
+/** Supprime un document (après confirmation) et rafraîchit ce qui l'affiche. */
+export async function confirmAndDeleteDocument(doc) {
+  const confirmed = await confirmDialog({
+    title: "Retirer ce document ?",
+    text: `« ${doc.title} » et les passages de son carnet seront supprimés de cet appareil. Le fichier d'origine sur ton ordinateur n'est pas touché.`,
+    okLabel: "Retirer",
+  });
+  if (!confirmed) return false;
+
+  await deleteDocument(doc.id);
+  if (state.currentDocumentId === doc.id) await closeDocument();
+  toast("Document retiré de la bibliothèque");
+  renderShelf();
+  return true;
+}
 
 export async function renderLibraryPanel() {
-  dom.sidePanelBody.innerHTML = "";
   const docs = await listDocuments();
+  dom.sidePanelBody.textContent = "";
 
   if (!docs.length) {
     dom.sidePanelBody.innerHTML =
-      '<p class="panel-empty">Aucun document pour l\'instant. Importe un PDF pour qu\'il apparaisse ici.</p>';
+      '<p class="panel-empty">Ton étagère est vide. Chaque PDF que tu ouvres vient s\'y ranger tout seul, avec ta page en cours.</p>';
     return;
   }
 
   docs.forEach((doc) => {
     const item = document.createElement("div");
     item.className = "library-item";
+    item.classList.toggle("is-current", doc.id === state.currentDocumentId);
     item.innerHTML = `
-      <div class="library-item-info">
-        <p class="library-item-title">${escapeHtml(doc.title)}</p>
-        <p class="library-item-meta">Page ${doc.lastPage || 1} / ${doc.numPages}</p>
-      </div>
-      <div class="library-item-actions">
-        <button type="button" class="panel-btn" data-action="open">Ouvrir</button>
-        <button type="button" class="panel-btn panel-btn-danger" data-action="delete">Supprimer</button>
-      </div>
+      <button type="button" class="library-item-open" data-action="open" aria-label="Ouvrir ${escapeHtml(doc.title)}">
+        <span class="library-thumb">${coverHtml(doc)}</span>
+        <span class="library-item-info">
+          <span class="library-item-title">${escapeHtml(doc.title)}</span>
+          <span class="library-item-meta">${escapeHtml(progressLabel(doc))} · ${escapeHtml(timeAgo(doc.lastOpenedAt))}</span>
+        </span>
+      </button>
+      <button type="button" class="mini-btn" data-action="delete" aria-label="Retirer ${escapeHtml(doc.title)} de la bibliothèque">
+        ${icon("trash")}
+      </button>
     `;
     item.querySelector('[data-action="open"]').addEventListener("click", async () => {
       closeSidePanel();
-      await openDocumentFromLibrary(doc.id);
+      if (doc.id !== state.currentDocumentId) await openDocumentFromLibrary(doc.id);
     });
     item.querySelector('[data-action="delete"]').addEventListener("click", async () => {
-      await deleteDocument(doc.id);
-      if (state.currentDocumentId === doc.id) {
-        state.currentDocumentId = null;
-        state.currentDocMeta = null;
-      }
-      await renderLibraryPanel();
+      if (await confirmAndDeleteDocument(doc)) renderLibraryPanel();
     });
     dom.sidePanelBody.appendChild(item);
   });

@@ -1,17 +1,26 @@
 {
   "name": "Lectio",
   "short_name": "Lectio",
-  "description": "Lecteur de PDF avec traduction interactive au survol — 100% côté client, utilisable hors connexion.",
+  "description": "Lecteur de PDF avec traduction au fil du texte — 100 % sur ton appareil, utilisable hors connexion.",
+  "id": "./index.html",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
   "lang": "fr",
-  "background_color": "#f4f1f2",
-  "theme_color": "#781860",
+  "dir": "ltr",
+  "categories": ["education", "productivity", "books"],
+  "background_color": "#f5f0e6",
+  "theme_color": "#f5f0e6",
   "icons": [
     { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "./icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "file_handlers": [
+    {
+      "action": "./index.html",
+      "accept": { "application/pdf": [".pdf"] }
+    }
   ]
 }

@@ -1,43 +1,79 @@
-// Lecteur PDF : ouverture, navigation, rendu des pages (page par page ou
-// défilement continu, étape 6). Extrait de main.js le 10/09/2026 (voir
-// "Modularisation" dans docs/handoff-technique.md).
-
+// Lecteur PDF : ouverture d'un document, navigation, rendu des pages
+// (page par page ou défilement continu), zoom.
 import { dom } from "./dom.js";
-import { state } from "./state.js";
-import { saveDocument, saveDocumentFile, getDocument, getDocumentFile } from "./db.js";
+import { state, ZOOM_MIN, ZOOM_MAX } from "./state.js";
+import { saveDocument, saveDocumentFile, getDocument, getDocumentFile, listDocuments } from "./db.js";
+import { clamp, debounce } from "./utils.js";
+import { animate, spring } from "./fx.js";
+import { toast } from "./toast.js";
+// Dépendances circulaires volontaires et sans risque (voir "Modularisation"
+// dans docs/handoff-technique.md) : utilisées seulement depuis des
+// fonctions, jamais pendant le chargement du graphe de modules.
 import { hideBubble, hideSelectionButton } from "./hover-translate.js";
 import { hideStatusBar } from "./status-bar.js";
-import { renderNativeTextLayer, renderOcrTextLayer } from "./text-layer.js";
-// Dépendances circulaires volontaires avec thumbnails.js et
-// full-doc-overlay.js/view-controls.js — voir le commentaire dans
-// thumbnails.js : aucun appel avant la fin du chargement de tous les
-// modules (uniquement dans des fonctions et gestionnaires d'évènements).
+import { renderNativeTextLayer, renderOcrTextLayer, runOcr } from "./text-layer.js";
 import { buildThumbnails, highlightActiveThumbnail } from "./thumbnails.js";
-import { queueOverlay } from "./full-doc-overlay.js";
+import { queueOverlay, setFullDocTranslation } from "./full-doc-overlay.js";
+import { showHome, showReader } from "./home.js";
+import { syncViewControlButtons } from "./view-controls.js";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc =
   "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 
-// --- Import PDF -----------------------------------------------------------
+// Largeur idéale : la page occupe la largeur disponible, sans dépasser
+// 1.5× sa taille native (au-delà, une page A4 devient inconfortable à lire).
+const FIT_SCALE_CAP = 1.5;
+// Plafond de pixels par page : au-delà, un téléphone manque de mémoire.
+const MAX_CANVAS_PIXELS = 12_000_000;
+
+// ─── Ouverture ─────────────────────────────────────────────────────────
+
 dom.fileInput.addEventListener("change", async (event) => {
   const file = event.target.files[0];
-  if (!file) return;
+  event.target.value = ""; // permet de rouvrir le même fichier ensuite
+  if (file) await openPdfFile(file);
+});
+
+export async function openPdfFile(file) {
+  const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+  if (!isPdf) {
+    toast("Ce fichier n'est pas un PDF.", { isError: true });
+    return;
+  }
 
   try {
     const arrayBuffer = await file.arrayBuffer();
-    // Deux copies indépendantes : pdf.js peut transférer/détacher le buffer
-    // qu'on lui passe (transfert vers son worker) — on ne réutilise donc
-    // jamais le même ArrayBuffer pour l'affichage et pour la sauvegarde.
+    // pdf.js peut transférer (vider) le buffer qu'on lui passe : une copie
+    // pour lui, une copie indépendante pour la bibliothèque.
     const bufferForPdf = arrayBuffer.slice(0);
     const bufferForStorage = arrayBuffer.slice(0);
 
-    state.pdfDoc = await pdfjsLib.getDocument({ data: bufferForPdf }).promise;
+    const pdfDoc = await pdfjsLib.getDocument({ data: bufferForPdf }).promise;
+    const title = file.name.replace(/\.pdf$/i, "");
+
+    // Même fichier déjà dans la bibliothèque ? On le rouvre (progression et
+    // carnet conservés) au lieu d'empiler des doublons.
+    const known = (await listDocuments().catch(() => [])).find(
+      (doc) => doc.size === file.size && doc.numPages === pdfDoc.numPages && doc.title === title
+    );
+
+    await closeCurrentDocument();
+    state.pdfDoc = pdfDoc;
+
+    if (known) {
+      state.currentDocumentId = known.id;
+      state.currentDocMeta = { ...known, lastOpenedAt: Date.now() };
+      await openViewer(known.lastPage || 1);
+      saveMeta();
+      return;
+    }
 
     state.currentDocumentId = crypto.randomUUID();
     state.currentDocMeta = {
       id: state.currentDocumentId,
-      title: file.name,
-      numPages: state.pdfDoc.numPages,
+      title,
+      size: file.size,
+      numPages: pdfDoc.numPages,
       lastPage: 1,
       createdAt: Date.now(),
       lastOpenedAt: Date.now(),
@@ -45,170 +81,356 @@ dom.fileInput.addEventListener("change", async (event) => {
 
     await openViewer(1);
 
-    // Sauvegarde en bibliothèque (étape 4) — en arrière-plan, ne bloque pas
-    // la lecture : un échec ici (quota, mode privé…) ne doit pas empêcher
-    // de lire le document qu'on vient d'ouvrir.
-    saveDocument(state.currentDocMeta).catch((err) =>
-      console.error("Sauvegarde du document dans la bibliothèque impossible :", err)
-    );
-    saveDocumentFile(state.currentDocumentId, bufferForStorage).catch((err) =>
-      console.error("Sauvegarde du fichier PDF dans la bibliothèque impossible :", err)
-    );
+    state.currentDocMeta.cover = await renderCover(pdfDoc).catch(() => null);
+    saveMeta();
+    saveDocumentFile(state.currentDocumentId, bufferForStorage).catch((err) => {
+      console.error("Sauvegarde du fichier PDF dans la bibliothèque impossible :", err);
+      toast("Le document est ouvert, mais n'a pas pu être rangé dans la bibliothèque (espace insuffisant ?).", {
+        isError: true,
+      });
+    });
   } catch (err) {
     console.error("Erreur de lecture du PDF :", err);
-    dom.pageInfo.textContent = "Erreur de lecture du PDF (détail dans la console, F12)";
+    toast(
+      err?.name === "PasswordException"
+        ? "Ce PDF est protégé par un mot de passe — Lectio ne peut pas l'ouvrir."
+        : "Ce PDF n'a pas pu être lu. Il est peut-être endommagé.",
+      { isError: true }
+    );
   }
-});
+}
 
-dom.prevBtn.addEventListener("click", () => goToPage(state.currentPage - 1));
-dom.nextBtn.addEventListener("click", () => goToPage(state.currentPage + 1));
+export async function openDocumentFromLibrary(id) {
+  try {
+    const meta = await getDocument(id);
+    const buffer = await getDocumentFile(id);
+    if (!meta || !buffer) {
+      toast("Ce document n'est plus disponible sur cet appareil.", { isError: true });
+      return;
+    }
 
-// --- Étape 6 : ouverture/reconstruction complète du visualiseur -----------
-// Point d'entrée commun à l'import d'un PDF et à l'ouverture depuis la
-// bibliothèque, ET au changement de mode de lecture (qui doit repartir de
-// zéro à la page 1 — consigne explicite du 10/09/2026, voir
-// "Lecture au défilement continu" dans docs/handoff-technique.md). Construit
-// soit une seule page (mode "paged"), soit toutes les pages du document en
-// rendu différé (mode "scroll").
-export async function openViewer(startPage) {
+    const pdfDoc = await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
+    await closeCurrentDocument();
+    state.pdfDoc = pdfDoc;
+    state.currentDocumentId = id;
+    state.currentDocMeta = { ...meta, lastOpenedAt: Date.now() };
+
+    await openViewer(meta.lastPage || 1);
+    if (!meta.cover) state.currentDocMeta.cover = await renderCover(pdfDoc).catch(() => null);
+    saveMeta();
+  } catch (err) {
+    console.error("Erreur d'ouverture du document depuis la bibliothèque :", err);
+    toast("Ce document n'a pas pu être rouvert.", { isError: true });
+  }
+}
+
+// Petite image de la première page, pour l'étagère.
+async function renderCover(pdfDoc) {
+  const page = await pdfDoc.getPage(1);
+  const native = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: 300 / native.width });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(viewport.width);
+  canvas.height = Math.round(viewport.height);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvasContext: ctx, viewport }).promise;
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+  canvas.width = 0;
+  return dataUrl;
+}
+
+function saveMeta() {
+  if (!state.currentDocMeta) return;
+  saveDocument(state.currentDocMeta).catch((err) =>
+    console.error("Sauvegarde du document dans la bibliothèque impossible :", err)
+  );
+}
+
+async function closeCurrentDocument() {
+  const previous = state.pdfDoc;
   teardownObservers();
+  state.pdfDoc = null;
   state.pageState = new Map();
-  dom.pagesScroll.innerHTML = "";
-  dom.thumbnailRail.innerHTML = "";
+  dom.pagesScroll.textContent = "";
+  dom.thumbnailRail.textContent = "";
+  if (previous) {
+    try {
+      await previous.destroy();
+    } catch {
+      // document déjà libéré
+    }
+  }
+}
+
+/** Ferme le document et revient au pupitre. */
+export async function closeDocument() {
   hideBubble();
   hideSelectionButton();
   hideStatusBar();
+  setFullDocTranslation(false);
+  await closeCurrentDocument();
+  state.currentDocumentId = null;
+  state.currentDocMeta = null;
+  showHome();
+}
 
-  dom.emptyState.hidden = true;
-  dom.viewer.hidden = false;
+// ─── Mise en place du lecteur ──────────────────────────────────────────
 
-  // La traduction plein document est spécifique au document ouvert (les
-  // traductions en cache ne concernent que lui) — on repart désactivé à
-  // chaque nouvelle ouverture plutôt que de laisser une sur-couche d'un
-  // autre PDF potentiellement encore visible en mémoire.
-  state.fullDocTranslationEnabled = false;
+// (Re)construit le lecteur pour le document courant, à la page demandée.
+// `keepTranslations` : conserve les traductions déjà calculées (zoom,
+// redimensionnement) — elles ne dépendent pas de l'échelle.
+export async function openViewer(startPage, { keepTranslations = false } = {}) {
+  const doc = state.pdfDoc;
+  if (!doc) return;
+
+  teardownObservers();
+  hideBubble();
+  hideSelectionButton();
+
+  const previousState = state.pageState;
+  state.pageState = new Map();
+  if (keepTranslations) {
+    previousState.forEach((old, num) => {
+      const fresh = getPageState(num);
+      fresh.translated = old.translated;
+      fresh.overlayLangKey = old.overlayLangKey;
+      fresh.ocr = old.ocr;
+    });
+  } else {
+    hideStatusBar();
+    setFullDocTranslation(false);
+  }
+  previousState.forEach(releaseCanvas);
+
+  dom.pagesScroll.textContent = "";
+  showReader();
+  dom.docTitle.textContent = state.currentDocMeta?.title || "Document";
+  dom.docTitle.title = dom.docTitle.textContent;
   dom.translateDocBtn.disabled = false;
-  dom.translateDocBtn.setAttribute("aria-pressed", "false");
+  dom.pageTotal.textContent = String(doc.numPages);
+  syncViewControlButtons();
 
-  state.currentPage = Math.min(Math.max(1, startPage), state.pdfDoc.numPages);
+  state.currentPage = clamp(startPage, 1, doc.numPages);
+
+  const firstPage = await doc.getPage(1);
+  if (doc !== state.pdfDoc) return; // un autre document a été ouvert entre-temps
+  const native = firstPage.getViewport({ scale: 1 });
+  state.basePageSize = { width: native.width, height: native.height };
 
   if (state.readingMode === "scroll") {
-    for (let num = 1; num <= state.pdfDoc.numPages; num += 1) {
-      dom.pagesScroll.appendChild(buildPageWrapper(num));
-    }
-    setupScrollModeObservers();
+    const fragment = document.createDocumentFragment();
+    for (let num = 1; num <= doc.numPages; num += 1) fragment.appendChild(buildPageWrapper(num));
+    dom.pagesScroll.appendChild(fragment);
 
-    const startWrapper = dom.pagesScroll.querySelector(`.page-wrapper[data-page-num="${state.currentPage}"]`);
-    if (startWrapper) {
-      state.renderObserver.unobserve(startWrapper);
-      await renderPageIntoWrapper(state.currentPage, startWrapper);
-      if (state.currentPage > 1) scrollToWrapper(startWrapper, { behavior: "auto" });
-    }
+    const startWrapper = getPageState(state.currentPage).wrapper;
+    if (state.currentPage > 1) scrollToWrapper(startWrapper, "auto");
+    else window.scrollTo({ top: 0, behavior: "auto" });
+    await renderPageIntoWrapper(state.currentPage, startWrapper);
+    setupScrollModeObserver();
   } else {
     const wrapper = buildPageWrapper(state.currentPage);
     dom.pagesScroll.appendChild(wrapper);
+    window.scrollTo({ top: 0, behavior: "auto" });
     await renderPageIntoWrapper(state.currentPage, wrapper);
   }
 
   if (state.showThumbnails) buildThumbnails();
-
-  updatePageInfo();
-  updateNavButtons();
-  highlightActiveThumbnail(state.currentPage);
+  updatePageUi();
 }
 
-// Change de page : navigation ◀/▶, clic sur une miniature, ou "Aller à la
-// page" depuis un surlignage. Fonctionne pareil dans les deux modes de
-// lecture — en mode "défilement continu", ça défile jusqu'à la page plutôt
-// que de reconstruire l'affichage.
+// Zoom et redimensionnement : même document, même page, nouvelle échelle.
+export function rerenderPages() {
+  if (!state.pdfDoc) return Promise.resolve();
+  return openViewer(state.currentPage, { keepTranslations: true });
+}
+
+export function setZoom(value) {
+  const zoom = clamp(Math.round(value * 100) / 100, ZOOM_MIN, ZOOM_MAX);
+  if (zoom === state.zoom) return;
+  state.zoom = zoom;
+  syncViewControlButtons();
+  rerenderPagesSoon();
+}
+
+const rerenderPagesSoon = debounce(() => rerenderPages(), 120);
+
+// La largeur disponible change (rotation du téléphone, fenêtre
+// redimensionnée, colonne de miniatures) : on re-rend à la bonne taille,
+// sinon le texte invisible ne serait plus aligné avec la page.
+let lastAvailableWidth = 0;
+new ResizeObserver(
+  debounce(() => {
+    const width = dom.pagesScroll.clientWidth;
+    if (!state.pdfDoc || !width || Math.abs(width - lastAvailableWidth) < 2) return;
+    const before = computeRenderScale(lastAvailableWidth);
+    lastAvailableWidth = width;
+    if (Math.abs(before - computeRenderScale(width)) > 0.001) rerenderPages();
+  }, 200)
+).observe(dom.pagesScroll);
+
+function computeRenderScale(availableWidth = dom.pagesScroll.clientWidth) {
+  const nativeWidth = state.basePageSize?.width || 612;
+  const usable = Math.max(200, (availableWidth || window.innerWidth) - 10);
+  return Math.min(FIT_SCALE_CAP, usable / nativeWidth) * state.zoom;
+}
+
+// ─── Navigation ────────────────────────────────────────────────────────
+
+dom.prevBtn.addEventListener("click", () => goToPage(state.currentPage - 1));
+dom.nextBtn.addEventListener("click", () => goToPage(state.currentPage + 1));
+
+dom.pageInput.addEventListener("focus", () => dom.pageInput.select());
+dom.pageInput.addEventListener("keydown", (event) => {
+  event.stopPropagation(); // les raccourcis globaux ne s'appliquent pas ici
+  if (event.key === "Enter") dom.pageInput.blur();
+  if (event.key === "Escape") {
+    dom.pageInput.value = String(state.currentPage);
+    dom.pageInput.blur();
+  }
+});
+dom.pageInput.addEventListener("change", () => {
+  const num = parseInt(dom.pageInput.value, 10);
+  if (Number.isFinite(num)) goToPage(num);
+  dom.pageInput.value = String(state.currentPage);
+});
+
 export async function goToPage(num) {
   if (!state.pdfDoc) return;
-  const clamped = Math.min(Math.max(1, num), state.pdfDoc.numPages);
+  const target = clamp(num, 1, state.pdfDoc.numPages);
   hideBubble();
   hideSelectionButton();
 
   if (state.readingMode === "paged") {
-    if (clamped === state.currentPage && dom.pagesScroll.childElementCount) return;
-    state.currentPage = clamped;
-    dom.pagesScroll.innerHTML = "";
-    const wrapper = buildPageWrapper(clamped);
-    dom.pagesScroll.appendChild(wrapper);
-    await renderPageIntoWrapper(clamped, wrapper);
-    updatePageInfo();
-    updateNavButtons();
-    highlightActiveThumbnail(clamped);
-    saveReadingProgress(clamped);
+    if (target === state.currentPage && dom.pagesScroll.childElementCount) return;
+    const direction = target > state.currentPage ? 1 : -1;
+    // La page qu'on quitte rend son canvas ; ses traductions restent en cache.
+    const old = state.pageState.get(state.currentPage);
+    if (old) {
+      releaseCanvas(old);
+      old.wrapper = null;
+    }
+
+    state.currentPage = target;
+    updatePageUi();
+    saveReadingProgress();
+
+    const wrapper = buildPageWrapper(target);
+    dom.pagesScroll.replaceChildren(wrapper);
+    window.scrollTo({ top: 0, behavior: "auto" });
+    // La page arrive du côté vers lequel on tourne.
+    animate(wrapper, { opacity: [0, 1], x: [28 * direction, 0] }, spring(380, 34));
+    await renderPageIntoWrapper(target, wrapper);
     return;
   }
 
-  const wrapper = dom.pagesScroll.querySelector(`.page-wrapper[data-page-num="${clamped}"]`);
+  const wrapper = getPageState(target).wrapper;
   if (!wrapper) return;
-  if (!getPageState(clamped).rendered) {
-    state.renderObserver?.unobserve(wrapper);
-    await renderPageIntoWrapper(clamped, wrapper);
-  }
-  scrollToWrapper(wrapper, { behavior: "smooth" });
-  setCurrentPage(clamped);
+  scrollToWrapper(wrapper, Math.abs(target - state.currentPage) > 3 ? "auto" : "smooth");
+  setCurrentPage(target);
 }
 
-// Défile jusqu'à une page en mettant visibleObserver en pause le temps du
-// geste — voir le commentaire sur suppressVisibilityTracking dans
-// state.js. Sans ça, un clic sur la miniature de la page 4 pouvait afficher
-// "Page 3" juste après le clic : pendant que l'animation de défilement
-// traverse la page 3, son intersection dépasse encore 50% l'espace d'un
-// instant, et visibleObserver écrasait alors la page qu'on venait de
-// demander.
-function scrollToWrapper(wrapper, { behavior }) {
+function scrollToWrapper(wrapper, behavior) {
+  // Pendant un défilement demandé par le code, on ne recalcule pas la page
+  // courante : les pages traversées l'écraseraient l'une après l'autre.
   state.suppressVisibilityTracking = true;
   wrapper.scrollIntoView({ behavior, block: "start" });
 
-  const clearSuppress = () => {
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
     state.suppressVisibilityTracking = false;
+    updateReadProgress();
   };
-  if ("onscrollend" in window) {
-    window.addEventListener("scrollend", clearSuppress, { once: true });
+  if (behavior === "smooth" && "onscrollend" in window) {
+    window.addEventListener("scrollend", release, { once: true });
+    setTimeout(release, 1500); // filet si aucun défilement n'a eu lieu
   } else {
-    // Repli pour les navigateurs sans l'évènement "scrollend" : durée
-    // généreuse plutôt qu'une estimation précise de l'animation.
-    setTimeout(clearSuppress, 700);
+    setTimeout(release, behavior === "smooth" ? 700 : 80);
   }
 }
 
 function setCurrentPage(num) {
   if (num === state.currentPage) return;
   state.currentPage = num;
-  updatePageInfo();
-  updateNavButtons();
-  highlightActiveThumbnail(num);
-  saveReadingProgress(num);
+  updatePageUi();
+  saveReadingProgress();
 }
 
-function saveReadingProgress(num) {
+const saveReadingProgress = debounce(() => {
   if (!state.currentDocMeta || !state.currentDocumentId) return;
-  state.currentDocMeta.lastPage = num;
+  state.currentDocMeta.lastPage = state.currentPage;
   state.currentDocMeta.lastOpenedAt = Date.now();
-  saveDocument(state.currentDocMeta).catch((err) =>
-    console.error("Mise à jour de la progression de lecture impossible :", err)
-  );
-}
+  saveMeta();
+}, 400);
 
-function updatePageInfo() {
-  dom.pageInfo.textContent = state.pdfDoc ? `Page ${state.currentPage} / ${state.pdfDoc.numPages}` : "Aucun document";
-}
-
-function updateNavButtons() {
+function updatePageUi() {
+  const total = state.pdfDoc?.numPages || 1;
+  if (document.activeElement !== dom.pageInput) dom.pageInput.value = String(state.currentPage);
+  dom.pageInput.setAttribute("aria-label", `Page ${state.currentPage} sur ${total}`);
   dom.prevBtn.disabled = !state.pdfDoc || state.currentPage <= 1;
-  dom.nextBtn.disabled = !state.pdfDoc || state.currentPage >= state.pdfDoc.numPages;
+  dom.nextBtn.disabled = !state.pdfDoc || state.currentPage >= total;
+  highlightActiveThumbnail(state.currentPage);
+  updateReadProgress();
 }
 
-function getPageState(num) {
+function updateReadProgress() {
+  let ratio = 0;
+  if (state.pdfDoc) {
+    if (state.readingMode === "scroll") {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      ratio = max > 0 ? window.scrollY / max : 1;
+    } else {
+      ratio = state.currentPage / state.pdfDoc.numPages;
+    }
+  }
+  dom.readProgressBar.style.transform = `scaleX(${clamp(ratio, 0, 1)})`;
+}
+
+// En défilement continu, la page courante est celle qui traverse le tiers
+// haut de l'écran. Calculé au défilement (et non avec un seuil de
+// visibilité à 50 %, jamais atteint par une page plus haute que l'écran).
+let scrollFrame = 0;
+window.addEventListener(
+  "scroll",
+  () => {
+    if (scrollFrame) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0;
+      document.body.classList.toggle("is-scrolled", window.scrollY > 8);
+      if (!state.pdfDoc || state.readingMode !== "scroll") return;
+      updateReadProgress();
+      if (state.suppressVisibilityTracking) return;
+
+      const probe = window.innerHeight * 0.35;
+      let num = state.currentPage;
+      const rectOf = (n) => state.pageState.get(n)?.wrapper?.getBoundingClientRect();
+      let rect = rectOf(num);
+      while (rect && rect.bottom < probe && num < state.pdfDoc.numPages) rect = rectOf((num += 1));
+      while (rect && rect.top > probe && num > 1) rect = rectOf((num -= 1));
+      setCurrentPage(num);
+    });
+  },
+  { passive: true }
+);
+
+// ─── Rendu des pages ───────────────────────────────────────────────────
+
+export function getPageState(num) {
   if (!state.pageState.has(num)) {
     state.pageState.set(num, {
       rendered: false,
-      lines: [],
-      overlayCanvas: null,
-      translatedLines: null,
+      renderToken: null,
+      wrapper: null,
+      canvas: null,
+      outputScale: 1,
+      paragraphs: [],
+      overlayEl: null,
+      translated: null, // texte traduit de chaque paragraphe (indépendant du zoom)
       overlayLangKey: null,
+      ocr: undefined, // paragraphes reconnus (pages scannées), en fractions de largeur
     });
   }
   return state.pageState.get(num);
@@ -216,166 +438,150 @@ function getPageState(num) {
 
 function teardownObservers() {
   state.renderObserver?.disconnect();
-  state.visibleObserver?.disconnect();
   state.thumbObserver?.disconnect();
   state.renderObserver = null;
-  state.visibleObserver = null;
   state.thumbObserver = null;
 }
 
-// Élément conteneur d'une page avant son rendu réel (placeholder léger —
-// voir renderPageIntoWrapper()). En mode "défilement continu", toutes les
-// pages du document en ont un dès l'ouverture ; en mode "page par page",
-// une seule existe à la fois.
+function skeletonHtml(num) {
+  return `<div class="page-skeleton" aria-hidden="true">${"<i></i>".repeat(14)}<span class="page-skeleton-num">${num}</span></div>`;
+}
+
+// Une page vide aux bonnes dimensions (celles de la page 1, en attendant
+// de connaître les siennes) : rien ne saute quand son contenu arrive.
 function buildPageWrapper(num) {
+  const scale = computeRenderScale();
+  lastAvailableWidth = dom.pagesScroll.clientWidth;
   const wrapper = document.createElement("div");
-  wrapper.className = "page-wrapper page-pending";
+  wrapper.className = "page-wrapper";
   wrapper.dataset.pageNum = String(num);
-  const loading = document.createElement("div");
-  loading.className = "page-loading";
-  loading.textContent = `Page ${num}…`;
-  wrapper.appendChild(loading);
+  wrapper.setAttribute("role", "region");
+  wrapper.setAttribute("aria-label", `Page ${num}`);
+  wrapper.style.width = `${Math.floor(state.basePageSize.width * scale)}px`;
+  wrapper.style.height = `${Math.floor(state.basePageSize.height * scale)}px`;
+  wrapper.innerHTML = skeletonHtml(num);
+  getPageState(num).wrapper = wrapper;
   return wrapper;
 }
 
-// Rendu différé (étape 6) : en mode "défilement continu", rendre les 200
-// pages d'un document dès l'ouverture serait lent et gourmand en mémoire —
-// on ne rend une page que lorsqu'elle approche réellement de l'écran
-// (rootMargin généreux, pour anticiper un peu). Un second observateur,
-// séparé, détecte quelle page est actuellement la plus visible pour tenir
-// "Page X / Y" et la bibliothèque à jour pendant qu'on défile. Voir
-// "Lecture au défilement continu" dans docs/handoff-technique.md.
-function setupScrollModeObservers() {
+function releaseCanvas(pState) {
+  pState.renderToken = null;
+  pState.rendered = false;
+  if (pState.canvas) {
+    pState.canvas.width = 0; // rend la mémoire tout de suite
+    pState.canvas.height = 0;
+    pState.canvas = null;
+  }
+  pState.overlayEl = null;
+}
+
+// Défilement continu : on ne garde en mémoire que les pages proches de
+// l'écran. Une page qui s'éloigne rend son canvas (ses traductions et son
+// OCR restent en cache) — indispensable pour un document de 300 pages.
+function setupScrollModeObserver() {
   state.renderObserver = new IntersectionObserver(
     (entries) => {
       entries.forEach((entry) => {
-        if (!entry.isIntersecting) return;
         const num = Number(entry.target.dataset.pageNum);
-        state.renderObserver.unobserve(entry.target);
-        renderPageIntoWrapper(num, entry.target);
-      });
-    },
-    { root: null, rootMargin: "800px 0px", threshold: 0.01 }
-  );
-
-  state.visibleObserver = new IntersectionObserver(
-    (entries) => {
-      if (state.suppressVisibilityTracking) return; // défilement programmatique en cours — voir scrollToWrapper()
-      entries.forEach((entry) => {
-        if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
-          setCurrentPage(Number(entry.target.dataset.pageNum));
+        const pState = getPageState(num);
+        if (entry.isIntersecting) {
+          if (!pState.rendered && !pState.renderToken) renderPageIntoWrapper(num, entry.target);
+        } else if (pState.rendered || pState.renderToken) {
+          releaseCanvas(pState);
+          entry.target.innerHTML = skeletonHtml(num);
         }
       });
     },
-    { root: null, rootMargin: "0px", threshold: [0.5] }
+    { root: null, rootMargin: "1400px 0px", threshold: 0 }
   );
-
-  dom.pagesScroll.querySelectorAll(".page-wrapper").forEach((wrapper) => {
-    state.renderObserver.observe(wrapper);
-    state.visibleObserver.observe(wrapper);
-  });
+  dom.pagesScroll.querySelectorAll(".page-wrapper").forEach((wrapper) => state.renderObserver.observe(wrapper));
 }
 
-// Choisit l'échelle de rendu pdf.js d'après la largeur réellement
-// disponible pour la lecture (colonne de miniatures déduite, marges
-// comprises) — voir "Alignement mobile" dans docs/handoff-technique.md.
-// 1.5 reste le plafond (c'est l'échelle "de conception" utilisée depuis le
-// début, cf. les maquettes) : sur un écran large, le rendu est identique
-// à avant. Sur un écran plus étroit que ça (n'importe quel téléphone),
-// l'échelle diminue pour que le PDF tienne exactement dans l'espace
-// disponible — la vraie résolution du canvas correspond alors toujours à
-// sa taille affichée, donc la couche de texte transparente (positionnée en
-// pixels à cette même échelle) reste parfaitement alignée avec le texte
-// visible, contrairement à l'ancienne approche qui laissait le CSS
-// (`max-width: 100%`) rétrécir visuellement un canvas plus grand que
-// l'écran sans jamais recalculer la position des mots.
-const DESIGN_SCALE_CAP = 1.5;
-function computeRenderScale(nativePageWidth) {
-  const availableWidth = dom.pagesScroll.clientWidth || window.innerWidth || nativePageWidth;
-  const usableWidth = Math.max(200, availableWidth - 4);
-  return Math.min(DESIGN_SCALE_CAP, usableWidth / nativePageWidth);
-}
-
-// --- Rendu d'une page dans son ".page-wrapper" (texte natif ou OCR) -------
 async function renderPageIntoWrapper(num, wrapper) {
-  wrapper.classList.remove("page-pending");
-  wrapper.innerHTML = "";
-
-  const pdfCanvas = document.createElement("canvas");
-  pdfCanvas.className = "pdf-canvas";
-  const overlayCanvas = document.createElement("canvas");
-  overlayCanvas.className = "overlay-canvas";
-  overlayCanvas.hidden = true;
-  const textLayerEl = document.createElement("div");
-  textLayerEl.className = "text-layer";
-  textLayerEl.classList.toggle("selection-mode", state.currentMode === "selection");
-
-  wrapper.append(pdfCanvas, overlayCanvas, textLayerEl);
-
+  const doc = state.pdfDoc;
   const pState = getPageState(num);
+  const token = Symbol("render");
+  pState.renderToken = token;
+  // Le rendu est périmé si la page a été libérée, re-rendue ou si le
+  // document a changé pendant une étape asynchrone.
+  const isStale = () => pState.renderToken !== token || doc !== state.pdfDoc || !wrapper.isConnected;
 
   try {
-    const page = await state.pdfDoc.getPage(num);
-    // Échelle de rendu calculée à partir de la largeur réellement
-    // disponible (plutôt qu'une échelle fixe suivie d'un rétrécissement en
-    // CSS) — voir computeRenderScale() : condition nécessaire pour que la
-    // couche de texte transparente reste alignée avec le texte visible sur
-    // petit écran (voir "Alignement mobile" dans docs/handoff-technique.md).
-    const nativeViewport = page.getViewport({ scale: 1 });
-    const scale = computeRenderScale(nativeViewport.width);
+    const page = await doc.getPage(num);
+    if (isStale()) return;
+
+    const scale = computeRenderScale();
     const viewport = page.getViewport({ scale });
+    const cssWidth = Math.floor(viewport.width);
+    const cssHeight = Math.floor(viewport.height);
 
-    pdfCanvas.width = viewport.width;
-    pdfCanvas.height = viewport.height;
-    overlayCanvas.width = viewport.width;
-    overlayCanvas.height = viewport.height;
+    // Rendu net sur écrans haute densité (téléphones, Retina) : le canvas
+    // contient plus de pixels que sa taille d'affichage.
+    const dpr = window.devicePixelRatio || 1;
+    const outputScale = Math.max(1, Math.min(dpr, Math.sqrt(MAX_CANVAS_PIXELS / (cssWidth * cssHeight))));
 
-    await page.render({ canvasContext: pdfCanvas.getContext("2d"), viewport }).promise;
+    const pdfCanvas = document.createElement("canvas");
+    pdfCanvas.className = "pdf-canvas";
+    pdfCanvas.width = Math.floor(cssWidth * outputScale);
+    pdfCanvas.height = Math.floor(cssHeight * outputScale);
+    pdfCanvas.style.width = `${cssWidth}px`;
+    pdfCanvas.style.height = `${cssHeight}px`;
 
+    await page.render({
+      canvasContext: pdfCanvas.getContext("2d"),
+      viewport,
+      transform: outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null,
+    }).promise;
+    if (isStale()) {
+      pdfCanvas.width = 0;
+      return;
+    }
+
+    const overlayEl = document.createElement("div");
+    overlayEl.className = "overlay-layer";
+    overlayEl.hidden = true;
+    const inkEl = document.createElement("div");
+    inkEl.className = "page-ink";
+    inkEl.append(pdfCanvas, overlayEl);
+    const textLayerEl = document.createElement("div");
+    textLayerEl.className = "text-layer";
+    textLayerEl.classList.toggle("selection-mode", state.currentMode === "selection");
+
+    wrapper.style.width = `${cssWidth}px`;
+    wrapper.style.height = `${cssHeight}px`;
+    wrapper.replaceChildren(inkEl, textLayerEl);
+    animate(inkEl, { opacity: [0, 1] }, { duration: 0.25 });
+
+    pState.canvas = pdfCanvas;
+    pState.outputScale = outputScale;
+    pState.overlayEl = overlayEl;
+
+    const lang = dom.sourceLangSelect.value;
     const textContent = await page.getTextContent();
+    if (isStale()) return;
     const hasNativeText = textContent.items.some((item) => item.str && item.str.trim());
 
-    const overlayLines = hasNativeText
-      ? renderNativeTextLayer(textContent, viewport, textLayerEl)
-      : await renderOcrTextLayer(pdfCanvas, textLayerEl, num);
+    if (hasNativeText) {
+      pState.paragraphs = renderNativeTextLayer(textContent, viewport, textLayerEl, lang);
+    } else {
+      // Page scannée : OCR une seule fois, puis réutilisé à chaque re-rendu.
+      if (pState.ocr === undefined) {
+        const result = await runOcr(pdfCanvas, num);
+        if (result !== null) pState.ocr = result;
+        if (isStale()) return;
+      }
+      pState.paragraphs = pState.ocr?.length
+        ? renderOcrTextLayer(pState.ocr, cssWidth, textLayerEl, lang)
+        : [];
+    }
 
     pState.rendered = true;
-    pState.lines = overlayLines;
-    pState.overlayCanvas = overlayCanvas;
-
-    // Traduction plein document déjà activée (ex. : une nouvelle page qui
-    // vient d'apparaître pendant qu'on défile) — on l'applique
-    // automatiquement, en réutilisant le cache si cette page a déjà été
-    // traduite pour la même paire de langues (voir full-doc-overlay.js).
+    pState.renderToken = null;
     if (state.fullDocTranslationEnabled) queueOverlay(num);
   } catch (err) {
+    if (isStale()) return;
     console.error(`Erreur de rendu de la page ${num} :`, err);
-    wrapper.innerHTML = `<div class="page-loading">Erreur de rendu de la page ${num} (détail dans la console, F12).</div>`;
-  }
-}
-
-// Ouverture d'un document depuis la bibliothèque (étape 4) — même point
-// d'entrée que l'import (openViewer), mais à partir de données déjà
-// stockées en IndexedDB plutôt que d'un fichier venant d'être choisi.
-export async function openDocumentFromLibrary(id) {
-  try {
-    const meta = await getDocument(id);
-    const buffer = await getDocumentFile(id);
-    if (!meta || !buffer) return;
-
-    state.pdfDoc = await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
-    state.currentDocumentId = id;
-    state.currentDocMeta = meta;
-    let startPage = meta.lastPage || 1;
-    if (startPage > state.pdfDoc.numPages) startPage = 1;
-
-    // L'import de closeSidePanel() se ferait ici, mais side-panel.js
-    // importe déjà openDocumentFromLibrary() depuis ce module (via
-    // library-panel.js) — pour éviter une dépendance circulaire inutile,
-    // c'est library-panel.js qui ferme le panneau juste avant d'appeler
-    // cette fonction (voir ce fichier).
-    await openViewer(startPage); // met aussi à jour lastOpenedAt (voir saveReadingProgress)
-  } catch (err) {
-    console.error("Erreur d'ouverture du document depuis la bibliothèque :", err);
+    pState.renderToken = null;
+    wrapper.innerHTML = `<div class="page-error">La page ${num} n'a pas pu être affichée.</div>`;
   }
 }

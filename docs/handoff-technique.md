@@ -2,6 +2,66 @@
 
 Objectif de ce document : plus aucune décision ouverte pour le MVP. Tout ce qui restait à trancher est tranché ci-dessous. Un développeur peut démarrer directement.
 
+## Refonte de l'interface et corrections de fond — le 24/11/2026
+
+Demande : inspecter tout le projet, corriger ce qui doit l'être et repenser l'interface pour qu'elle ait une vraie personnalité (« pas un site qui ressemble à tous les autres »), animations comprises.
+
+### Parti pris : le manuscrit glosé
+
+« Lectio » est la lecture des copistes, qui notaient la traduction d'un mot entre les lignes ou dans la marge : une *glose*. C'est exactement ce que fait l'application ; toute l'interface en découle.
+
+- **Papier, encre, rubrique.** Fond papier chaud (léger grain), texte encre, et une seule couleur d'accent — la « rubrique », l'encre rouge des copistes. Le bordeaux d'origine (`oklch(40% 0.15 340)`) reste l'encre par défaut.
+- **Un signe pour la traduction.** Un filet rubriqué à gauche marque toute traduction : glose, carnet, spécimen.
+- **Typographie.** Newsreader (titres et texte de lecture, italiques), Karla (interface, conservée), DM Mono (numéros de page).
+- **Vocabulaire.** Le pupitre (accueil), l'étagère (bibliothèque), la glose (bulle), le carnet (anciens « surlignages »), la réglette (barre d'outils basse), l'encre (couleur d'accent).
+
+### Ce qui change à l'écran
+
+- **Pupitre** : au lieu d'un texte d'aide, un spécimen manipulable (phrase de Bacon, gloses écrites à la main, aucun modèle chargé) qui montre le produit ; l'étagère avec couvertures (première page, enregistrée à l'import) et signet de progression.
+- **Lecteur** : barre du haut réduite à l'essentiel (titre, paire de langues, « Tout traduire », carnet, bibliothèque, réglages) ; **réglette** flottante en bas (pages, mode de traduction, zoom, affichage), à portée de pouce sur téléphone.
+- **Glose** : carte papier (plus un aplat de couleur) avec rappel du texte d'origine, placée au-dessus ou en dessous selon la place, bornée à l'écran, qui suit le défilement ; feuille basse sur téléphone. Actions : garder, copier, écouter (synthèse vocale du navigateur, sur le texte d'origine).
+- **Paire de langues** : une pastille « Anglais → Français » avec témoin d'état du traducteur ; son popover permet d'inverser les langues et de télécharger le traducteur à l'avance (l'ancien bouton « Activer la traduction »).
+- **Réglages** : thèmes Papier / Sépia / Nuit / Auto, cinq encres, teinte des pages du PDF selon le thème (filtre CSS, le fichier n'est pas modifié).
+- **Divers** : glisser-déposer, dialogues de confirmation maison (plus de `window.confirm`), messages éphémères avec « Annuler », raccourcis clavier (`?`), pages fantômes pendant le rendu.
+
+### Animations
+
+[Motion](https://motion.dev) 11.18 (la version sans framework de Framer Motion, qui lui est réservée à React) est copiée dans `vendor/motion.js` : pas de requête externe, compatible avec la CSP (`script-src 'self'`) et le hors-ligne. `src/fx.js` l'enveloppe avec deux garanties : si le script ne se charge pas, rien ne casse (les éléments apparaissent sans animation) ; et le réglage système « réduire les animations » est respecté. Les éléments animés par Motion ne sont jamais centrés avec `transform` (Motion pilote cette propriété) — d'où le centrage de la réglette par marges automatiques.
+
+### Bugs corrigés
+
+1. **Hors-ligne cassé depuis la modularisation** : `sw.js` ne pré-cachait que 4 des modules de `src/`. Tous sont listés désormais (`CACHE_VERSION` v3, avec un avertissement en tête de fichier) ; les polices sont aussi mises en cache.
+2. **Rendu flou** sur téléphones et écrans Retina : le canvas était rendu à 1 pixel par pixel CSS. Il l'est maintenant à la densité de l'écran (plafonnée à 12 Mpx par page).
+3. **Texte désaligné après un redimensionnement** (rotation du téléphone, fenêtre) : les pages sont re-rendues à la nouvelle largeur.
+4. **Traductions qui se chevauchent** : en survolant vite, une réponse ancienne pouvait écraser la plus récente. Chaque demande est numérotée ; seule la dernière écrit dans la glose, et le worker abandonne celles devenues inutiles.
+5. **Bulle hors de l'écran** près des bords, et qui restait figée pendant le défilement.
+6. **Mémoire** : en défilement continu, toutes les pages visitées gardaient leur canvas. Les pages éloignées le libèrent (traductions et OCR restent en cache).
+7. **Sauts de mise en page** en défilement continu (gabarit fixe de 375×500) : les pages en attente ont maintenant les dimensions réelles du document. La page courante est calculée au défilement, plus avec un seuil de visibilité de 50 % jamais atteint par une page plus haute que l'écran.
+8. **Sélection libre** : `selection.toString()` renvoyait les mots collés (chaque mot est un élément séparé). Le texte est reconstruit mot par mot.
+9. **Clavier** : chaque mot était un arrêt de tabulation (des centaines de Tab par page). Un seul arrêt par page, puis ← →.
+10. **Doublons** dans la bibliothèque en rouvrant le même fichier ; suppression d'un document sans confirmation ; messages d'erreur techniques affichés tels quels.
+11. **OCR** : un moteur Tesseract était recréé à chaque page ; il est gardé en vie et les pages sont mises en file. Le résultat est conservé par page (zoom, retour sur la page).
+
+### Qualité de traduction
+
+- **Moteur dans un Web Worker** (`translate-worker.js`, cœur dans `translate-core.js`) : l'interface ne se fige plus pendant un calcul. Si le worker ne démarre pas, `translate.js` retombe seul sur le fil principal (testé en sabotant le worker).
+- **Phrase par phrase** : paragraphes et sélections sont découpés en phrases (`Intl.Segmenter`) avant traduction — les modèles OPUS-MT tronquent les textes longs.
+- **« Tout traduire » par paragraphe**, plus par ligne (une ligne est un fragment de phrase, traduit hors contexte). Le texte traduit est réparti sur les lignes d'origine ; la sur-couche est en HTML (nette à tout zoom) et reprend la couleur réelle de la page. Cela lève la « limite MVP assumée » de l'étape 6.
+- **Césures** (« trans- / lation ») recollées ; ponctuation retirée du mot traduit ; largeur des mots mesurée plutôt que répartie au nombre de caractères ; saut de paragraphe détecté d'après l'interligne dominant de la page.
+- Progression de téléchargement cumulée sur tous les fichiers du modèle (elle ne recule plus) ; mémoire des traductions déjà faites.
+
+### Décisions conservées
+
+- Changer de mode de lecture revient à la page 1 (consigne explicite de l'étape 6). Le zoom, lui, garde la page.
+- CSP toujours en `Report-Only` : la validation en conditions réelles reste à faire (voir plus bas). Rien de nouveau à autoriser — Motion est servi depuis notre origine.
+- Aucune langue ajoutée : la règle « seulement les paires vérifiées » tient toujours.
+
+### Vérification — et ce qui n'a pas pu l'être
+
+Tests automatisés (Chromium headless, PDF de test de 3 pages + un PDF scanné) à 1360 px et 390 px tactile : ouverture, glose aux quatre modes, garder / copier, navigation (boutons, champ, flèches, miniatures), zoom, « Tout traduire », bascule de mode, carnet, réglages et thèmes, sélection libre, correction d'un mot OCR, suppression, repli sans worker, erreur réseau, rechargement hors connexion. Aucune erreur JavaScript.
+
+**Limite importante** : cet environnement ne peut joindre ni `cdn.jsdelivr.net` ni `huggingface.co`. `transformers.js` et Tesseract ont donc été remplacés par des doublures pendant les tests : la plomberie (worker, file, progression, erreurs) est vérifiée, **pas le vrai modèle dans le worker**. À contrôler sur le site déployé : une première traduction (téléchargement du modèle), puis « Tout traduire », puis une page scannée.
+
 ## En-têtes de sécurité HTTP (`vercel.json`) — le 10/09/2026
 
 Suite à une fausse alerte ("le site refuse de s'ouvrir pour mes amis", en réalité l'authentification Vercel — voir plus bas — puis un souci réseau du côté de l'ami, sans rapport avec notre code) : demande explicite de vérifier que "toutes les normes de sécurité" sont respectées.

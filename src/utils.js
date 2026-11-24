@@ -1,19 +1,11 @@
-// Petites fonctions utilitaires sans état, utilisées par plusieurs modules
-// — extrait de main.js le 10/09/2026 (voir "Modularisation" dans
-// docs/handoff-technique.md).
+// Petites fonctions sans état, utilisées par plusieurs modules.
 
-// Échappe le texte inséré via innerHTML (titres de fichiers, contenu
-// traduit) — évite qu'un nom de fichier ou une traduction contenant des
-// caractères spéciaux ne casse le balisage du panneau.
 export function escapeHtml(str) {
   const div = document.createElement("div");
   div.textContent = str ?? "";
   return div.innerHTML;
 }
 
-// Filet de sécurité générique : rejette après `ms` millisecondes plutôt que
-// de laisser une promesse bloquer indéfiniment (utilisé par la traduction
-// au survol — voir hover-translate.js).
 export function withTimeout(promise, ms, timeoutMessage) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(timeoutMessage)), ms);
@@ -28,4 +20,59 @@ export function withTimeout(promise, ms, timeoutMessage) {
       }
     );
   });
+}
+
+export function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+export function debounce(fn, ms) {
+  let timer = null;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), ms);
+  };
+}
+
+/** Icône du sprite défini dans index.html. */
+export function icon(name) {
+  return `<svg class="icon" aria-hidden="true"><use href="#i-${name}" /></svg>`;
+}
+
+/** « il y a 3 jours », « hier », « à l'instant »… */
+export function timeAgo(timestamp) {
+  if (!timestamp) return "";
+  const seconds = Math.round((timestamp - Date.now()) / 1000);
+  const abs = Math.abs(seconds);
+  if (abs < 60) return "à l'instant";
+  const rtf = new Intl.RelativeTimeFormat("fr", { numeric: "auto" });
+  if (abs < 3600) return rtf.format(Math.round(seconds / 60), "minute");
+  if (abs < 86400) return rtf.format(Math.round(seconds / 3600), "hour");
+  if (abs < 86400 * 30) return rtf.format(Math.round(seconds / 86400), "day");
+  if (abs < 86400 * 365) return rtf.format(Math.round(seconds / (86400 * 30)), "month");
+  return rtf.format(Math.round(seconds / (86400 * 365)), "year");
+}
+
+/** Demande de confirmation dans le style de l'app (remplace window.confirm). */
+export function confirmDialog({ title, text, okLabel = "Supprimer" }) {
+  const dialog = document.getElementById("confirm-dialog");
+  document.getElementById("confirm-title").textContent = title;
+  document.getElementById("confirm-text").textContent = text;
+  document.getElementById("confirm-ok").textContent = okLabel;
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true });
+    dialog.returnValue = "cancel";
+    dialog.showModal();
+  });
+}
+
+export function downloadTextFile(filename, content, mime = "text/plain") {
+  const url = URL.createObjectURL(new Blob([content], { type: `${mime};charset=utf-8` }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
