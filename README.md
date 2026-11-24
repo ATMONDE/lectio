@@ -74,6 +74,10 @@ C'est aussi là que tester l'installation PWA (étape 5) a du sens : `file://` (
 
 Refonte complète le 24/11/2026 — voir « Refonte de l'interface » dans `docs/handoff-technique.md`. Le langage visuel est celui du **manuscrit glosé** : papier chaud, encre, et une seule couleur « rubrique » (le bordeaux d'origine, `oklch(40% 0.15 340)`, conservé comme encre par défaut) réservée à la traduction et à l'action principale. Typographie : Newsreader (lecture, titres), Karla (interface, conservée), DM Mono (numéros de page). Toute traduction porte le même signe distinctif — un filet rubriqué à gauche — que ce soit dans la glose, le carnet ou le spécimen d'accueil.
 
-## Licence
+## Auteur et licence
 
-MIT — voir [`LICENSE`](LICENSE).
+Lectio est conçu et développé par **Mamadou Djouldé DIALLO**.
+
+© 2026 Mamadou Djouldé DIALLO. Tous droits réservés — voir [`LICENSE`](LICENSE). Les versions publiées avant le 24/11/2026 l'avaient été sous licence MIT.
+
+Les composants tiers (pdf.js, Tesseract.js, Motion, transformers.js, modèles OPUS-MT, polices) restent sous leurs propres licences : voir [`vendor/LICENCES-TIERS.md`](vendor/LICENCES-TIERS.md).

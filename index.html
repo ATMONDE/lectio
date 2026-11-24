@@ -217,13 +217,19 @@
       </section>
 
       <footer class="home-foot">
-        <span>Lectio — logiciel libre (MIT)</span>
-        <button id="install-link" class="link-btn" type="button">
-          <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg> Installer l'application
-        </button>
-        <button id="shortcuts-btn" class="link-btn" type="button">
-          <svg class="icon" aria-hidden="true"><use href="#i-keyboard" /></svg> Raccourcis clavier
-        </button>
+        <div class="home-foot-links">
+          <button id="install-link" class="link-btn" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg> Installer l'application
+          </button>
+          <button id="shortcuts-btn" class="link-btn" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-keyboard" /></svg> Raccourcis clavier
+          </button>
+          <button id="legal-btn" class="link-btn" type="button">Mentions et crédits</button>
+        </div>
+        <p class="home-foot-credit">
+          Conçu et développé par <strong>Mamadou Djouldé DIALLO</strong><br />
+          © 2026 Mamadou Djouldé DIALLO. Tous droits réservés.
+        </p>
       </footer>
     </section>
 
@@ -365,6 +371,38 @@
       <div class="dialog-actions">
         <button class="btn btn-outline" value="cancel" type="submit">Annuler</button>
         <button id="confirm-ok" class="btn btn-danger" value="ok" type="submit">Supprimer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="legal-dialog" class="dialog dialog-wide">
+    <form method="dialog">
+      <h2>Mentions et crédits</h2>
+      <div class="legal">
+        <h3>Auteur</h3>
+        <p>Lectio est conçu et développé par <strong>Mamadou Djouldé DIALLO</strong>.</p>
+        <p>© 2026 Mamadou Djouldé DIALLO. Tous droits réservés. Le nom, l'interface et le code de Lectio ne peuvent pas être copiés, modifiés ou redistribués sans l'accord écrit de l'auteur.</p>
+
+        <h3>Tes données</h3>
+        <p>Lectio n'a ni compte ni serveur de traduction. Tes documents, ton carnet et tes réglages restent dans ce navigateur, sur ton appareil. Aucun cookie publicitaire, aucun suivi.</p>
+        <p>Le site est hébergé par Vercel. Au premier usage, ton navigateur télécharge le traducteur depuis Hugging Face et jsDelivr, et les polices depuis Google Fonts : ces services reçoivent alors ton adresse IP, comme pour n'importe quel site.</p>
+
+        <h3>Composants libres utilisés</h3>
+        <ul>
+          <li>Modèles de traduction OPUS-MT — Helsinki-NLP, licence CC BY 4.0</li>
+          <li>transformers.js — Hugging Face, licence Apache 2.0</li>
+          <li>pdf.js — Mozilla, licence Apache 2.0</li>
+          <li>Tesseract.js — licence Apache 2.0</li>
+          <li>Motion — licence MIT</li>
+          <li>Polices Newsreader, Karla et DM Mono — licence SIL Open Font</li>
+        </ul>
+        <p>Ces composants restent la propriété de leurs auteurs et sont utilisés selon leurs licences.</p>
+
+        <h3>Traductions</h3>
+        <p>Les traductions sont produites automatiquement par un modèle embarqué. Elles peuvent contenir des erreurs : ne t'y fie pas seul pour un document juridique, médical ou officiel.</p>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn btn-primary" value="ok" type="submit">Fermer</button>
       </div>
     </form>
   </dialog>

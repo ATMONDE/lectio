@@ -11,6 +11,7 @@ import { closeLangPopover } from "./lang.js";
 const MODES = { 1: "word", 2: "sentence", 3: "paragraph", 4: "selection" };
 
 dom.shortcutsBtn.addEventListener("click", () => dom.shortcutsDialog.showModal());
+document.getElementById("legal-btn").addEventListener("click", () => document.getElementById("legal-dialog").showModal());
 
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {

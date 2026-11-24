@@ -191,6 +191,16 @@ Vérification : tests automatisés des gestes en émulation tactile, et document
 
 `CACHE_VERSION` passe à `lectio-shell-v7`.
 
+## Mentions, auteur et licence — le 24/11/2026 (suite)
+
+Décision de l'auteur : le site affiche « Conçu et développé par Mamadou Djouldé DIALLO — © 2026, tous droits réservés » (pied de l'accueil, bas des Réglages), et le dépôt passe de la licence MIT à « tous droits réservés » (`LICENSE`). Conséquence à connaître : les versions publiées avant ce jour restent sous MIT pour ceux qui les avaient déjà récupérées.
+
+Une fenêtre « Mentions et crédits » réunit l'auteur, le traitement des données (rien n'est collecté ; Vercel, Hugging Face, jsDelivr et Google Fonts voient l'adresse IP lors des téléchargements), l'avertissement sur les traductions automatiques et les composants tiers avec leurs licences — l'attribution des modèles OPUS-MT (CC BY 4.0) est une obligation de leur licence. Détail dans `vendor/LICENCES-TIERS.md`.
+
+Ce ne sont pas des « mentions légales » complètes au sens du droit français (elles exigeraient notamment un moyen de contact de l'éditeur et les coordonnées de l'hébergeur) : à compléter par l'auteur s'il veut s'y conformer.
+
+`CACHE_VERSION` passe à `lectio-shell-v8`.
+
 ## En-têtes de sécurité HTTP (`vercel.json`) — le 10/09/2026
 
 Suite à une fausse alerte ("le site refuse de s'ouvrir pour mes amis", en réalité l'authentification Vercel — voir plus bas — puis un souci réseau du côté de l'ami, sans rapport avec notre code) : demande explicite de vérifier que "toutes les normes de sécurité" sont respectées.
