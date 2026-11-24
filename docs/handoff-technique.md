@@ -53,14 +53,51 @@ Demande : inspecter tout le projet, corriger ce qui doit l'être et repenser l'i
 ### Décisions conservées
 
 - Changer de mode de lecture revient à la page 1 (consigne explicite de l'étape 6). Le zoom, lui, garde la page.
-- CSP toujours en `Report-Only` : la validation en conditions réelles reste à faire (voir plus bas). Rien de nouveau à autoriser — Motion est servi depuis notre origine.
+- CSP : passée en mode bloquant le même jour, après validation réelle — voir la section suivante.
 - Aucune langue ajoutée : la règle « seulement les paires vérifiées » tient toujours.
 
 ### Vérification — et ce qui n'a pas pu l'être
 
 Tests automatisés (Chromium headless, PDF de test de 3 pages + un PDF scanné) à 1360 px et 390 px tactile : ouverture, glose aux quatre modes, garder / copier, navigation (boutons, champ, flèches, miniatures), zoom, « Tout traduire », bascule de mode, carnet, réglages et thèmes, sélection libre, correction d'un mot OCR, suppression, repli sans worker, erreur réseau, rechargement hors connexion. Aucune erreur JavaScript.
 
-**Limite importante** : cet environnement ne peut joindre ni `cdn.jsdelivr.net` ni `huggingface.co`. `transformers.js` et Tesseract ont donc été remplacés par des doublures pendant les tests : la plomberie (worker, file, progression, erreurs) est vérifiée, **pas le vrai modèle dans le worker**. À contrôler sur le site déployé : une première traduction (téléchargement du modèle), puis « Tout traduire », puis une page scannée.
+Cette première passe utilisait des doublures à la place de `transformers.js` et de Tesseract (réseau indisponible). La validation avec les vraies librairies a été faite ensuite — section suivante.
+
+## Mise en production, « Tout traduire » fidèle à l'original, sécurité — le 24/11/2026 (suite)
+
+Demande : mettre en ligne, et que « Tout traduire » marche quel que soit le document (long, scanné), s'adapte à sa forme (taille, police), masque proprement l'ancien texte, sans que l'utilisateur sente la moindre difficulté ; soigner la sécurité.
+
+### Validation avec les vraies librairies
+
+L'environnement de travail a été autorisé à joindre `cdn.jsdelivr.net`, `huggingface.co` et ses serveurs de fichiers. Tout a donc été rejoué **sans doublure**, dans Chromium, avec les en-têtes de `vercel.json` appliqués en mode bloquant :
+
+- le modèle OPUS-MT se charge et traduit bien **dans le Web Worker** (première traduction ≈ 4 s, téléchargement compris ; une phrase ≈ 0,7 s) ;
+- l'OCR Tesseract réel lit une page scannée texturée et sa traduction complète s'affiche proprement ;
+- une page entière (≈ 10 paragraphes) se traduit en ≈ 12 s sur cette machine sans carte graphique ; la page suivante, préparée en avance, s'affiche en ≈ 0,15 s.
+
+### « Tout traduire » : la traduction prend la forme de l'original
+
+`src/full-doc-overlay.js`, réécrit :
+
+- **Police** : famille (serif / sans / mono), **gras** et *italique* du paragraphe, lus dans les polices du PDF (`page.commonObjs`, disponible après le rendu) ; corps identique à l'original.
+- **Couleur** : l'encre est relevée sur la page (pixels les plus éloignés du papier) — un titre bordeaux reste bordeaux, un sous-titre gris reste gris.
+- **Alignement** : même ligne de base que l'original ; un paragraphe justifié reste justifié.
+- **Place** : une traduction plus longue utilise d'abord la fin de la dernière ligne, puis l'espace libre sous le paragraphe (jusqu'à 3 lignes, sans jamais toucher le bloc suivant), et seulement ensuite réduit le corps. Les corps restent ainsi homogènes d'un paragraphe à l'autre.
+- **Cache propre** : la couleur du papier est relevée à gauche de chaque ligne ; le cache couvre aussi les jambages (g, p, y). Sur un fond non uni (scan, photo, encadré), ses bords sont estompés : plus de rectangles visibles.
+- **Ressenti** : un reflet passe sur les paragraphes en attente, chacun s'écrit dès qu'il est prêt, la page regardée est traitée en premier. Les **deux pages suivantes sont traduites en avance** pendant la lecture (`prefetchAhead`), et interrompues dès qu'une page visible a besoin du traducteur.
+- Un traducteur déjà utilisé sur l'appareil est rechargé en mémoire dès l'ouverture d'un document (`warmEngine` dans `lang.js`) : la première glose n'attend plus. Jamais de téléchargement non demandé.
+
+Limites assumées : la police est une police proche (Newsreader / Karla / DM Mono), pas la police exacte du PDF ; le gras n'est pas détecté sur une page scannée ; les tableaux serrés et le texte pivoté ne sont pas recomposés spécialement.
+
+### Sécurité
+
+1. **Faille pdf.js corrigée (CVE-2024-4367)** : pdf.js 3.11 compile certaines polices avec `new Function` ; un PDF piégé pouvait ainsi exécuter du JavaScript dans la page. Tous les documents sont désormais ouverts avec `isEvalSupported: false` (parade recommandée par Mozilla), dans `loadPdf()`.
+2. **CSP en mode bloquant.** Le test réel a montré que l'ancienne politique, si elle avait été activée telle quelle, **cassait l'ouverture des PDF** (worker pdf.js d'un autre domaine) et les polices sous service worker. Corrigé, puis validé avec service worker actif, en ligne et hors ligne.
+3. **pdf.js, Tesseract.js et Motion servis depuis `vendor/`** (fichiers identiques, octet pour octet, à ceux de cdnjs — empreintes comparées). `cdnjs.cloudflare.com` disparaît de la politique : un tiers de moins à qui faire confiance, et l'app démarre hors ligne sans dépendre d'un CDN. Restent externes : `transformers.js`, le moteur et les données de Tesseract (jsDelivr), les modèles (Hugging Face), les polices (Google Fonts).
+4. En-têtes ajoutés : `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`.
+5. Couvertures de la bibliothèque : seule une image `data:image/…` produite par l'app est acceptée. Tout texte venant d'un PDF ou d'un nom de fichier est inséré échappé.
+6. `navigator.storage.persist()` est demandé à l'import : le navigateur évite alors d'effacer la bibliothèque s'il manque de place.
+
+`CACHE_VERSION` passe à `lectio-shell-v4`.
 
 ## En-têtes de sécurité HTTP (`vercel.json`) — le 10/09/2026
 

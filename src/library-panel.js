@@ -11,7 +11,8 @@ import { closeSidePanel } from "./side-panel.js";
 import { renderShelf } from "./home.js";
 
 export function coverHtml(doc) {
-  if (doc.cover) return `<img src="${escapeHtml(doc.cover)}" alt="" loading="lazy" />`;
+  // Seule une image produite par l'app (data:image) peut servir de couverture.
+  if (typeof doc.cover === "string" && doc.cover.startsWith("data:image/")) return `<img src="${escapeHtml(doc.cover)}" alt="" loading="lazy" />`;
   return escapeHtml((doc.title || "?").trim().charAt(0).toUpperCase());
 }
 

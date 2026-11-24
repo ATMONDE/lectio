@@ -1115,12 +1115,20 @@ main {
 .overlay-line {
   position: absolute;
   overflow: hidden;
-  white-space: nowrap;
-  animation: ink-in 0.45s var(--ease-out) both;
 }
+/* Le cache apparaît d'un coup (jamais d'ancien et de nouveau texte mêlés) ;
+   seule la traduction s'écrit de gauche à droite. */
 .overlay-line span {
-  display: inline-block;
+  position: absolute;
+  white-space: nowrap;
   transform-origin: left center;
+  animation: ink-in 0.45s var(--ease-out) backwards;
+  animation-delay: inherit;
+}
+/* En attente de traduction : un reflet passe sur le texte d'origine. */
+.overlay-line.is-pending {
+  background: linear-gradient(100deg, transparent 20%, var(--lit) 50%, transparent 80%) 0 0 / 220% 100%;
+  animation: sweep 1.3s linear infinite;
 }
 
 /* Couche de mots : invisibles, alignés sur le rendu, ils portent
@@ -2104,8 +2112,12 @@ kbd {
   50% { transform: translateY(-6px) rotate(-4deg); }
 }
 @keyframes ink-in {
-  from { opacity: 0; clip-path: inset(0 100% 0 0); }
-  to { opacity: 1; clip-path: inset(0); }
+  from { opacity: 0; clip-path: inset(-20% 100% -20% 0); }
+  to { opacity: 1; clip-path: inset(-20% 0 -20% 0); }
+}
+@keyframes sweep {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
 }
 @keyframes pop-in {
   from { opacity: 0; transform: translateY(10px) scale(0.97); }

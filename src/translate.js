@@ -11,7 +11,7 @@ export { LANGUAGES };
 
 const readyPairs = new Set(); // paires dont le modèle est chargé en mémoire
 const memo = new Map(); // "src:tgt:texte" -> traduction (réponses instantanées)
-const MEMO_MAX = 800;
+const MEMO_MAX = 6000;
 
 class SupersededError extends Error {}
 class WorkerUnavailableError extends Error {}

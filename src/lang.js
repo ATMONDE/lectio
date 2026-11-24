@@ -72,6 +72,7 @@ function onLanguageChange() {
   savePrefs();
   hideBubble();
   syncLangUi();
+  if (document.body.dataset.view === "reader") warmEngine();
 }
 
 dom.swapLangBtn.addEventListener("click", () => {
@@ -144,8 +145,52 @@ window.addEventListener("resize", () => {
   if (!dom.langPopover.hidden) positionPopover();
 });
 
+// ─── Traducteur prêt dès l'ouverture d'un document ─────────────────────
+// Une paire déjà téléchargée sur cet appareil est rechargée en mémoire en
+// arrière-plan quand on ouvre un document : la première traduction arrive
+// alors sans attente. Jamais de téléchargement non demandé — seulement les
+// paires que l'utilisateur a déjà utilisées ici.
+const KNOWN_KEY = "lectio:known-pairs";
+
+function knownPairs() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(KNOWN_KEY) || "[]"));
+  } catch {
+    return new Set();
+  }
+}
+
+function rememberCurrentPair() {
+  const source = dom.sourceLangSelect.value;
+  const target = dom.targetLangSelect.value;
+  if (!isEngineReady(source, target)) return;
+  const pairs = knownPairs().add(`${source}:${target}`);
+  try {
+    localStorage.setItem(KNOWN_KEY, JSON.stringify([...pairs]));
+  } catch {
+    // non bloquant
+  }
+}
+
+export function warmEngine() {
+  const source = dom.sourceLangSelect.value;
+  const target = dom.targetLangSelect.value;
+  if (loading || isEngineReady(source, target) || !knownPairs().has(`${source}:${target}`)) return;
+  loading = true;
+  syncLangUi();
+  loadEngine(source, target)
+    .catch((err) => console.warn("Préchauffage du traducteur impossible :", err))
+    .finally(() => {
+      loading = false;
+      syncLangUi();
+    });
+}
+
 populate();
 dom.sourceLangSelect.addEventListener("change", onLanguageChange);
 dom.targetLangSelect.addEventListener("change", onLanguageChange);
-onEngineReady(syncLangUi);
+onEngineReady(() => {
+  rememberCurrentPair();
+  syncLangUi();
+});
 syncLangUi();

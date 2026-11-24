@@ -117,7 +117,7 @@ export async function renderShelf() {
       <button type="button" class="book-open" aria-label="Reprendre ${escapeHtml(doc.title)}, ${escapeHtml(progressLabel(doc))}">
         <span class="book-cover">
           ${
-            doc.cover
+            typeof doc.cover === "string" && doc.cover.startsWith("data:image/")
               ? coverHtml(doc)
               : `<span class="book-cover-type"><b>${coverHtml(doc)}</b><span>${escapeHtml(doc.title)}</span></span>`
           }

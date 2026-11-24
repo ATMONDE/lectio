@@ -2,23 +2,34 @@
 // paragraphe est recouvert par sa traduction, le PDF d'origine n'est jamais
 // modifié (désactiver l'option le fait réapparaître aussitôt).
 //
-// Depuis la refonte :
-//  - on traduit par PARAGRAPHE (phrase par phrase), plus ligne par ligne :
-//    une ligne est un fragment de phrase, que le modèle traduisait hors
-//    contexte ; le texte traduit est ensuite réparti sur les lignes du
-//    paragraphe d'origine ;
-//  - la sur-couche est faite d'éléments HTML (texte net à tout zoom) et
-//    reprend automatiquement la couleur réelle de la page ;
-//  - les traductions sont gardées par page, indépendamment du zoom.
+// Principes :
+//  - on traduit par PARAGRAPHE, phrase par phrase (une ligne seule est un
+//    fragment de phrase, traduit hors contexte) ;
+//  - la traduction est recomposée dans la forme de l'original : même
+//    famille de police, graisse, italique, couleur d'encre, justification,
+//    ligne de base ; si elle est plus longue, elle utilise d'abord la fin de
+//    la dernière ligne puis l'espace libre sous le paragraphe, avant de
+//    réduire le corps ;
+//  - le cache qui masque l'ancien texte reprend la couleur réelle du papier
+//    à cet endroit, et s'estompe sur les bords quand le fond n'est pas uni
+//    (pages scannées, photos) ;
+//  - les traductions sont gardées par page, indépendamment du zoom, et les
+//    pages suivantes sont préparées en avance.
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { translateLongText, loadEngine, isEngineReady, friendlyTranslationError } from "./translate.js";
 import { saveSetting, getSetting } from "./db.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
+import { buildPageModel } from "./text-layer.js";
 
 const measureCtx = document.createElement("canvas").getContext("2d");
-const SERIF_STACK = '"Newsreader", Georgia, serif';
-const SANS_STACK = '"Karla", system-ui, sans-serif';
+const FONT_STACKS = {
+  serif: '"Newsreader", Georgia, "Times New Roman", serif',
+  sans: '"Karla", system-ui, "Helvetica Neue", Arial, sans-serif',
+  mono: '"DM Mono", ui-monospace, Menlo, monospace',
+};
+const PREFETCH_AHEAD = 2; // pages préparées en avance
+let activeJobs = 0; // pages en cours ou en attente de traduction
 
 getSetting("overlayBackgroundColor", state.overlayBackgroundColor).then((value) => {
   state.overlayBackgroundColor = value;
@@ -39,9 +50,10 @@ export function setFullDocTranslation(enabled) {
     : "Recouvrir chaque paragraphe de sa traduction (T)";
 
   if (enabled) {
-    state.pageState.forEach((pState, num) => {
-      if (pState.rendered) queueOverlay(num);
-    });
+    // La page qu'on regarde d'abord, les autres ensuite.
+    const pages = [...state.pageState.entries()].filter(([, pState]) => pState.rendered).map(([num]) => num);
+    pages.sort((a, b) => Math.abs(a - state.currentPage) - Math.abs(b - state.currentPage));
+    pages.forEach((num) => queueOverlay(num));
   } else {
     hideAllOverlays();
     hideStatusBar();
@@ -67,9 +79,14 @@ function overlayLangKey() {
 // visibles d'un coup — on ne lance pas des dizaines de traductions en
 // parallèle.
 export function queueOverlay(num) {
+  activeJobs += 1;
   state.overlayChain = state.overlayChain
     .then(() => applyFullPageOverlay(num))
-    .catch((err) => console.error("Traduction plein document impossible pour la page", num, err));
+    .catch((err) => console.error("Traduction plein document impossible pour la page", num, err))
+    .finally(() => {
+      activeJobs -= 1;
+      if (activeJobs === 0) prefetchAhead(num);
+    });
   return state.overlayChain;
 }
 
@@ -82,6 +99,9 @@ async function applyFullPageOverlay(num) {
   const paragraphs = pState.paragraphs;
   const stillWanted = () =>
     state.fullDocTranslationEnabled && doc === state.pdfDoc && overlayLangKey() === langKey && pState.rendered;
+
+  await ensureFonts(paragraphs);
+  if (!stillWanted()) return;
 
   // Déjà traduite dans cette paire de langues (retour sur la page, zoom,
   // changement de couleur) : simple re-dessin, sans repasser par le moteur.
@@ -98,21 +118,31 @@ async function applyFullPageOverlay(num) {
       await loadEngine(sourceLang, targetLang, (progress) =>
         showStatusBar(`Téléchargement du traducteur… ${Math.round(progress)} %`, progress)
       );
+      if (!stillWanted()) return;
     }
 
-    const translated = [];
+    const page = pageGeometry(pState);
     pState.overlayEl.textContent = "";
     pState.overlayEl.hidden = false;
+    // Un léger balayage signale tout de suite ce qui est en cours de
+    // traduction, paragraphe par paragraphe.
+    paragraphs.forEach((paragraph, i) => drawPending(pState, paragraph, i));
 
+    const translated = [];
+    let statusTimer = setTimeout(() => showStatusBar(`Traduction de la page ${num}…`, 0), 600);
     for (let i = 0; i < paragraphs.length; i += 1) {
-      if (!stillWanted()) return; // désactivé, page libérée ou langue changée : on s'arrête proprement
-      showStatusBar(`Traduction de la page ${num}…`, (i / paragraphs.length) * 100);
-
+      if (!stillWanted()) {
+        clearTimeout(statusTimer);
+        return; // désactivé, page libérée ou langue changée : on s'arrête proprement
+      }
       const text = await translateLongText(paragraphs[i].text, sourceLang, targetLang);
       translated.push(text);
+      if (!dom.engineStatus.hidden) showStatusBar(`Traduction de la page ${num}…`, ((i + 1) / paragraphs.length) * 100);
       // Chaque paragraphe s'écrit dès qu'il est prêt.
-      if (stillWanted()) drawParagraph(pState, paragraphs[i], text, true);
+      if (stillWanted()) drawParagraph(pState, page, i, text, true);
     }
+    clearTimeout(statusTimer);
+    statusTimer = null;
 
     if (!stillWanted()) return;
     pState.translated = translated;
@@ -125,91 +155,81 @@ async function applyFullPageOverlay(num) {
   }
 }
 
+// ─── Préparation des pages suivantes ───────────────────────────────────
+// Pendant que tu lis la page affichée, les suivantes sont traduites en
+// arrière-plan : leur texte traduit attend en mémoire, et tourner la page
+// l'affiche aussitôt. S'interrompt dès qu'une page visible a besoin du
+// traducteur.
+const prefetched = new Set();
+
+async function prefetchAhead(fromPage) {
+  const doc = state.pdfDoc;
+  const langKey = overlayLangKey();
+  const [sourceLang, targetLang] = langKey.split(":");
+  const wanted = () =>
+    state.fullDocTranslationEnabled && doc === state.pdfDoc && activeJobs === 0 && overlayLangKey() === langKey;
+
+  for (let num = fromPage + 1; num <= Math.min(doc?.numPages || 0, fromPage + PREFETCH_AHEAD); num += 1) {
+    const key = `${state.currentDocumentId}:${langKey}:${num}`;
+    if (prefetched.has(key) || state.pageState.get(num)?.translated) continue;
+    if (!wanted()) return;
+    try {
+      const page = await doc.getPage(num);
+      const textContent = await page.getTextContent();
+      const model = buildPageModel(textContent, page.getViewport({ scale: 1 }), sourceLang, null);
+      for (const paragraph of model) {
+        if (!wanted()) return;
+        await translateLongText(paragraph.text, sourceLang, targetLang);
+      }
+      prefetched.add(key);
+    } catch (err) {
+      console.warn(`Préparation de la page ${num} interrompue :`, err);
+      return;
+    }
+  }
+}
+
+// ─── Dessin ────────────────────────────────────────────────────────────
+
 /** (Re)dessine toute la sur-couche d'une page à partir des traductions en cache. */
 export function drawOverlay(num, animated = false) {
   const pState = state.pageState.get(num);
   if (!pState?.overlayEl || !pState.translated) return;
+  const page = pageGeometry(pState);
   pState.overlayEl.textContent = "";
-  pState.paragraphs.forEach((paragraph, i) => {
-    if (pState.translated[i] != null) drawParagraph(pState, paragraph, pState.translated[i], animated);
+  pState.translated.forEach((text, i) => {
+    if (text != null && pState.paragraphs[i]) drawParagraph(pState, page, i, text, animated);
   });
   pState.overlayEl.hidden = false;
 }
 
-// Répartit la traduction sur les lignes du paragraphe d'origine : on
-// remplit chaque ligne mot après mot, en réduisant un peu le corps si la
-// traduction est plus longue que l'original.
-function drawParagraph(pState, paragraph, text, animated) {
-  const lines = paragraph.lines;
-  if (!lines.length || !pState.overlayEl) return;
-
-  const family = paragraph.serif ? SERIF_STACK : SANS_STACK;
-  const words = text.split(/\s+/).filter(Boolean);
-  const baseSize = median(lines.map((line) => line.height)) * 0.96;
-  const background = state.overlayAutoColor ? samplePageColor(pState, lines[0]) : state.overlayBackgroundColor;
-  const color = pickReadableTextColor(background);
-
-  let layout = null;
-  let size = baseSize;
-  for (; size >= baseSize * 0.62; size -= Math.max(0.25, baseSize * 0.04)) {
-    layout = fillLines(words, lines, size, family);
-    if (!layout.overflow) break;
-  }
-
-  lines.forEach((line, i) => {
-    const el = document.createElement("div");
-    el.className = "overlay-line";
-    // La boîte d'une ligne va de la hauteur de police jusqu'à la ligne de
-    // base : on déborde au-dessus (accents) et surtout en dessous
-    // (jambages de g, p, y…) pour masquer entièrement le texte d'origine.
-    const padTop = Math.max(1, line.height * 0.12);
-    const padBottom = Math.max(2, line.height * 0.32);
-    const boxHeight = line.height + padTop + padBottom;
-    el.style.left = `${line.left - 2}px`;
-    el.style.top = `${line.top - padTop}px`;
-    el.style.width = `${line.width + 4}px`;
-    el.style.height = `${boxHeight}px`;
-    el.style.paddingLeft = "2px";
-    el.style.background = background;
-    el.style.color = color;
-    el.style.font = `${size}px/${boxHeight}px ${family}`;
-    if (animated) el.style.animationDelay = `${Math.min(i * 35, 400)}ms`;
-    else el.style.animation = "none";
-
-    const lineText = layout.lines[i] || "";
-    if (lineText) {
-      const inner = document.createElement("span");
-      inner.textContent = lineText;
-      // Dernier recours (titre d'une seule ligne, traduction très longue) :
-      // on resserre horizontalement plutôt que de déborder sur la page.
-      measureCtx.font = `${size}px ${family}`;
-      const width = measureCtx.measureText(lineText).width;
-      if (width > line.width) inner.style.transform = `scaleX(${line.width / width})`;
-      el.appendChild(inner);
-    }
-    pState.overlayEl.appendChild(el);
-  });
+function pageGeometry(pState) {
+  let right = 0;
+  pState.paragraphs.forEach((paragraph) =>
+    paragraph.lines.forEach((line) => {
+      right = Math.max(right, line.left + line.width);
+    })
+  );
+  const width = pState.wrapper?.clientWidth || right;
+  const height = pState.wrapper?.clientHeight || 0;
+  return { paragraphs: pState.paragraphs, right, width, height };
 }
 
-function fillLines(words, lines, size, family) {
-  measureCtx.font = `${size}px ${family}`;
-  const space = measureCtx.measureText(" ").width;
-  const out = lines.map(() => "");
-  let lineIndex = 0;
-  let used = 0;
+function fontSpec(paragraph, size) {
+  return `${paragraph.italic ? "italic " : ""}${paragraph.bold ? 700 : 400} ${size}px ${FONT_STACKS[paragraph.kind] || FONT_STACKS.sans}`;
+}
 
-  for (const word of words) {
-    const width = measureCtx.measureText(word).width;
-    if (used > 0 && used + space + width > lines[lineIndex].width && lineIndex < lines.length - 1) {
-      lineIndex += 1;
-      used = 0;
-    }
-    out[lineIndex] += (used > 0 ? " " : "") + word;
-    used += (used > 0 ? space : 0) + width;
-  }
-  const last = lines.length - 1;
-  measureCtx.font = `${size}px ${family}`;
-  return { lines: out, overflow: measureCtx.measureText(out[last]).width > lines[last].width * 1.02 };
+// Les polices web doivent être chargées AVANT de mesurer le texte, sinon
+// les lignes seraient calculées avec une police de remplacement.
+const fontLoads = new Map();
+function ensureFonts(paragraphs) {
+  const specs = new Set(paragraphs.map((paragraph) => fontSpec(paragraph, 16)));
+  return Promise.all(
+    [...specs].map((spec) => {
+      if (!fontLoads.has(spec)) fontLoads.set(spec, document.fonts.load(spec).catch(() => {}));
+      return fontLoads.get(spec);
+    })
+  );
 }
 
 function median(values) {
@@ -217,28 +237,273 @@ function median(values) {
   return sorted[Math.floor(sorted.length / 2)] || 10;
 }
 
-// Couleur réelle de la page juste à gauche du paragraphe : la sur-couche se
-// fond dans le document, qu'il soit blanc, crème ou sombre.
-function samplePageColor(pState, line) {
+// Emplacements où la traduction peut s'écrire : les lignes d'origine, la
+// fin de la dernière ligne, puis l'espace libre sous le paragraphe.
+function buildSlots(paragraph, page) {
+  const lines = paragraph.lines;
+  const colLeft = Math.min(...lines.map((l) => l.left));
+  const colRight = Math.max(...lines.map((l) => l.left + l.width));
+  const single = lines.length === 1;
+  const last = lines[lines.length - 1];
+  const pitch = single
+    ? last.height * 1.3
+    : median(lines.slice(1).map((line, i) => line.top - lines[i].top).filter((d) => d > 0)) || last.height * 1.3;
+
+  const slots = lines.map((line) => ({ ...line, maxWidth: line.width }));
+  // Un titre d'une ligne peut s'allonger jusqu'à la marge du texte ; la
+  // dernière ligne d'un paragraphe, jusqu'au bord de sa colonne.
+  slots[slots.length - 1].maxWidth = Math.max(last.width, (single ? Math.max(colRight, page.right) : colRight) - last.left);
+
+  // Place libre sous le paragraphe, avant le bloc de texte suivant.
+  const lastBottom = last.top + last.height;
+  let nextTop = page.height ? page.height - last.height * 2 : lastBottom;
+  page.paragraphs.forEach((other) => {
+    if (other === paragraph) return;
+    other.lines.forEach((line) => {
+      const overlaps = line.left < colRight && line.left + line.width > colLeft;
+      if (overlaps && line.top > last.top + last.height * 0.5) nextTop = Math.min(nextTop, line.top);
+    });
+  });
+  const extraCount = Math.max(0, Math.min(3, Math.floor((nextTop - lastBottom - last.height * 0.3) / pitch)));
+  const extraLeft = single ? last.left : colLeft;
+  const extras = [];
+  for (let k = 1; k <= extraCount; k += 1) {
+    const width = (single ? Math.max(colRight, page.right) : colRight) - extraLeft;
+    extras.push({ left: extraLeft, top: last.top + pitch * k, width, maxWidth: width, height: last.height, extra: true });
+  }
+  return { slots, extras };
+}
+
+function fillSlots(words, slots, font) {
+  measureCtx.font = font;
+  const space = measureCtx.measureText(" ").width;
+  const out = slots.map(() => ({ text: "", width: 0 }));
+  let index = 0;
+
+  for (const word of words) {
+    const width = measureCtx.measureText(word).width;
+    const current = out[index];
+    if (current.width > 0 && current.width + space + width > slots[index].maxWidth && index < slots.length - 1) {
+      index += 1;
+    }
+    const target = out[index];
+    target.text += (target.width > 0 ? " " : "") + word;
+    target.width += (target.width > 0 ? space : 0) + width;
+  }
+  const last = slots.length - 1;
+  return { lines: out, used: index + 1, overflow: out[last].width > slots[last].maxWidth * 1.01 };
+}
+
+// Cherche la composition la plus fidèle : corps d'origine si possible, puis
+// léger resserrement, puis lignes supplémentaires, puis réduction du corps.
+function compose(paragraph, page, text, baseSize) {
+  const words = text.split(/\s+/).filter(Boolean);
+  const { slots, extras } = buildSlots(paragraph, page);
+  const attempt = (size, extraCount) => {
+    const used = slots.concat(extras.slice(0, extraCount));
+    return { size, slots: used, ...fillSlots(words, used, fontSpec(paragraph, size)) };
+  };
+
+  const candidates = [[1, 0], [0.95, 0]];
+  for (let k = 1; k <= extras.length; k += 1) candidates.push([1, k], [0.95, k]);
+  for (let ratio = 0.9; ratio >= 0.68; ratio -= 0.04) candidates.push([ratio, extras.length]);
+
+  let result = null;
+  for (const [ratio, extraCount] of candidates) {
+    result = attempt(baseSize * ratio, extraCount);
+    if (!result.overflow) break;
+  }
+  return result;
+}
+
+function removeParagraphElements(pState, index) {
+  pState.overlayEl.querySelectorAll(`[data-p="${index}"]`).forEach((el) => el.remove());
+}
+
+function coverBox(line, scanned) {
+  // La boîte d'une ligne va de la hauteur de police à la ligne de base : on
+  // déborde au-dessus (accents) et surtout en dessous (jambages de g, p, y…).
+  // Pour une ligne reconnue par OCR, la boîte englobe déjà les jambages.
+  const padTop = Math.max(1, line.height * (scanned ? 0.1 : 0.14));
+  const padBottom = Math.max(1, line.height * (scanned ? 0.12 : 0.34));
+  return { padTop, height: line.height + padTop + padBottom };
+}
+
+function drawPending(pState, paragraph, index) {
+  paragraph.lines.forEach((line) => {
+    const { padTop, height } = coverBox(line, paragraph.scanned);
+    const el = document.createElement("div");
+    el.className = "overlay-line is-pending";
+    el.dataset.p = String(index);
+    el.style.left = `${line.left - 2}px`;
+    el.style.top = `${line.top - padTop}px`;
+    el.style.width = `${line.width + 4}px`;
+    el.style.height = `${height}px`;
+    pState.overlayEl.appendChild(el);
+  });
+}
+
+function drawParagraph(pState, page, index, text, animated) {
+  const paragraph = pState.paragraphs[index];
+  if (!paragraph?.lines.length || !pState.overlayEl) return;
+  removeParagraphElements(pState, index);
+
+  const scanned = Boolean(paragraph.scanned);
+  const look = paragraphLook(pState, paragraph);
+  // Corps : celui de l'original. Une boîte OCR mesure toute la hauteur des
+  // lettres (hampes + jambages), donc un peu plus que le corps réel.
+  const baseSize = median(paragraph.lines.map((line) => line.height)) * (scanned ? 0.84 : 0.97);
+  const layout = compose(paragraph, page, text, baseSize);
+  const font = fontSpec(paragraph, layout.size);
+
+  measureCtx.font = font;
+  const metrics = measureCtx.measureText("Hg");
+  const ascent = metrics.fontBoundingBoxAscent ?? layout.size * 0.8;
+  const descent = metrics.fontBoundingBoxDescent ?? layout.size * 0.2;
+  const lastWithText = layout.lines.reduce((acc, line, i) => (line.text ? i : acc), 0);
+
+  layout.slots.forEach((slot, i) => {
+    const content = layout.lines[i];
+    if (slot.extra && !content.text) return; // ligne supplémentaire inutilisée : rien à masquer
+
+    const { padTop, height } = coverBox(slot, scanned);
+    const background = look.backgrounds[Math.min(i, look.backgrounds.length - 1)];
+    const el = document.createElement("div");
+    el.className = "overlay-line";
+    el.dataset.p = String(index);
+    // Le cache couvre toujours toute la ligne d'origine, et s'élargit si la
+    // traduction va plus loin.
+    const coverWidth = Math.max(slot.extra ? 0 : slot.width, Math.min(content.width, slot.maxWidth));
+    el.style.left = `${slot.left - 2}px`;
+    el.style.top = `${slot.top - padTop}px`;
+    el.style.width = `${coverWidth + 4}px`;
+    el.style.height = `${height}px`;
+    el.style.background = background;
+    el.style.color = look.color;
+    if (look.uneven) {
+      // Fond non uni (scan, photo) : bords estompés, pas de rectangle net.
+      const blur = Math.max(2, slot.height * 0.3);
+      el.style.boxShadow = `0 0 ${blur}px ${blur * 0.5}px ${background}`;
+      el.style.borderRadius = `${blur * 0.5}px`;
+    }
+    if (animated) el.style.animationDelay = `${Math.min(i * 30, 300)}ms`;
+
+    if (content.text) {
+      const inner = document.createElement("span");
+      inner.textContent = content.text;
+      inner.style.font = font;
+      inner.style.lineHeight = `${ascent + descent}px`;
+      // Même ligne de base que le texte d'origine.
+      const baseline = padTop + slot.height * (scanned ? 0.78 : 1);
+      inner.style.top = `${baseline - ascent}px`;
+      inner.style.left = "2px";
+      if (!animated) inner.style.animation = "none";
+
+      if (content.width > slot.maxWidth) {
+        // Dernier recours : resserrer plutôt que déborder sur la page.
+        inner.style.transform = `scaleX(${slot.maxWidth / content.width})`;
+      } else if (paragraph.justified && i < lastWithText && content.width > slot.maxWidth * 0.78) {
+        // Paragraphe justifié à l'origine : la traduction l'est aussi.
+        const gaps = content.text.split(" ").length - 1;
+        if (gaps > 0) inner.style.wordSpacing = `${(slot.maxWidth - content.width) / gaps}px`;
+      }
+      el.appendChild(inner);
+    }
+    pState.overlayEl.appendChild(el);
+  });
+}
+
+// ─── Couleurs relevées sur la page ─────────────────────────────────────
+
+const hex = (r, g, b) => `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
+
+// Couleur du papier à gauche de chaque ligne, régularité du fond, et
+// couleur de l'encre du paragraphe. Calculé une fois par paragraphe et par
+// rendu de page.
+function paragraphLook(pState, paragraph) {
+  if (!state.overlayAutoColor) {
+    const background = state.overlayBackgroundColor;
+    return { backgrounds: paragraph.lines.map(() => background), color: pickReadableTextColor(background), uneven: false };
+  }
+  if (paragraph.look) return paragraph.look;
+
+  const fallback = { backgrounds: paragraph.lines.map(() => "#ffffff"), color: "#1a1a1a", uneven: false };
+  const canvas = pState.canvas;
+  if (!canvas?.width) return fallback;
+
   try {
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
     const k = pState.outputScale;
-    const x = Math.max(0, Math.round((line.left - 4) * k));
-    const y = Math.max(0, Math.round((line.top + line.height / 2) * k));
-    const [r, g, b, a] = pState.canvas.getContext("2d").getImageData(x, y, 1, 1).data;
-    if (a < 250) return "#ffffff";
-    return `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
-  } catch {
-    return "#ffffff";
+    let uneven = Boolean(paragraph.scanned);
+    const samples = paragraph.lines.map((line) => {
+      // Fine colonne de pixels juste à gauche de la ligne.
+      const x = Math.max(0, Math.min(canvas.width - 1, Math.round((line.left - 4) * k)));
+      const y = Math.max(0, Math.round(line.top * k));
+      const h = Math.max(1, Math.min(canvas.height - y, Math.round(line.height * k)));
+      const data = ctx.getImageData(x, y, 1, h).data;
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let min = 255;
+      let max = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        r += data[i];
+        g += data[i + 1];
+        b += data[i + 2];
+        const lum = (data[i] + data[i + 1] + data[i + 2]) / 3;
+        min = Math.min(min, lum);
+        max = Math.max(max, lum);
+      }
+      const n = data.length / 4;
+      if (max - min > 14) uneven = true;
+      return [r / n, g / n, b / n];
+    });
+
+    // Encre : les pixels de la première ligne les plus éloignés du papier.
+    const first = paragraph.lines[0];
+    const [br, bg, bb] = samples[0];
+    const x = Math.max(0, Math.round(first.left * k));
+    const y = Math.max(0, Math.round(first.top * k));
+    const w = Math.max(1, Math.min(canvas.width - x, Math.round(Math.min(first.width, 420) * k)));
+    const h = Math.max(1, Math.min(canvas.height - y, Math.round(first.height * k)));
+    const data = ctx.getImageData(x, y, w, h).data;
+    let far = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      far = Math.max(far, Math.abs(data[i] - br) + Math.abs(data[i + 1] - bg) + Math.abs(data[i + 2] - bb));
+    }
+    let color = pickReadableTextColor(hex(br, bg, bb));
+    if (far > 120) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let n = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const d = Math.abs(data[i] - br) + Math.abs(data[i + 1] - bg) + Math.abs(data[i + 2] - bb);
+        if (d >= far * 0.8) {
+          r += data[i];
+          g += data[i + 1];
+          b += data[i + 2];
+          n += 1;
+        }
+      }
+      color = hex(r / n, g / n, b / n);
+    }
+
+    paragraph.look = { backgrounds: samples.map(([r, g, b]) => hex(r, g, b)), color, uneven };
+    return paragraph.look;
+  } catch (err) {
+    console.warn("Couleurs de la page illisibles, valeurs par défaut :", err);
+    return fallback;
   }
 }
 
 // Texte noir ou blanc selon la luminance perçue du fond.
 function pickReadableTextColor(hexColor) {
-  const hex = hexColor.replace("#", "");
-  if (hex.length !== 6) return "#1a1a1a";
-  const r = parseInt(hex.slice(0, 2), 16) / 255;
-  const g = parseInt(hex.slice(2, 4), 16) / 255;
-  const b = parseInt(hex.slice(4, 6), 16) / 255;
+  const value = hexColor.replace("#", "");
+  if (value.length !== 6) return "#1a1a1a";
+  const r = parseInt(value.slice(0, 2), 16) / 255;
+  const g = parseInt(value.slice(2, 4), 16) / 255;
+  const b = parseInt(value.slice(4, 6), 16) / 255;
   const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   return luminance > 0.55 ? "#1a1a1a" : "#ffffff";
 }

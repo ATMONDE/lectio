@@ -31,7 +31,7 @@ export const state = {
   selectionCheckTimer: null,
 };
 
-export const HOVER_DEBOUNCE_MS = 220;
+export const HOVER_DEBOUNCE_MS = 140;
 export const TRANSLATE_TIMEOUT_MS = 30000; // filet de sécurité : jamais bloqué en silence
 export const ZOOM_MIN = 0.5;
 export const ZOOM_MAX = 3;

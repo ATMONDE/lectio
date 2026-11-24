@@ -23,7 +23,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link
-  href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Karla:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap"
+  href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400;1,6..72,500;1,6..72,700&family=Karla:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap"
   rel="stylesheet"
 />
 <link rel="stylesheet" href="src/style.css" />
@@ -359,10 +359,10 @@
 
   <!-- Motion (animations à ressort) — copie locale, voir vendor/ -->
   <script src="vendor/motion.js"></script>
-  <!-- pdf.js (Mozilla, open source) — voir docs/handoff-technique.md -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <!-- Tesseract.js (OCR, open source) — utilisé automatiquement sur les pages sans texte natif -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/7.0.0/tesseract.min.js"></script>
+  <!-- pdf.js 3.11.174 (Mozilla, open source) — copie locale, identique au paquet npm -->
+  <script src="vendor/pdf.min.js"></script>
+  <!-- Tesseract.js 7.0.0 (OCR, open source) — copie locale ; utilisé sur les pages sans texte natif -->
+  <script src="vendor/tesseract.min.js"></script>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

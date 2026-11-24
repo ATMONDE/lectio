@@ -16,9 +16,19 @@ import { buildThumbnails, highlightActiveThumbnail } from "./thumbnails.js";
 import { queueOverlay, setFullDocTranslation } from "./full-doc-overlay.js";
 import { showHome, showReader } from "./home.js";
 import { syncViewControlButtons } from "./view-controls.js";
+import { warmEngine } from "./lang.js";
 
-pdfjsLib.GlobalWorkerOptions.workerSrc =
-  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+// pdf.js et son worker sont servis depuis notre propre origine (vendor/).
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker.min.js", import.meta.url).href;
+
+// Ouvre un PDF avec les options de sécurité voulues.
+// isEvalSupported: false — pdf.js 3.x compile sinon certaines polices avec
+// `new Function`, ce qui permettait à un PDF piégé d'exécuter du JavaScript
+// dans la page (CVE-2024-4367). C'est la parade recommandée par Mozilla, et
+// elle rend aussi pdf.js compatible avec une CSP sans 'unsafe-eval'.
+function loadPdf(data) {
+  return pdfjsLib.getDocument({ data, isEvalSupported: false, enableXfa: false }).promise;
+}
 
 // Largeur idéale : la page occupe la largeur disponible, sans dépasser
 // 1.5× sa taille native (au-delà, une page A4 devient inconfortable à lire).
@@ -48,7 +58,7 @@ export async function openPdfFile(file) {
     const bufferForPdf = arrayBuffer.slice(0);
     const bufferForStorage = arrayBuffer.slice(0);
 
-    const pdfDoc = await pdfjsLib.getDocument({ data: bufferForPdf }).promise;
+    const pdfDoc = await loadPdf(bufferForPdf);
     const title = file.name.replace(/\.pdf$/i, "");
 
     // Même fichier déjà dans la bibliothèque ? On le rouvre (progression et
@@ -83,6 +93,9 @@ export async function openPdfFile(file) {
 
     state.currentDocMeta.cover = await renderCover(pdfDoc).catch(() => null);
     saveMeta();
+    // Demande au navigateur de ne pas effacer la bibliothèque s'il manque de
+    // place (sans effet visible ; accordé ou non selon le navigateur).
+    navigator.storage?.persist?.().catch(() => {});
     saveDocumentFile(state.currentDocumentId, bufferForStorage).catch((err) => {
       console.error("Sauvegarde du fichier PDF dans la bibliothèque impossible :", err);
       toast("Le document est ouvert, mais n'a pas pu être rangé dans la bibliothèque (espace insuffisant ?).", {
@@ -109,7 +122,7 @@ export async function openDocumentFromLibrary(id) {
       return;
     }
 
-    const pdfDoc = await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
+    const pdfDoc = await loadPdf(buffer.slice(0));
     await closeCurrentDocument();
     state.pdfDoc = pdfDoc;
     state.currentDocumentId = id;
@@ -201,6 +214,7 @@ export async function openViewer(startPage, { keepTranslations = false } = {}) {
   } else {
     hideStatusBar();
     setFullDocTranslation(false);
+    warmEngine();
   }
   previousState.forEach(releaseCanvas);
 
@@ -562,7 +576,7 @@ async function renderPageIntoWrapper(num, wrapper) {
     const hasNativeText = textContent.items.some((item) => item.str && item.str.trim());
 
     if (hasNativeText) {
-      pState.paragraphs = renderNativeTextLayer(textContent, viewport, textLayerEl, lang);
+      pState.paragraphs = renderNativeTextLayer(textContent, viewport, textLayerEl, lang, page);
     } else {
       // Page scannée : OCR une seule fois, puis réutilisé à chaque re-rendu.
       if (pState.ocr === undefined) {

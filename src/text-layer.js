@@ -19,7 +19,17 @@ const measureCtx = document.createElement("canvas").getContext("2d");
 
 // ─── Texte natif ───────────────────────────────────────────────────────
 
-export function renderNativeTextLayer(textContent, viewport, textLayerEl, lang) {
+/**
+ * Analyse le texte d'une page : paragraphes, phrases, géométrie des lignes.
+ * Ne touche pas au DOM — sert aussi à préparer la traduction des pages
+ * suivantes avant même qu'elles soient affichées.
+ */
+export function buildPageModel(textContent, viewport, lang, page) {
+  const fonts = new Map();
+  const fontOf = (name) => {
+    if (!fonts.has(name)) fonts.set(name, describeFont(page, name, textContent.styles?.[name]?.fontFamily));
+    return fonts.get(name);
+  };
   const runs = textContent.items
     .filter((item) => item.str && item.str.trim())
     .map((item) => {
@@ -34,11 +44,16 @@ export function renderNativeTextLayer(textContent, viewport, textLayerEl, lang) 
         height,
         baseline: transform[5],
         family,
+        font: fontOf(item.fontName),
       };
     })
     .filter((run) => run.height > 0.5 && run.width > 0);
 
-  const model = groupIntoParagraphs(runs).map((lines) => buildParagraph(lines, lang));
+  return groupIntoParagraphs(runs).map((lines) => buildParagraph(lines, lang));
+}
+
+export function renderNativeTextLayer(textContent, viewport, textLayerEl, lang, page) {
+  const model = buildPageModel(textContent, viewport, lang, page);
 
   model.forEach((paragraph, pIndex) => {
     paragraph.tokens.forEach((token) => {
@@ -61,6 +76,34 @@ export function renderNativeTextLayer(textContent, viewport, textLayerEl, lang) 
 
   finishLayer(textLayerEl, model);
   return model;
+}
+
+// Ce qu'on sait de la police d'un fragment : graisse, italique, grande
+// famille. pdf.js ne l'expose qu'après le rendu de la page (commonObjs) ;
+// à défaut, on se rabat sur le nom de la police et la famille générique.
+function describeFont(page, fontName, genericFamily = "") {
+  let name = "";
+  let bold = false;
+  let italic = false;
+  try {
+    if (page?.commonObjs?.has(fontName)) {
+      const font = page.commonObjs.get(fontName);
+      name = font?.name || "";
+      bold = Boolean(font?.bold || font?.black);
+      italic = Boolean(font?.italic);
+    }
+  } catch {
+    // police pas encore résolue : le nom générique suffira
+  }
+  bold ||= /bold|black|heavy|semibold|demi/i.test(name);
+  italic ||= /ital|oblique/i.test(name);
+  let kind = "sans";
+  if (/mono|courier|consol|menlo/i.test(`${name} ${genericFamily}`)) kind = "mono";
+  else if (/sans|arial|helvet|calibri|verdana|roboto|lato|inter|segoe|tahoma/i.test(name)) kind = "sans";
+  else if (/times|georgia|garamond|cambria|roman|minion|palatino|book|serif|cmr|charter|caslon/i.test(name)) kind = "serif";
+  else if (/sans/.test(genericFamily)) kind = "sans";
+  else if (/serif/.test(genericFamily)) kind = "serif";
+  return { bold, italic, kind };
 }
 
 // Interligne le plus fréquent de la page (en multiples de la hauteur de
@@ -127,7 +170,7 @@ function buildParagraph(lines, lang) {
   let text = "";
   const tokens = [];
   const lineBoxes = [];
-  let serifVotes = 0;
+  const votes = { bold: 0, italic: 0, serif: 0, sans: 0, mono: 0, total: 0 };
 
   lines.forEach((line, lineIndex) => {
     let left = Infinity;
@@ -144,7 +187,11 @@ function buildParagraph(lines, lang) {
       }
       const runStart = text.length;
       text += run.str;
-      serifVotes += /serif/.test(run.family) && !/sans/.test(run.family) ? 1 : -1;
+      const weight = run.str.length;
+      votes.total += weight;
+      if (run.font?.bold) votes.bold += weight;
+      if (run.font?.italic) votes.italic += weight;
+      votes[run.font?.kind || "sans"] += weight;
 
       // Largeur de chaque mot : mesurée avec une police de même famille puis
       // ramenée à la largeur réelle du fragment (plus fidèle qu'un partage
@@ -198,9 +245,22 @@ function buildParagraph(lines, lang) {
     text: text.trim(),
     sentences: splitIntoSentencesWithOffsets(text, lang),
     lines: lineBoxes,
-    serif: serifVotes > 0,
+    // Apparence dominante du paragraphe, pour que sa traduction lui ressemble.
+    kind: votes.mono > votes.serif && votes.mono > votes.sans ? "mono" : votes.serif >= votes.sans ? "serif" : "sans",
+    bold: votes.bold > votes.total / 2,
+    italic: votes.italic > votes.total / 2,
+    justified: isJustified(lineBoxes),
     tokens,
   };
+}
+
+// Paragraphe justifié : toutes ses lignes (sauf la dernière) finissent au
+// même endroit.
+function isJustified(lines) {
+  if (lines.length < 3) return false;
+  const body = lines.slice(0, -1);
+  const right = Math.max(...body.map((l) => l.left + l.width));
+  return body.every((l) => right - (l.left + l.width) < Math.max(2, l.height * 0.35));
 }
 
 // Mot complet autour d'une position du texte du paragraphe, sans la
@@ -308,7 +368,7 @@ export function renderOcrTextLayer(ocrParagraphs, pageWidth, textLayerEl, lang, 
       lineBoxes.push({ left, top, width: right - left, height: bottom - top });
     });
 
-    model.push({ text, sentences, lines: lineBoxes, serif: true });
+    model.push({ text, sentences, lines: lineBoxes, kind: "serif", bold: false, italic: false, justified: false, scanned: true });
   });
 
   // Après correction d'un mot, on reconstruit la couche : le texte des
