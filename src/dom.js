@@ -62,6 +62,7 @@ export const dom = {
   bubbleHighlightBtn: $("bubble-highlight-btn"),
   bubbleCopyBtn: $("gloss-copy-btn"),
   bubbleSpeakBtn: $("gloss-speak-btn"),
+  bubbleSizeBtn: $("gloss-size-btn"),
   selectionButton: $("selection-button"),
 
   highlightsBtn: $("highlights-btn"),

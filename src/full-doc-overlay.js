@@ -205,18 +205,60 @@ export function drawOverlay(num, animated = false) {
 
 function pageGeometry(pState) {
   let right = 0;
+  let left = Infinity;
   pState.paragraphs.forEach((paragraph) =>
     paragraph.lines.forEach((line) => {
       right = Math.max(right, line.left + line.width);
+      left = Math.min(left, line.left);
     })
   );
+  if (!Number.isFinite(left)) left = 0;
   const width = pState.wrapper?.clientWidth || pState.width || right;
   const height = pState.wrapper?.clientHeight || pState.height || 0;
-  return { paragraphs: pState.paragraphs, right, width, height };
+  return { paragraphs: pState.paragraphs, left, right, width, height, pState };
 }
 
-function fontSpec(paragraph, size) {
-  return `${paragraph.italic ? "italic " : ""}${paragraph.bold ? 700 : 400} ${size}px ${FONT_STACKS[paragraph.kind] || FONT_STACKS.sans}`;
+function fontSpec(paragraph, size, bold = paragraph.bold) {
+  return `${paragraph.italic ? "italic " : ""}${bold ? 700 : 400} ${size}px ${FONT_STACKS[paragraph.kind] || FONT_STACKS.sans}`;
+}
+
+// Paragraphe centré (titre, légende, citation) : ses lignes partagent le
+// même axe au lieu du même bord gauche.
+function isCentered(paragraph, page) {
+  const lines = paragraph.lines;
+  const centers = lines.map((l) => l.left + l.width / 2);
+  const tolerance = Math.max(3, lines[0].height * 0.6);
+  if (lines.length > 1) {
+    const lefts = lines.map((l) => l.left);
+    const sameAxis = Math.max(...centers) - Math.min(...centers) < tolerance;
+    return sameAxis && Math.max(...lefts) - Math.min(...lefts) > lines[0].height * 0.8;
+  }
+  const textWidth = page.right - page.left;
+  if (textWidth <= 0) return false;
+  const line = lines[0];
+  const margin = textWidth * 0.06;
+  return (
+    Math.abs(centers[0] - (page.left + page.right) / 2) < Math.max(tolerance, textWidth * 0.012) &&
+    line.left - page.left > margin &&
+    page.right - (line.left + line.width) > margin
+  );
+}
+
+// Sur une page scannée, on ne connaît pas la police : un paragraphe dont
+// l'encre est nettement plus dense que le reste de la page est en gras.
+function looksBold(paragraph, page) {
+  if (!paragraph.scanned || !state.overlayAutoColor) return false;
+  const pState = page.pState;
+  if (page.bodyDensity === undefined) {
+    const densities = page.paragraphs
+      .filter((p) => p.scanned)
+      .map((p) => paragraphLook(pState, p).density)
+      .filter((d) => d > 0)
+      .sort((a, b) => a - b);
+    page.bodyDensity = densities.length >= 3 ? densities[Math.floor(densities.length / 2)] : 0;
+  }
+  const density = paragraphLook(pState, paragraph).density;
+  return page.bodyDensity > 0 && density > page.bodyDensity * 1.4;
 }
 
 // Les polices web doivent être chargées AVANT de mesurer le texte, sinon
@@ -224,6 +266,8 @@ function fontSpec(paragraph, size) {
 const fontLoads = new Map();
 function ensureFonts(paragraphs) {
   const specs = new Set(paragraphs.map((paragraph) => fontSpec(paragraph, 16)));
+  // Une page scannée peut révéler du gras après analyse de l'encre.
+  paragraphs.filter((p) => p.scanned).forEach((p) => specs.add(fontSpec(p, 16, true)));
   return Promise.all(
     [...specs].map((spec) => {
       if (!fontLoads.has(spec)) fontLoads.set(spec, document.fonts.load(spec).catch(() => {}));
@@ -235,6 +279,38 @@ function ensureFonts(paragraphs) {
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.floor(sorted.length / 2)] || 10;
+}
+
+// Hauteur de « papier vide » sous une ligne : distance (en pixels d'affichage)
+// jusqu'à la première rangée presque entièrement occupée par autre chose —
+// trait, cadre, image. Un jambage ne remplit qu'une petite part de la rangée
+// et ne compte donc pas.
+function paperBelow(pState, [r, g, b], left, top, width, maxHeight) {
+  const canvas = pState.canvas;
+  if (!canvas?.width || maxHeight <= 0) return maxHeight;
+  try {
+    const k = pState.outputScale;
+    const x0 = Math.max(0, Math.round(left * k));
+    const y0 = Math.max(0, Math.round(top * k));
+    const w = Math.max(1, Math.min(canvas.width - x0, Math.round(width * k)));
+    const rows = Math.min(canvas.height - y0, Math.ceil(maxHeight * k));
+    if (rows < 1) return 0;
+    const data = canvas.getContext("2d", { willReadFrequently: true }).getImageData(x0, y0, w, rows).data;
+    const step = Math.max(1, Math.floor(w / 300)); // un pixel sur « step » suffit
+    for (let row = 0; row < rows; row += 1) {
+      let different = 0;
+      let seen = 0;
+      for (let x = 0; x < w; x += step) {
+        const i = (row * w + x) * 4;
+        if (Math.abs(data[i] - r) + Math.abs(data[i + 1] - g) + Math.abs(data[i + 2] - b) > 24) different += 1;
+        seen += 1;
+      }
+      if (different > seen * 0.6) return row / k;
+    }
+  } catch {
+    // pixels illisibles : on suppose la place libre
+  }
+  return maxHeight;
 }
 
 // Emplacements où la traduction peut s'écrire : les lignes d'origine, la
@@ -249,10 +325,21 @@ function buildSlots(paragraph, page) {
     ? last.height * 1.3
     : median(lines.slice(1).map((line, i) => line.top - lines[i].top).filter((d) => d > 0)) || last.height * 1.3;
 
+  const centered = isCentered(paragraph, page);
   const slots = lines.map((line) => ({ ...line, maxWidth: line.width }));
-  // Un titre d'une ligne peut s'allonger jusqu'à la marge du texte ; la
-  // dernière ligne d'un paragraphe, jusqu'au bord de sa colonne.
-  slots[slots.length - 1].maxWidth = Math.max(last.width, (single ? Math.max(colRight, page.right) : colRight) - last.left);
+  if (centered) {
+    // Chaque ligne garde son axe et peut s'étendre de part et d'autre,
+    // jusqu'aux marges du texte.
+    slots.forEach((slot) => {
+      slot.center = slot.left + slot.width / 2;
+      const room = 2 * Math.min(slot.center - page.left, page.right - slot.center);
+      slot.maxWidth = Math.max(slot.width, single ? room : Math.min(room, (colRight - colLeft) * 1.15));
+    });
+  } else {
+    // Un titre d'une ligne peut s'allonger jusqu'à la marge du texte ; la
+    // dernière ligne d'un paragraphe, jusqu'au bord de sa colonne.
+    slots[slots.length - 1].maxWidth = Math.max(last.width, (single ? Math.max(colRight, page.right) : colRight) - last.left);
+  }
 
   // Place libre sous le paragraphe, avant le bloc de texte suivant.
   const lastBottom = last.top + last.height;
@@ -264,14 +351,25 @@ function buildSlots(paragraph, page) {
       if (overlaps && line.top > last.top + last.height * 0.5) nextTop = Math.min(nextTop, line.top);
     });
   });
+  // … et avant toute image, cadre ou trait (que seule la page elle-même révèle).
+  const look = page.pState && !paragraph.scanned && state.overlayAutoColor ? paragraphLook(page.pState, paragraph) : null;
+  if (look?.rgb && nextTop > lastBottom) {
+    nextTop = lastBottom + paperBelow(page.pState, look.rgb[look.rgb.length - 1], colLeft, lastBottom, colRight - colLeft, nextTop - lastBottom);
+  }
   const extraCount = Math.max(0, Math.min(3, Math.floor((nextTop - lastBottom - last.height * 0.3) / pitch)));
   const extraLeft = single ? last.left : colLeft;
   const extras = [];
   for (let k = 1; k <= extraCount; k += 1) {
     const width = (single ? Math.max(colRight, page.right) : colRight) - extraLeft;
-    extras.push({ left: extraLeft, top: last.top + pitch * k, width, maxWidth: width, height: last.height, extra: true });
+    const extra = { left: extraLeft, top: last.top + pitch * k, width, maxWidth: width, height: last.height, extra: true };
+    if (centered) {
+      const ref = slots[slots.length - 1];
+      extra.center = ref.center;
+      extra.maxWidth = ref.maxWidth;
+    }
+    extras.push(extra);
   }
-  return { slots, extras };
+  return { slots, extras, centered };
 }
 
 function fillSlots(words, slots, font) {
@@ -296,12 +394,12 @@ function fillSlots(words, slots, font) {
 
 // Cherche la composition la plus fidèle : corps d'origine si possible, puis
 // léger resserrement, puis lignes supplémentaires, puis réduction du corps.
-function compose(paragraph, page, text, baseSize) {
+function compose(paragraph, page, text, baseSize, bold) {
   const words = text.split(/\s+/).filter(Boolean);
-  const { slots, extras } = buildSlots(paragraph, page);
+  const { slots, extras, centered } = buildSlots(paragraph, page);
   const attempt = (size, extraCount) => {
     const used = slots.concat(extras.slice(0, extraCount));
-    return { size, slots: used, ...fillSlots(words, used, fontSpec(paragraph, size)) };
+    return { size, centered, slots: used, ...fillSlots(words, used, fontSpec(paragraph, size, bold)) };
   };
 
   const candidates = [[1, 0], [0.95, 0]];
@@ -320,18 +418,18 @@ function removeParagraphElements(pState, index) {
   pState.overlayEl.querySelectorAll(`[data-p="${index}"]`).forEach((el) => el.remove());
 }
 
-function coverBox(line, scanned) {
+function coverBox(line, loose) {
   // La boîte d'une ligne va de la hauteur de police à la ligne de base : on
   // déborde au-dessus (accents) et surtout en dessous (jambages de g, p, y…).
   // Pour une ligne reconnue par OCR, la boîte englobe déjà les jambages.
-  const padTop = Math.max(1, line.height * (scanned ? 0.1 : 0.14));
-  const padBottom = Math.max(1, line.height * (scanned ? 0.12 : 0.34));
+  const padTop = Math.max(1, line.height * (loose ? 0.1 : 0.14));
+  const padBottom = Math.max(1, line.height * (loose ? 0.12 : 0.3));
   return { padTop, height: line.height + padTop + padBottom };
 }
 
 function drawPending(pState, paragraph, index) {
   paragraph.lines.forEach((line) => {
-    const { padTop, height } = coverBox(line, paragraph.scanned);
+    const { padTop, height } = coverBox(line, paragraph.scanned && !paragraph.exact);
     const el = document.createElement("div");
     el.className = "overlay-line is-pending";
     el.dataset.p = String(index);
@@ -352,13 +450,14 @@ export function composeParagraph(pState, page, index, text) {
   const paragraph = pState.paragraphs[index];
   if (!paragraph?.lines.length) return [];
 
-  const scanned = Boolean(paragraph.scanned);
+  // `loose` : ligne reconnue par OCR dont on n'a que la boîte des mots (pas
+  // de corps ni de ligne de base fiables) — elle englobe hampes et jambages.
+  const loose = Boolean(paragraph.scanned && !paragraph.exact);
   const look = paragraphLook(pState, paragraph);
-  // Corps : celui de l'original. Une boîte OCR mesure toute la hauteur des
-  // lettres (hampes + jambages), donc un peu plus que le corps réel.
-  const baseSize = median(paragraph.lines.map((line) => line.height)) * (scanned ? 0.84 : 0.97);
-  const layout = compose(paragraph, page, text, baseSize);
-  const font = fontSpec(paragraph, layout.size);
+  const bold = paragraph.bold || looksBold(paragraph, page);
+  const baseSize = median(paragraph.lines.map((line) => line.height)) * (loose ? 0.84 : 0.97);
+  const layout = compose(paragraph, page, text, baseSize, bold);
+  const font = fontSpec(paragraph, layout.size, bold);
 
   measureCtx.font = font;
   const metrics = measureCtx.measureText("Hg");
@@ -371,15 +470,22 @@ export function composeParagraph(pState, page, index, text) {
     const content = layout.lines[i];
     if (slot.extra && !content.text) return; // ligne supplémentaire inutilisée : rien à masquer
 
-    const { padTop, height } = coverBox(slot, scanned);
+    let { padTop, height } = coverBox(slot, loose);
+    // Un trait, un cadre ou une image passe juste sous la ligne : le cache
+    // s'arrête avant, pour ne pas l'entamer.
+    const limit = slot.extra ? null : look.tightBelow?.[i];
+    if (limit != null) height = slot.height + padTop + Math.max(0, limit - 0.5);
     const background = look.backgrounds[Math.min(i, look.backgrounds.length - 1)];
     // Le cache couvre toujours toute la ligne d'origine, et s'élargit si la
     // traduction va plus loin.
-    const coverWidth = Math.max(slot.extra ? 0 : slot.width, Math.min(content.width, slot.maxWidth));
+    const textWidth = Math.min(content.width, slot.maxWidth);
+    const textLeft = layout.centered ? slot.center - textWidth / 2 : slot.left;
+    const coverLeft = slot.extra ? textLeft : Math.min(slot.left, textLeft);
+    const coverRight = Math.max(slot.extra ? textLeft : slot.left + slot.width, textLeft + textWidth);
     const op = {
-      left: slot.left - 2,
+      left: coverLeft - 2,
       top: slot.top - padTop,
-      width: coverWidth + 4,
+      width: coverRight - coverLeft + 4,
       height,
       background,
       // Fond non uni (scan, photo) : bords estompés, pas de rectangle net.
@@ -389,10 +495,10 @@ export function composeParagraph(pState, page, index, text) {
       ascent,
       descent,
       text: content.text,
-      textWidth: Math.min(content.width, slot.maxWidth),
-      textLeft: slot.left,
+      textWidth,
+      textLeft,
       // Même ligne de base que le texte d'origine.
-      baseline: slot.top + slot.height * (scanned ? 0.78 : 1),
+      baseline: slot.top + slot.height * (loose ? 0.78 : 1),
       scaleX: 1,
       wordSpacing: 0,
     };
@@ -400,7 +506,7 @@ export function composeParagraph(pState, page, index, text) {
       if (content.width > slot.maxWidth) {
         // Dernier recours : resserrer plutôt que déborder sur la page.
         op.scaleX = slot.maxWidth / content.width;
-      } else if (paragraph.justified && i < lastWithText && content.width > slot.maxWidth * 0.78) {
+      } else if (paragraph.justified && !layout.centered && i < lastWithText && content.width > slot.maxWidth * 0.78) {
         // Paragraphe justifié à l'origine : la traduction l'est aussi.
         const gaps = content.text.split(" ").length - 1;
         if (gaps > 0) {
@@ -537,6 +643,14 @@ function paragraphLook(pState, paragraph) {
     for (let i = 0; i < data.length; i += 4) {
       far = Math.max(far, Math.abs(data[i] - br) + Math.abs(data[i + 1] - bg) + Math.abs(data[i + 2] - bb));
     }
+    // Part de la ligne couverte d'encre (sert à repérer le gras sur un scan).
+    let inked = 0;
+    if (far > 120) {
+      for (let i = 0; i < data.length; i += 4) {
+        if (Math.abs(data[i] - br) + Math.abs(data[i + 1] - bg) + Math.abs(data[i + 2] - bb) > far * 0.5) inked += 1;
+      }
+    }
+    const density = inked / (data.length / 4);
     let color = pickReadableTextColor(hex(br, bg, bb));
     if (far > 120) {
       let r = 0;
@@ -555,7 +669,17 @@ function paragraphLook(pState, paragraph) {
       color = hex(r / n, g / n, b / n);
     }
 
-    paragraph.look = { backgrounds: samples.map(([r, g, b]) => hex(r, g, b)), color, uneven };
+    // Un trait, un cadre ou une image commence-t-il juste sous une ligne ? Le
+    // cache s'arrêtera avant, pour ne pas l'entamer.
+    const tightBelow = paragraph.scanned
+      ? []
+      : paragraph.lines.map((line, index) => {
+          const reach = line.height * 0.34;
+          const free = paperBelow(pState, samples[index], line.left, line.top + line.height, line.width, reach);
+          return free < reach ? free : null;
+        });
+
+    paragraph.look = { backgrounds: samples.map(([r, g, b]) => hex(r, g, b)), rgb: samples, color, uneven, density, tightBelow };
     return paragraph.look;
   } catch (err) {
     console.warn("Couleurs de la page illisibles, valeurs par défaut :", err);

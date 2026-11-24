@@ -11,7 +11,8 @@ import { toast } from "./toast.js";
 // fonctions, jamais pendant le chargement du graphe de modules.
 import { hideBubble, hideSelectionButton } from "./hover-translate.js";
 import { hideStatusBar } from "./status-bar.js";
-import { renderNativeTextLayer, renderOcrTextLayer, runOcr } from "./text-layer.js";
+import { renderNativeTextLayer, renderOcrTextLayer, runOcr, findImageRegions, recognizeRegions } from "./text-layer.js";
+import { showStatusBar } from "./status-bar.js";
 import { buildThumbnails, highlightActiveThumbnail } from "./thumbnails.js";
 import { queueOverlay, setFullDocTranslation } from "./full-doc-overlay.js";
 import { showHome, showReader } from "./home.js";
@@ -113,6 +114,36 @@ export async function openPdfFile(file) {
   }
 }
 
+// Lit, en arrière-plan, le texte contenu dans les images d'une page qui a
+// par ailleurs du texte natif. Le résultat est gardé pour la page.
+async function readImagesOfPage({ doc, page, num, pState, pdfCanvas, textLayerEl, cssWidth, scale, lang }) {
+  const stillThere = () => doc === state.pdfDoc && pState.canvas === pdfCanvas && textLayerEl.isConnected;
+  try {
+    const regions = await findImageRegions(page, pState.paragraphs, scale);
+    if (!regions.length) {
+      pState.imageOcr = [];
+      return;
+    }
+    const message = `Lecture du texte des images — page ${num}…`;
+    if (dom.engineStatus.hidden) showStatusBar(message, 30);
+    const found = await recognizeRegions(page, regions, lang);
+    if (dom.engineStatusText.textContent === message) hideStatusBar();
+    if (doc !== state.pdfDoc) return;
+    pState.imageOcr = found;
+    if (!found.length || !stillThere()) return;
+
+    renderOcrTextLayer(found, cssWidth, textLayerEl, lang, pState.paragraphs, pState.nativeCount);
+    // De nouveaux paragraphes : la traduction complète de la page est à refaire
+    // (celle du texte déjà traduit revient aussitôt, elle est en mémoire).
+    pState.translated = null;
+    pState.overlayLangKey = null;
+    if (state.fullDocTranslationEnabled) queueOverlay(num);
+  } catch (err) {
+    console.warn(`Images de la page ${num} non lues :`, err);
+    pState.imageOcr = [];
+  }
+}
+
 export async function openDocumentFromLibrary(id) {
   try {
     const meta = await getDocument(id);
@@ -210,6 +241,7 @@ export async function openViewer(startPage, { keepTranslations = false } = {}) {
       fresh.translated = old.translated;
       fresh.overlayLangKey = old.overlayLangKey;
       fresh.ocr = old.ocr;
+      fresh.imageOcr = old.imageOcr;
     });
   } else {
     hideStatusBar();
@@ -430,6 +462,47 @@ window.addEventListener(
   { passive: true }
 );
 
+// Téléphone : balayer la page pour la tourner (lecture page par page). Pas
+// en sélection libre (le doigt sert à sélectionner), ni si la page est
+// agrandie (le doigt sert à la déplacer).
+let swipe = null;
+dom.pagesScroll.addEventListener(
+  "touchstart",
+  (event) => {
+    swipe = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY, t: Date.now() } : null;
+  },
+  { passive: true }
+);
+dom.pagesScroll.addEventListener(
+  "touchend",
+  (event) => {
+    if (!swipe || !state.pdfDoc || state.readingMode !== "paged" || state.currentMode === "selection") return;
+    const touch = event.changedTouches[0];
+    const dx = touch.clientX - swipe.x;
+    const dy = touch.clientY - swipe.y;
+    const quick = Date.now() - swipe.t < 600;
+    swipe = null;
+    const zoomed = (window.visualViewport?.scale || 1) > 1.05 || dom.pagesScroll.scrollWidth > dom.pagesScroll.clientWidth + 4;
+    if (!quick || zoomed || Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+    goToPage(state.currentPage + (dx < 0 ? 1 : -1));
+  },
+  { passive: true }
+);
+
+// La barre du haut s'efface quand on descend dans le document et revient
+// dès qu'on remonte (effet visible sur téléphone uniquement, voir style.css).
+let lastScrollY = 0;
+window.addEventListener(
+  "scroll",
+  () => {
+    const y = window.scrollY;
+    if (Math.abs(y - lastScrollY) < 8) return;
+    document.body.classList.toggle("topbar-away", y > lastScrollY && y > 120);
+    lastScrollY = y;
+  },
+  { passive: true }
+);
+
 // ─── Rendu des pages ───────────────────────────────────────────────────
 
 export function getPageState(num) {
@@ -445,6 +518,8 @@ export function getPageState(num) {
       translated: null, // texte traduit de chaque paragraphe (indépendant du zoom)
       overlayLangKey: null,
       ocr: undefined, // paragraphes reconnus (pages scannées), en fractions de largeur
+      imageOcr: undefined, // idem pour le texte des images d'une page à texte natif
+      nativeCount: 0,
     });
   }
   return state.pageState.get(num);
@@ -575,12 +650,21 @@ async function renderPageIntoWrapper(num, wrapper) {
     if (isStale()) return;
     const hasNativeText = textContent.items.some((item) => item.str && item.str.trim());
 
+    let imagesPending = false;
     if (hasNativeText) {
       pState.paragraphs = renderNativeTextLayer(textContent, viewport, textLayerEl, lang, page);
+      pState.nativeCount = pState.paragraphs.length;
+      // Texte contenu dans les images de la page (figures, captures) : déjà
+      // lu → ajouté tout de suite ; sinon lu en arrière-plan, sans bloquer.
+      if (pState.imageOcr?.length) {
+        renderOcrTextLayer(pState.imageOcr, cssWidth, textLayerEl, lang, pState.paragraphs, pState.nativeCount);
+      } else if (pState.imageOcr === undefined) {
+        imagesPending = true;
+      }
     } else {
       // Page scannée : OCR une seule fois, puis réutilisé à chaque re-rendu.
       if (pState.ocr === undefined) {
-        const result = await runOcr(pdfCanvas, num);
+        const result = await runOcr(page, num);
         if (result !== null) pState.ocr = result;
         if (isStale()) return;
       }
@@ -592,6 +676,7 @@ async function renderPageIntoWrapper(num, wrapper) {
     pState.rendered = true;
     pState.renderToken = null;
     if (state.fullDocTranslationEnabled) queueOverlay(num);
+    if (imagesPending) readImagesOfPage({ doc, page, num, pState, pdfCanvas, textLayerEl, cssWidth, scale, lang });
   } catch (err) {
     if (isStale()) return;
     console.error(`Erreur de rendu de la page ${num} :`, err);

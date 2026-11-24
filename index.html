@@ -293,6 +293,7 @@
 
   <!-- La glose : la traduction, posée près du passage -->
   <div id="translation-bubble" class="gloss" role="status" aria-live="polite" hidden>
+    <span class="gloss-grip" aria-hidden="true"></span>
     <span class="gloss-caret" aria-hidden="true"></span>
     <p id="gloss-meta" class="gloss-meta"></p>
     <p id="gloss-source" class="gloss-source"></p>
@@ -307,6 +308,9 @@
       </button>
       <button id="gloss-speak-btn" class="gloss-btn" type="button" title="Écouter le texte d'origine">
         <svg class="icon" aria-hidden="true"><use href="#i-speak" /></svg><span>Écouter</span>
+      </button>
+      <button id="gloss-size-btn" class="gloss-btn gloss-size-btn" type="button" title="Agrandir ou réduire la bulle">
+        <span class="gloss-size-glyph" aria-hidden="true">A<small>a</small></span><span class="visually-hidden">Taille de la bulle</span>
       </button>
     </div>
   </div>

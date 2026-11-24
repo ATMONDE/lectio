@@ -16,6 +16,7 @@ import { renderShelf } from "./home.js";
 import { exportTranslatedPdf } from "./export-pdf.js";
 import { showInstallCard, isInstalled } from "./install.js";
 import { closeSidePanel } from "./side-panel.js";
+import { GLOSS_SIZES, getGlossSize, setGlossSize } from "./hover-translate.js";
 
 getSetting("ocrConfidenceThreshold", state.ocrConfidenceThreshold).then((value) => {
   state.ocrConfidenceThreshold = value;
@@ -56,6 +57,16 @@ export function renderSettingsPanel() {
           ).join("")}
         </div>
       </div>
+      <p class="settings-label">Taille de la bulle de traduction</p>
+      <fieldset class="segmented" id="gloss-size-group">
+        <legend class="visually-hidden">Taille de la bulle de traduction</legend>
+        <span class="seg-thumb" aria-hidden="true"></span>
+        ${GLOSS_SIZES.map(
+          (size) => `<label><input type="radio" name="gloss-size" value="${size.value}" ${
+            getGlossSize() === size.value ? "checked" : ""
+          } /><span>${size.label}</span></label>`
+        ).join("")}
+      </fieldset>
       <div class="settings-row">
         <div>
           <p class="settings-label">Teinter les pages du PDF</p>
@@ -163,6 +174,7 @@ export function renderSettingsPanel() {
       syncInk(swatch.dataset.ink);
     });
   });
+  initSegmented($("#gloss-size-group"), (size) => setGlossSize(size));
   $("#tint-toggle").addEventListener("change", (event) => setAppearance({ tint: event.target.checked }));
 
   // Lecture

@@ -16,6 +16,9 @@ import { showStatusBar, hideStatusBar } from "./status-bar.js";
 import { onWordEnter, onWordLeave, onWordActivate } from "./hover-translate.js";
 
 const measureCtx = document.createElement("canvas").getContext("2d");
+// Rapport entre la hauteur de ligne mesurée par Tesseract (x_size) et le
+// corps de police équivalent — étalonné sur des pages réelles.
+const OCR_SIZE_TO_FONT = 1;
 
 // ─── Texte natif ───────────────────────────────────────────────────────
 
@@ -284,19 +287,91 @@ function wordAt(text, offset) {
 // ─── OCR ───────────────────────────────────────────────────────────────
 
 const ocrCleanup = { timer: null };
+// La reconnaissance se fait sur un rendu dédié, plus fin que l'affichage :
+// sur un écran d'ordinateur, une page affichée fait ~900 px de large, trop
+// peu pour lire un petit corps de texte de façon fiable.
+const OCR_TARGET_WIDTH = 2000;
+const OCR_MAX_PIXELS = 7_000_000;
+
+async function renderPageForOcr(page) {
+  const native = page.getViewport({ scale: 1 });
+  let scale = OCR_TARGET_WIDTH / native.width;
+  scale = Math.min(scale, 4, Math.sqrt(OCR_MAX_PIXELS / (native.width * native.height)));
+  const viewport = page.getViewport({ scale });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.floor(viewport.width);
+  canvas.height = Math.floor(viewport.height);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvasContext: ctx, viewport }).promise;
+  return canvas;
+}
 
 /**
- * Reconnaît le texte d'une page scannée. Retourne des paragraphes dont les
- * coordonnées sont exprimées en fractions de la largeur de la page — ainsi
- * le résultat reste valable si la page est re-rendue à un autre zoom.
+ * Reconnaît le texte d'une page scannée (sans barre d'état : utilisé aussi
+ * par l'export PDF). Mesures en fractions de la largeur de la page.
  */
-export async function runOcr(pdfCanvas, pageNum) {
+export async function recognizePage(page, lang, onProgress) {
+  const canvas = await renderPageForOcr(page);
+  try {
+    return await recognizeCanvas(canvas, lang, onProgress);
+  } finally {
+    canvas.width = 0;
+  }
+}
+
+/**
+ * Reconnaît le texte contenu dans des zones d'image d'une page (figures,
+ * captures d'écran, encadrés scannés). `regions` : boîtes en fractions de la
+ * largeur de la page. Retourne des paragraphes dans le repère de la page.
+ */
+export async function recognizeRegions(page, regions, lang) {
+  if (!regions.length) return [];
+  const canvas = await renderPageForOcr(page);
+  const paragraphs = [];
+  try {
+    for (const region of regions) {
+      const crop = document.createElement("canvas");
+      crop.width = Math.max(1, Math.round(region.width * canvas.width));
+      crop.height = Math.max(1, Math.round(region.height * canvas.width));
+      crop
+        .getContext("2d")
+        .drawImage(canvas, Math.round(region.left * canvas.width), Math.round(region.top * canvas.width), crop.width, crop.height, 0, 0, crop.width, crop.height);
+      const found = await recognizeCanvas(crop, lang);
+      // Du repère de la zone (fractions de SA largeur) vers celui de la page.
+      const k = region.width;
+      found.forEach((paragraph) => {
+        paragraph.lines.forEach((line) => {
+          if (line.size) {
+            line.size *= k;
+            line.baseline = line.baseline * k + region.top;
+          }
+          line.words.forEach((word) => {
+            word.left = word.left * k + region.left;
+            word.top = word.top * k + region.top;
+            word.width *= k;
+            word.height *= k;
+          });
+        });
+        paragraphs.push(paragraph);
+      });
+      crop.width = 0;
+    }
+  } finally {
+    canvas.width = 0;
+  }
+  return paragraphs;
+}
+
+/** Reconnaissance d'une page scannée affichée, avec suivi dans la barre d'état. */
+export async function runOcr(page, pageNum) {
   clearTimeout(ocrCleanup.timer);
   showStatusBar(`Lecture de la page ${pageNum} (reconnaissance du texte)…`, 0);
 
   let paragraphs = [];
   try {
-    paragraphs = await recognizeCanvas(pdfCanvas, dom.sourceLangSelect.value, (progress) => {
+    paragraphs = await recognizePage(page, dom.sourceLangSelect.value, (progress) => {
       showStatusBar(`Lecture de la page ${pageNum} (reconnaissance du texte)… ${Math.round(progress)} %`, progress);
     });
   } catch (err) {
@@ -311,29 +386,93 @@ export async function runOcr(pdfCanvas, pageNum) {
     return [];
   }
   hideStatusBar();
-
-  const unit = pdfCanvas.width || 1;
-  paragraphs.forEach((paragraph) =>
-    paragraph.lines.forEach((line) =>
-      line.words.forEach((word) => {
-        word.left /= unit;
-        word.top /= unit;
-        word.width /= unit;
-        word.height /= unit;
-      })
-    )
-  );
   return paragraphs;
 }
 
-export function renderOcrTextLayer(ocrParagraphs, pageWidth, textLayerEl, lang, model = []) {
-  model.length = 0;
-  textLayerEl.textContent = "";
+// ─── Images contenant du texte, dans une page qui a aussi du texte natif ──
 
-  ocrParagraphs.forEach((paragraph, pIndex) => {
+/**
+ * Repère les images de la page (figures, captures, encadrés scannés) qui ne
+ * sont pas déjà couvertes par du texte natif. Retourne leurs boîtes en
+ * fractions de la largeur de la page.
+ */
+export async function findImageRegions(page, model, scale = 1) {
+  const OPS = pdfjsLib.OPS;
+  const viewport = page.getViewport({ scale: 1 });
+  const { fnArray, argsArray } = await page.getOperatorList();
+  const multiply = (m, n) => pdfjsLib.Util.transform(m, n);
+  const stack = [];
+  let ctm = [1, 0, 0, 1, 0, 0];
+  const boxes = [];
+
+  for (let i = 0; i < fnArray.length; i += 1) {
+    const fn = fnArray[i];
+    if (fn === OPS.save) stack.push(ctm);
+    else if (fn === OPS.restore) ctm = stack.pop() || ctm;
+    else if (fn === OPS.transform) ctm = multiply(ctm, argsArray[i]);
+    else if (fn === OPS.paintFormXObjectBegin) {
+      stack.push(ctm);
+      if (Array.isArray(argsArray[i]?.[0])) ctm = multiply(ctm, argsArray[i][0]);
+    } else if (fn === OPS.paintFormXObjectEnd) ctm = stack.pop() || ctm;
+    else if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject || fn === OPS.paintJpegXObject) {
+      // Une image occupe le carré unité de son repère.
+      const m = multiply(viewport.transform, ctm);
+      const xs = [m[4], m[4] + m[0], m[4] + m[2], m[4] + m[0] + m[2]];
+      const ys = [m[5], m[5] + m[1], m[5] + m[3], m[5] + m[1] + m[3]];
+      const left = Math.max(0, Math.min(...xs));
+      const top = Math.max(0, Math.min(...ys));
+      const right = Math.min(viewport.width, Math.max(...xs));
+      const bottom = Math.min(viewport.height, Math.max(...ys));
+      if (right - left > 90 && bottom - top > 40) boxes.push({ left, top, right, bottom });
+    }
+  }
+
+  // `model` est exprimé à l'échelle d'affichage : on le ramène à l'échelle 1.
+  const nativeLines = model.flatMap((paragraph) => paragraph.lines).map((line) => ({
+    x: (line.left + line.width / 2) / scale,
+    y: (line.top + line.height / 2) / scale,
+  }));
+
+  return boxes
+    .filter((box) => {
+      // Au moins ~3 % de la page : en dessous, c'est une puce ou un logo.
+      if ((box.right - box.left) * (box.bottom - box.top) < viewport.width * viewport.height * 0.03) return false;
+      // Du texte natif déjà posé dessus (PDF scanné « cherchable ») : rien à faire.
+      const covered = nativeLines.filter((p) => p.x > box.left && p.x < box.right && p.y > box.top && p.y < box.bottom).length;
+      return covered < 2;
+    })
+    .slice(0, 6)
+    .map((box) => ({
+      left: box.left / viewport.width,
+      top: box.top / viewport.width,
+      width: (box.right - box.left) / viewport.width,
+      height: (box.bottom - box.top) / viewport.width,
+    }));
+}
+
+// ─── Couche de mots issue de l'OCR ─────────────────────────────────────
+
+/**
+ * Ajoute à la couche les mots reconnus par OCR. Sur une page scannée, ils
+ * constituent toute la couche ; sur une page mixte, ils s'ajoutent après le
+ * texte natif (`keep` = nombre de paragraphes natifs à conserver).
+ */
+export function renderOcrTextLayer(ocrParagraphs, pageWidth, textLayerEl, lang, model = [], keep = 0) {
+  model.length = keep;
+  textLayerEl.querySelectorAll('.text-block[data-source="ocr"]').forEach((span) => span.remove());
+
+  // Corps « courant » de la page : les lignes dont le corps en est proche y
+  // sont ramenées, pour que la traduction n'ait pas une taille différente à
+  // chaque ligne.
+  const sizes = ocrParagraphs.flatMap((p) => p.lines.map((line) => line.size).filter(Boolean)).sort((a, b) => a - b);
+  const bodySize = sizes[Math.floor(sizes.length / 2)] || 0;
+
+  ocrParagraphs.forEach((paragraph, index) => {
+    const pIndex = keep + index;
     const text = paragraph.lines.map((line) => line.words.map((w) => w.text).join(" ")).join(" ");
     const sentences = splitIntoSentencesWithOffsets(text, lang);
     const lineBoxes = [];
+    let exact = true;
     let cursor = 0;
 
     paragraph.lines.forEach((line) => {
@@ -374,15 +513,36 @@ export function renderOcrTextLayer(ocrParagraphs, pageWidth, textLayerEl, lang, 
         cursor += word.text.length + 1;
       });
 
-      lineBoxes.push({ left, top, width: right - left, height: bottom - top });
+      if (line.size && line.baseline) {
+        // Même convention que le texte natif : la boîte va du haut du corps
+        // à la ligne de base.
+        let size = line.size;
+        if (bodySize && Math.abs(size - bodySize) / bodySize < 0.2) size = bodySize;
+        const fontSize = size * OCR_SIZE_TO_FONT * pageWidth;
+        lineBoxes.push({ left, top: line.baseline * pageWidth - fontSize, width: right - left, height: fontSize });
+      } else {
+        exact = false;
+        lineBoxes.push({ left, top, width: right - left, height: bottom - top });
+      }
     });
 
-    model.push({ text, sentences, lines: lineBoxes, kind: "serif", bold: false, italic: false, justified: false, scanned: true });
+    model.push({
+      text,
+      sentences,
+      lines: lineBoxes,
+      kind: "serif",
+      bold: false,
+      italic: false,
+      justified: isJustified(lineBoxes),
+      scanned: true,
+      // `exact` : corps et ligne de base connus (sinon, simple boîte des mots).
+      exact,
+    });
   });
 
-  // Après correction d'un mot, on reconstruit la couche : le texte des
-  // phrases et paragraphes doit refléter la correction.
-  textLayerEl._rebuild = () => renderOcrTextLayer(ocrParagraphs, pageWidth, textLayerEl, lang, model);
+  // Après correction d'un mot, on reconstruit : le texte des phrases et
+  // paragraphes doit refléter la correction.
+  textLayerEl._rebuild = () => renderOcrTextLayer(ocrParagraphs, pageWidth, textLayerEl, lang, model, keep);
   finishLayer(textLayerEl, model);
   return model;
 }
@@ -469,8 +629,11 @@ function bindTextLayer(textLayerEl) {
     if (wordOf(event)) onWordLeave();
   });
   textLayerEl.addEventListener("click", (event) => {
-    const span = wordOf(event);
-    if (!span || state.currentMode === "selection") return;
+    if (state.currentMode === "selection") return;
+    // Au doigt, on tombe souvent entre deux mots ou juste à côté : on prend
+    // alors le mot le plus proche, s'il est vraiment tout près.
+    const span = wordOf(event) || nearestWord(textLayerEl, event.clientX, event.clientY);
+    if (!span) return;
     event.stopPropagation(); // ne pas déclencher le clic global qui ferme la glose
     onWordActivate(span);
   });
@@ -501,6 +664,23 @@ function bindTextLayer(textLayerEl) {
       target.focus();
     }
   });
+}
+
+function nearestWord(textLayerEl, x, y) {
+  const reach = window.matchMedia("(pointer: coarse)").matches ? 22 : 10;
+  let best = null;
+  let bestDistance = reach;
+  textLayerEl.querySelectorAll(".text-block").forEach((span) => {
+    const rect = span.getBoundingClientRect();
+    const dx = Math.max(rect.left - x, 0, x - rect.right);
+    const dy = Math.max(rect.top - y, 0, y - rect.bottom);
+    const distance = Math.hypot(dx, dy);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = span;
+    }
+  });
+  return best;
 }
 
 /** Texte à traduire pour un mot donné, selon le mode courant. */

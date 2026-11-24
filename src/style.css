@@ -47,6 +47,7 @@
   --radius-m: 10px;
   --radius-l: 16px;
   --topbar-h: 56px;
+  --gloss-scale: 1; /* taille de la bulle de traduction, réglable */
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -1417,7 +1418,7 @@ body[data-view="home"] .status-pill {
   z-index: 35;
   width: max-content;
   min-width: 150px;
-  max-width: min(360px, calc(100vw - 24px));
+  max-width: min(calc(360px * var(--gloss-scale)), calc(100vw - 24px));
   padding: 12px 14px 10px 17px;
   border: 1px solid var(--rule);
   border-radius: 4px 12px 12px 4px;
@@ -1466,7 +1467,7 @@ body[data-view="home"] .status-pill {
   overflow: hidden;
   margin-top: 5px;
   font-family: var(--serif);
-  font-size: 14px;
+  font-size: calc(14px * var(--gloss-scale));
   font-style: italic;
   line-height: 1.35;
   color: var(--text-muted);
@@ -1478,7 +1479,7 @@ body[data-view="home"] .status-pill {
   margin-top: 4px;
   overflow-y: auto;
   font-family: var(--serif);
-  font-size: 18.5px;
+  font-size: calc(18.5px * var(--gloss-scale));
   line-height: 1.38;
   color: var(--text);
   overflow-wrap: anywhere;
@@ -1488,7 +1489,7 @@ body[data-view="home"] .status-pill {
   padding-top: 7px;
   border-top: 1px dashed var(--rule);
   font-family: var(--serif);
-  font-size: 14.5px;
+  font-size: calc(14.5px * var(--gloss-scale));
   line-height: 1.4;
   color: var(--text-muted);
 }
@@ -1547,6 +1548,20 @@ body[data-view="home"] .status-pill {
 .gloss-btn:hover:not(:disabled) {
   background: var(--accent-wash);
   color: var(--accent-strong);
+}
+.gloss-size-btn {
+  margin-left: auto;
+}
+.gloss-size-glyph {
+  font-family: var(--serif);
+  font-size: 17px;
+  line-height: 1;
+}
+.gloss-size-glyph small {
+  font-size: 12px;
+}
+.gloss-grip {
+  display: none;
 }
 .gloss-btn.is-done {
   color: var(--accent-strong);
@@ -2348,6 +2363,32 @@ body[data-view="reader"] .install-card {
   }
   .gloss-caret {
     display: none;
+  }
+  /* Poignée : la feuille se ferme en la tirant vers le bas. */
+  .gloss-grip {
+    display: block;
+    width: 36px;
+    height: 4px;
+    margin: -4px auto 8px;
+    border-radius: 99px;
+    background: var(--rule-strong);
+    opacity: 0.45;
+  }
+  .gloss {
+    max-height: 62dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .gloss-text {
+    max-height: none;
+  }
+  /* En lecture, la barre du haut s'efface quand on descend et revient dès
+     qu'on remonte : plus de place pour la page. */
+  .topbar {
+    transition: transform 0.28s var(--ease-out), border-color 0.2s;
+  }
+  body.topbar-away[data-view="reader"] .topbar {
+    transform: translateY(-102%);
   }
   .gloss-btn {
     min-height: 38px;

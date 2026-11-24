@@ -10,8 +10,7 @@
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { LANGUAGES, translateLongText, loadEngine, isEngineReady, friendlyTranslationError } from "./translate.js";
-import { recognizeCanvas } from "./ocr.js";
-import { buildPageModel, renderOcrTextLayer } from "./text-layer.js";
+import { buildPageModel, renderOcrTextLayer, recognizePage, recognizeRegions, findImageRegions } from "./text-layer.js";
 import { composeParagraph, paintParagraph, pageGeometry, ensureFonts } from "./full-doc-overlay.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
 import { toast } from "./toast.js";
@@ -113,21 +112,11 @@ async function exportPage(doc, num, sourceLang, targetLang, writer) {
   let model;
   if (textContent.items.some((item) => item.str && item.str.trim())) {
     model = buildPageModel(textContent, viewport, sourceLang, page);
+    // Texte des images de la page (figures, captures d'écran…).
+    const images = live?.imageOcr ?? (await recognizeRegions(page, await findImageRegions(page, model, scale), sourceLang));
+    if (images.length) renderOcrTextLayer(images, canvas.width, document.createElement("div"), sourceLang, model, model.length);
   } else {
-    let ocr = live?.ocr;
-    if (!ocr) {
-      ocr = await recognizeCanvas(canvas, sourceLang);
-      ocr.forEach((paragraph) =>
-        paragraph.lines.forEach((line) =>
-          line.words.forEach((word) => {
-            word.left /= canvas.width;
-            word.top /= canvas.width;
-            word.width /= canvas.width;
-            word.height /= canvas.width;
-          })
-        )
-      );
-    }
+    const ocr = live?.ocr ?? (await recognizePage(page, sourceLang));
     model = ocr.length ? renderOcrTextLayer(ocr, canvas.width, document.createElement("div"), sourceLang) : [];
   }
 

@@ -160,6 +160,37 @@ Corrige au passage la note du 10/09 : depuis iOS 16.4, Chrome et Edge sur iPhone
 
 `CACHE_VERSION` passe à `lectio-shell-v6`.
 
+## Bulle réglable, texte dans les images, confort sur téléphone — le 24/11/2026 (suite)
+
+### Bulle de traduction réglable
+
+Trois tailles (normale, grande, très grande), mémorisées : bouton « Aa » dans la bulle, et Réglages → Apparence. La taille agit sur le texte comme sur la largeur de la bulle (`--gloss-scale`).
+
+### Texte dans les images et pages scannées
+
+- **Images à l'intérieur d'une page de texte** (figures, captures d'écran, affiches) : jusqu'ici, seules les pages sans aucun texte natif passaient par l'OCR. `findImageRegions()` relit maintenant la liste des opérations de la page pour situer ses images ; celles qui occupent au moins 3 % de la page et ne portent pas déjà du texte natif sont lues en arrière-plan (`recognizeRegions`, ≈ 1 s par image), et leurs mots rejoignent la couche de texte : glose, « Tout traduire » et export les traitent comme le reste.
+- **Reconnaissance sur un rendu dédié** de ≈ 2000 px de large, au lieu du canvas d'affichage (≈ 900 px sur ordinateur, trop peu pour un petit corps).
+- **Corps et ligne de base réels** : on lit dans la sortie de Tesseract le corps (`x_size`) et la ligne de base de chaque ligne, au lieu de la boîte des mots dont la hauteur varie d'un mot à l'autre. Les lignes au corps proche du corps courant de la page y sont ramenées. Tailles retrouvées à ≈ 2 % de l'original sur les pages de test.
+- **Gras sur un scan** : un paragraphe dont l'encre est nettement plus dense (× 1,4) que le reste de la page est composé en gras.
+- **Bruit écarté** : paragraphes de confiance moyenne < 48 (photos, taches), signes isolés peu sûrs, et puces ou pictogrammes lus comme « ® », « @ », « • » — les garder ferait masquer le dessin d'origine.
+- Un net changement de corps entre deux lignes ouvre un nouveau paragraphe (Tesseract colle parfois un titre à la ligne suivante).
+
+### Mise en forme de « Tout traduire »
+
+- **Centrage** : titres, sous-titres et légendes centrés restent centrés (axe de chaque ligne conservé).
+- **Respect des images et des cadres** : avant d'ajouter une ligne sous un paragraphe, on vérifie sur la page elle-même que la place est bien du papier vide (`paperBelow`) — plus seulement l'absence de texte. Sinon, le corps est réduit. Le cache d'une ligne s'arrête aussi avant un trait ou un cadre placé juste dessous.
+
+### Téléphone
+
+- **Toucher sans viser** : un tap entre deux mots ou juste à côté prend le mot le plus proche (22 px au doigt, 10 px à la souris).
+- **Balayer pour tourner la page** (lecture page par page, hors sélection libre et hors page agrandie).
+- **La barre du haut s'efface** quand on descend, revient dès qu'on remonte.
+- **La bulle** est une feuille qu'on ferme en la tirant vers le bas ; si le mot touché se retrouve dessous, la page remonte pour le garder visible.
+
+Vérification : tests automatisés des gestes en émulation tactile, et documents réels (texte + image, scan) avec le vrai modèle et le vrai OCR. **Non testé sur un téléphone physique** — le ressenti des gestes est à confirmer en main.
+
+`CACHE_VERSION` passe à `lectio-shell-v7`.
+
 ## En-têtes de sécurité HTTP (`vercel.json`) — le 10/09/2026
 
 Suite à une fausse alerte ("le site refuse de s'ouvrir pour mes amis", en réalité l'authentification Vercel — voir plus bas — puis un souci réseau du côté de l'ami, sans rapport avec notre code) : demande explicite de vérifier que "toutes les normes de sécurité" sont respectées.

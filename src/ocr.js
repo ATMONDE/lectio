@@ -41,19 +41,26 @@ function getWorker(lang) {
   return workerPromise;
 }
 
+// En dessous de cette confiance moyenne, un « paragraphe » reconnu est
+// presque toujours du bruit (photo, logo, tache) : on ne le garde pas, pour
+// ne pas afficher ni traduire du texte inventé.
+const MIN_PARAGRAPH_CONFIDENCE = 48;
+
 /**
- * Lance l'OCR sur un canvas déjà rendu (une page PDF) et retourne une
- * structure simple : un tableau de paragraphes, chacun avec ses lignes et
- * ses mots (texte, position en pixels du canvas, confiance 0-100).
+ * Lance l'OCR sur un canvas et retourne ses paragraphes : lignes, mots
+ * (texte, boîte, confiance 0-100), corps et ligne de base de chaque ligne.
+ * Toutes les mesures sont en FRACTIONS DE LA LARGEUR du canvas : le résultat
+ * reste valable quelle que soit la taille d'affichage de la page.
  */
 export function recognizeCanvas(canvas, sourceLang, onProgress) {
   const lang = TESSERACT_LANG[sourceLang] ?? "eng";
+  const unit = canvas.width || 1;
   const job = chain.then(async () => {
     const worker = await getWorker(lang);
     progressListener = onProgress;
     try {
       const { data } = await worker.recognize(canvas, {}, { text: true, hocr: true });
-      return parseHocr(data.hocr || "");
+      return parseHocr(data.hocr || "", unit);
     } finally {
       progressListener = null;
     }
@@ -62,15 +69,17 @@ export function recognizeCanvas(canvas, sourceLang, onProgress) {
   return job;
 }
 
-function parseHocr(hocrHtml) {
+function parseHocr(hocrHtml, unit) {
   if (!hocrHtml) return [];
   const doc = new DOMParser().parseFromString(hocrHtml, "text/html");
   const paragraphs = [];
 
   doc.querySelectorAll(".ocr_par").forEach((parEl) => {
     const lines = [];
+    let confidenceSum = 0;
+    let wordCount = 0;
 
-    parEl.querySelectorAll(".ocr_line").forEach((lineEl) => {
+    parEl.querySelectorAll(".ocr_line, .ocr_header, .ocr_caption, .ocr_textfloat").forEach((lineEl) => {
       const words = [];
 
       lineEl.querySelectorAll(".ocrx_word").forEach((wordEl) => {
@@ -81,20 +90,48 @@ function parseHocr(hocrHtml) {
         if (!bboxMatch || !text) return;
 
         const [, x0, y0, x1, y1] = bboxMatch.map(Number);
-        words.push({
-          text,
-          confidence: confMatch ? Number(confMatch[1]) : 0,
-          left: x0,
-          top: y0,
-          width: x1 - x0,
-          height: y1 - y0,
-        });
+        const confidence = confMatch ? Number(confMatch[1]) : 0;
+        // Un signe isolé et peu sûr (trait, tache prise pour une lettre) : bruit.
+        if (confidence < 35 && !/[\p{L}\p{N}]{2,}/u.test(text)) return;
+        // Puce, pictogramme ou logo lu comme un caractère (« ® », « @ », « • ») :
+        // ce n'est pas du texte, et le laisser ferait masquer le dessin d'origine.
+        if (/^[®©@•·*°¢§¤¥£|_~^<>«»=+#]+$/u.test(text)) return;
+        words.push({ text, confidence, left: x0 / unit, top: y0 / unit, width: (x1 - x0) / unit, height: (y1 - y0) / unit });
+        confidenceSum += confidence;
+        wordCount += 1;
       });
+      if (!words.length) return;
 
-      if (words.length) lines.push({ words });
+      // Tesseract donne aussi, par ligne, le corps du texte (x_size) et la
+      // position de sa ligne de base : bien plus régulier que la boîte des
+      // mots, dont la hauteur change selon qu'ils ont des hampes ou des
+      // jambages (« on » est moins haut que « glyph »).
+      const title = lineEl.getAttribute("title") || "";
+      const lineBox = /bbox (\d+) (\d+) (\d+) (\d+)/.exec(title);
+      const baseline = /baseline (-?[\d.]+) (-?[\d.]+)/.exec(title);
+      const size = /x_size ([\d.]+)/.exec(title);
+      const line = { words };
+      if (lineBox && baseline && size && Number(size[1]) > 4) {
+        line.size = Number(size[1]) / unit;
+        line.baseline = (Number(lineBox[4]) + Number(baseline[2])) / unit;
+      }
+      lines.push(line);
     });
 
-    if (lines.length) paragraphs.push({ lines });
+    if (!lines.length || confidenceSum / wordCount < MIN_PARAGRAPH_CONFIDENCE) return;
+    // Tesseract réunit parfois un titre et la ligne qui le suit : un net
+    // changement de corps d'une ligne à l'autre ouvre un nouveau paragraphe.
+    let current = [];
+    lines.forEach((line, i) => {
+      const previous = lines[i - 1];
+      const jump = previous?.size && line.size && Math.abs(line.size - previous.size) / Math.max(line.size, previous.size) > 0.2;
+      if (jump && current.length) {
+        paragraphs.push({ lines: current });
+        current = [];
+      }
+      current.push(line);
+    });
+    paragraphs.push({ lines: current });
   });
 
   return paragraphs;

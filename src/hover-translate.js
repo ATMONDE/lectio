@@ -203,6 +203,7 @@ function positionBubble() {
   if (!anchor || narrowScreen.matches) {
     dom.bubble.style.left = "";
     dom.bubble.style.top = "";
+    revealAnchorAboveSheet();
     return;
   }
   const rect = anchor.getBoundingClientRect();
@@ -222,6 +223,20 @@ function positionBubble() {
   dom.bubble.style.left = `${left}px`;
   dom.bubble.style.top = `${Math.max(topbar + 4, top)}px`;
   dom.bubble.style.setProperty("--caret-x", `${clamp(anchorX - left, 16, bubbleWidth - 16)}px`);
+}
+
+// Sur téléphone, la bulle est une feuille en bas d'écran : si le passage
+// touché se retrouve dessous, on fait remonter la page pour qu'il reste
+// visible juste au-dessus.
+function revealAnchorAboveSheet() {
+  if (!anchor || dom.bubble.hidden) return;
+  requestAnimationFrame(() => {
+    if (!anchor || dom.bubble.hidden) return;
+    const sheetTop = dom.bubble.getBoundingClientRect().top;
+    const rect = anchor.getBoundingClientRect();
+    const hidden = rect.bottom - (sheetTop - 14);
+    if (hidden > 0) window.scrollBy({ top: hidden + 10, behavior: "smooth" });
+  });
 }
 
 function showBubble() {
@@ -412,4 +427,68 @@ dom.bubbleSpeakBtn.addEventListener("click", () => {
   utterance.lang = SPEECH_LANG[state.lastTranslation.sourceLang] || state.lastTranslation.sourceLang;
   utterance.rate = 0.95;
   window.speechSynthesis.speak(utterance);
+});
+
+// ─── Taille de la bulle ────────────────────────────────────────────────
+// Trois tailles, mémorisées : normale, grande, très grande. Réglable depuis
+// la bulle elle-même (bouton « Aa ») et depuis les Réglages.
+export const GLOSS_SIZES = [
+  { value: "1", label: "Normale" },
+  { value: "1.25", label: "Grande" },
+  { value: "1.55", label: "Très grande" },
+];
+
+export function getGlossSize() {
+  try {
+    const saved = localStorage.getItem("lectio:gloss-size");
+    if (GLOSS_SIZES.some((size) => size.value === saved)) return saved;
+  } catch {
+    // stockage indisponible
+  }
+  return "1";
+}
+
+export function setGlossSize(value) {
+  document.documentElement.style.setProperty("--gloss-scale", value);
+  try {
+    localStorage.setItem("lectio:gloss-size", value);
+  } catch {
+    // non bloquant
+  }
+  if (!dom.bubble.hidden) positionBubble();
+}
+
+setGlossSize(getGlossSize());
+
+dom.bubbleSizeBtn.addEventListener("click", () => {
+  const index = GLOSS_SIZES.findIndex((size) => size.value === getGlossSize());
+  const next = GLOSS_SIZES[(index + 1) % GLOSS_SIZES.length];
+  setGlossSize(next.value);
+  toast(`Taille de la bulle : ${next.label.toLowerCase()}`, { duration: 1400 });
+});
+
+// ─── Téléphone : la feuille se ferme en la tirant vers le bas ──────────
+let dragStartY = null;
+dom.bubble.addEventListener(
+  "touchstart",
+  (event) => {
+    dragStartY = narrowScreen.matches && dom.bubble.scrollTop <= 0 && event.touches.length === 1 ? event.touches[0].clientY : null;
+  },
+  { passive: true }
+);
+dom.bubble.addEventListener(
+  "touchmove",
+  (event) => {
+    if (dragStartY === null) return;
+    const dy = event.touches[0].clientY - dragStartY;
+    if (dy > 0) dom.bubble.style.transform = `translateY(${dy}px)`;
+  },
+  { passive: true }
+);
+dom.bubble.addEventListener("touchend", (event) => {
+  if (dragStartY === null) return;
+  const dy = event.changedTouches[0].clientY - dragStartY;
+  dragStartY = null;
+  dom.bubble.style.transform = "";
+  if (dy > 70) hideBubble();
 });
