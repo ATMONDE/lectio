@@ -78,6 +78,6 @@ Refonte complète le 24/11/2026 — voir « Refonte de l'interface » dans `docs
 
 Lectio est conçu et développé par **Mamadou Djouldé DIALLO**.
 
-© 2026 Mamadou Djouldé DIALLO. Tous droits réservés — voir [`LICENSE`](LICENSE). Les versions publiées avant le 24/11/2026 l'avaient été sous licence MIT.
+© 2026 Mamadou Djouldé DIALLO — logiciel libre sous licence **GNU AGPL 3.0 ou ultérieure** : voir [`LICENSE`](LICENSE) et [`NOTICE.md`](NOTICE.md). Chacun peut utiliser, étudier, modifier et redistribuer Lectio ; toute version modifiée, y compris proposée en ligne comme service, doit rester sous la même licence, publier son code source et conserver la mention de l'auteur.
 
 Les composants tiers (pdf.js, Tesseract.js, Motion, transformers.js, modèles OPUS-MT, polices) restent sous leurs propres licences : voir [`vendor/LICENCES-TIERS.md`](vendor/LICENCES-TIERS.md).

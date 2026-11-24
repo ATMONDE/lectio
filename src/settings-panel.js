@@ -154,7 +154,7 @@ export function renderSettingsPanel() {
       <p class="settings-hint">Une icône, sa propre fenêtre, et la lecture même sans connexion.</p>
       <button type="button" id="settings-shortcuts-btn" class="link-btn">${icon("keyboard")} Raccourcis clavier</button>
       <button type="button" id="settings-legal-btn" class="link-btn">Mentions et crédits</button>
-      <p class="settings-credit">Conçu et développé par Mamadou Djouldé DIALLO.<br />© 2026 Mamadou Djouldé DIALLO. Tous droits réservés.</p>
+      <p class="settings-credit">Conçu et développé par Mamadou Djouldé DIALLO.<br />© 2026 Mamadou Djouldé DIALLO — logiciel libre, licence AGPL 3.0.</p>
     </section>
   `;
   dom.sidePanelBody.append(...root.children);

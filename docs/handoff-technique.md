@@ -191,6 +191,14 @@ Vérification : tests automatisés des gestes en émulation tactile, et document
 
 `CACHE_VERSION` passe à `lectio-shell-v7`.
 
+## Licence AGPL 3.0 — le 24/11/2026 (décision finale)
+
+Après discussion (« open source ou fermé ? »), l'auteur retient l'**AGPL-3.0-or-later**, qui remplace le « tous droits réservés » adopté quelques heures plus tôt (section suivante, conservée pour l'historique).
+
+Raisons : le code d'une application 100 % côté client est de toute façon envoyé à chaque visiteur — le fermer ne le cache pas ; l'ouverture rend vérifiable la promesse « rien ne quitte ton appareil » ; et, contrairement à MIT, l'AGPL oblige quiconque modifie Lectio et le met en ligne à publier ses modifications sous la même licence, en conservant la mention de l'auteur. L'auteur, seul titulaire des droits, reste libre de proposer d'autres conditions plus tard.
+
+Concrètement : `LICENSE` contient le texte officiel de l'AGPL 3.0, `NOTICE.md` l'avis de droit d'auteur et l'historique des licences ; le pied de page et la fenêtre « Mentions et crédits » affichent l'auteur, la licence et un lien vers le code source (l'AGPL demande que les utilisateurs d'une version en ligne puissent l'obtenir). Les licences des composants tiers (Apache 2.0, MIT, CC BY 4.0, OFL) sont compatibles avec cette distribution. `CACHE_VERSION` passe à `lectio-shell-v9`.
+
 ## Mentions, auteur et licence — le 24/11/2026 (suite)
 
 Décision de l'auteur : le site affiche « Conçu et développé par Mamadou Djouldé DIALLO — © 2026, tous droits réservés » (pied de l'accueil, bas des Réglages), et le dépôt passe de la licence MIT à « tous droits réservés » (`LICENSE`). Conséquence à connaître : les versions publiées avant ce jour restent sous MIT pour ceux qui les avaient déjà récupérées.

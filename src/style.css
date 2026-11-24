@@ -973,6 +973,11 @@ main {
 .home-foot-credit {
   line-height: 1.6;
 }
+.home-foot-credit a,
+.legal a {
+  color: var(--accent-strong);
+  text-underline-offset: 3px;
+}
 .home-foot-credit strong {
   font-family: var(--serif);
   font-size: 15px;
