@@ -5,11 +5,13 @@ import { animate, spring } from "./fx.js";
 import { renderLibraryPanel } from "./library-panel.js";
 import { renderHighlightsPanel } from "./highlights-panel.js";
 import { renderSettingsPanel } from "./settings-panel.js";
+import { renderSearchPanel } from "./search-panel.js";
 
 const PANELS = {
   library: { title: "Bibliothèque", render: renderLibraryPanel },
   highlights: { title: "Carnet", render: renderHighlightsPanel },
   settings: { title: "Réglages", render: renderSettingsPanel },
+  search: { title: "Rechercher", render: renderSearchPanel },
 };
 const narrowScreen = window.matchMedia("(max-width: 720px)");
 
@@ -21,6 +23,7 @@ dom.scrim.addEventListener("click", closeSidePanel);
 dom.libraryBtn.addEventListener("click", () => toggleSidePanel("library"));
 dom.highlightsBtn.addEventListener("click", () => toggleSidePanel("highlights"));
 dom.settingsBtn.addEventListener("click", () => toggleSidePanel("settings"));
+dom.searchBtn.addEventListener("click", () => toggleSidePanel("search"));
 
 export function isSidePanelOpen() {
   return openKind !== null;

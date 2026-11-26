@@ -5,7 +5,7 @@
 // Appelé uniquement pour les pages sans texte natif (scans, images) — voir
 // renderOcrTextLayer() dans text-layer.js.
 
-const TESSERACT_LANG = { en: "eng", fr: "fra", es: "spa", de: "deu" };
+const TESSERACT_LANG = { en: "eng", fr: "fra", es: "spa", de: "deu", it: "ita", nl: "nld", ru: "rus" };
 
 // Un seul worker Tesseract par langue, gardé en vie entre deux pages :
 // en créer un par page (comportement d'avant) rechargeait le moteur et les

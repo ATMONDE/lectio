@@ -11,6 +11,9 @@ Pensé pour la lecture d'articles, de cours et de documents dans une langue étr
 - **Le pupitre** (accueil) : un spécimen manipulable qui montre le produit sans rien installer, et **l'étagère** — tes documents avec leur couverture, un signet dont la longueur indique où tu en es, reprise à la bonne page
 - Import par bouton, **glisser-déposer** n'importe où, ou « Ouvrir avec Lectio » une fois l'app installée ; un même fichier rouvert ne crée pas de doublon
 - Lecture page par page ou en défilement continu, **zoom**, miniatures, rendu net sur écrans haute densité, pages libérées de la mémoire quand elles s'éloignent (longs documents)
+- **7 langues** : anglais, français, espagnol, allemand, italien, néerlandais, russe — traduisibles entre elles, en direct quand un modèle existe pour la paire (ex. espagnol → allemand), sinon via l'anglais
+- **Langue du document détectée** à l'ouverture (et mémorisée par document ; un choix manuel prime)
+- **Recherche dans le document** (Ctrl+F ou /), insensible aux accents et aux majuscules, pages scannées comprises, et **sommaire** du PDF quand il en a un
 - **Le sens avant le mot** : un mot est traduit *dans le sens de sa phrase* (« bank » → *bord* au bord d'une rivière, *banque* au guichet), et la glose montre la phrase traduite avec le mot repéré
 - **La glose** : traduction d'un mot, d'une phrase, d'un paragraphe (survol / tap / clavier) ou d'une sélection libre ; le passage entier s'allume, la glose suit le défilement et ne sort jamais de l'écran ; sur téléphone, c'est une feuille posée au-dessus de la réglette. Actions : garder, copier, écouter la prononciation
 - **Tout traduire** : sur-couche non destructive, traduite par paragraphe et recomposée dans la forme de l'original — police, gras, italique, couleur d'encre, justification — avec un cache assorti au papier (bords estompés sur les scans) ; les pages suivantes sont préparées en avance
@@ -62,7 +65,7 @@ Le détail complet des décisions (y compris l'historique des deux mises à jour
 
 À la première traduction (ou via le bouton "Activer la traduction"), un modèle se télécharge une fois puis reste en cache — une barre de progression l'indique.
 
-Langues disponibles pour l'instant : anglais, français, espagnol, allemand (dans les deux sens). D'autres seront ajoutées au fur et à mesure qu'elles sont vérifiées — voir `docs/handoff-technique.md`.
+Langues disponibles : anglais, français, espagnol, allemand, italien, néerlandais, russe — chaque modèle a été vérifié avant d'être ajouté (voir `docs/handoff-technique.md`).
 
 ## Déploiement
 

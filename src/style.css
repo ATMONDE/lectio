@@ -1878,6 +1878,104 @@ body[data-view="home"] .status-pill {
   color: var(--danger);
 }
 
+/* Recherche et sommaire */
+.search-form {
+  position: sticky;
+  top: -18px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -18px -22px 0;
+  padding: 14px 22px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--rule);
+  color: var(--text-muted);
+}
+.search-form input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-m);
+  background: var(--page);
+  font-size: 16px; /* 16 px : pas de zoom automatique sur iPhone */
+}
+.search-form input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+.search-status {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.search-hit {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 10px;
+  padding: 9px 8px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  text-align: left;
+}
+.search-hit:hover,
+.search-hit:focus-visible {
+  background: var(--accent-wash);
+}
+.search-hit-page {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--accent-strong);
+}
+.search-hit-text {
+  font-family: var(--serif);
+  font-size: 14.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.search-hit-text mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: var(--lit);
+  color: inherit;
+  font-weight: 600;
+}
+.outline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.outline-item {
+  display: block;
+  width: 100%;
+  padding: 8px 8px 8px calc(8px + var(--depth, 0) * 16px);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  font-family: var(--serif);
+  font-size: 15px;
+  line-height: 1.35;
+  text-align: left;
+}
+.outline-item:hover,
+.outline-item:focus-visible {
+  background: var(--accent-wash);
+}
+.text-block.is-found {
+  background: color-mix(in oklch, var(--accent) 38%, transparent);
+  animation: found-pulse 0.9s ease-in-out 2;
+}
+@keyframes found-pulse {
+  50% { box-shadow: 0 0 0 4px color-mix(in oklch, var(--accent) 25%, transparent); }
+}
+
 /* Réglages */
 .settings-section {
   display: flex;
@@ -2479,6 +2577,35 @@ body[data-view="reader"] .install-card {
   .shelf {
     grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
     gap: 24px 16px;
+  }
+}
+
+/* Barre du haut des téléphones en lecture : la bibliothèque reste à un
+   geste (le logo ramène au pupitre), le titre cède la place aux outils. */
+@media (max-width: 720px) {
+  body[data-view="reader"] #library-btn {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .doc-heading {
+    display: none;
+  }
+  .topbar {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  .topbar-actions {
+    gap: 0;
+  }
+  .topbar .btn-icon,
+  #translate-doc-btn {
+    width: 38px;
+    min-height: 40px;
+  }
+  .lang-chip {
+    gap: 4px;
+    padding: 0 9px;
   }
 }
 

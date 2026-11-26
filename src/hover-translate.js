@@ -14,7 +14,7 @@ import { getTextForMode, getSpansForMode, getWordContext } from "./text-layer.js
 import { translateWordInContext } from "./word-in-context.js";
 
 const MODE_LABELS = { word: "mot", sentence: "phrase", paragraph: "paragraphe", selection: "sélection" };
-const SPEECH_LANG = { en: "en-US", fr: "fr-FR", es: "es-ES", de: "de-DE" };
+const SPEECH_LANG = { en: "en-US", fr: "fr-FR", es: "es-ES", de: "de-DE", it: "it-IT", nl: "nl-NL", ru: "ru-RU" };
 const narrowScreen = window.matchMedia("(max-width: 720px)");
 
 let requestId = 0; // seule la demande la plus récente a le droit d'écrire dans la glose

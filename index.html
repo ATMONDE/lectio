@@ -53,6 +53,7 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-gloss" viewBox="0 0 24 24"><path d="M4 6h10M4 10.5h7M4 15h5"/><path d="M13.5 20 17 11l3.5 9M14.8 17h4.4"/></symbol>
     <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
   </svg>
 
@@ -94,6 +95,9 @@
 
       <span class="topbar-sep reader-only" aria-hidden="true"></span>
 
+      <button id="search-btn" class="btn btn-icon reader-only" type="button" aria-label="Rechercher dans le document" title="Rechercher (Ctrl+F)">
+        <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
+      </button>
       <button id="highlights-btn" class="btn btn-icon reader-only" type="button" aria-label="Carnet de gloses" title="Carnet (C)">
         <svg class="icon" aria-hidden="true"><use href="#i-bookmark" /></svg>
       </button>
@@ -426,6 +430,7 @@
         <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></dt><dd>Mot · phrase · paragraphe · sélection</dd></div>
         <div><dt><kbd>T</kbd></dt><dd>Traduire tout le document</dd></div>
         <div><dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Agrandir · réduire · largeur idéale</dd></div>
+        <div><dt><kbd>Ctrl</kbd> <kbd>F</kbd> ou <kbd>/</kbd></dt><dd>Rechercher dans le document, sommaire</dd></div>
         <div><dt><kbd>O</kbd></dt><dd>Ouvrir un PDF</dd></div>
         <div><dt><kbd>B</kbd> <kbd>C</kbd> <kbd>,</kbd></dt><dd>Bibliothèque · carnet · réglages</dd></div>
         <div><dt><kbd>Tab</kbd> puis <kbd>←</kbd> <kbd>→</kbd></dt><dd>Parcourir les mots au clavier, <kbd>Entrée</kbd> pour traduire</dd></div>

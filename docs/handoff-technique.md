@@ -191,6 +191,26 @@ Vérification : tests automatisés des gestes en émulation tactile, et document
 
 `CACHE_VERSION` passe à `lectio-shell-v7`.
 
+## Audit et nouvelles fonctions — le 26/11/2026
+
+### Trois nouvelles langues et des paires directes
+
+Italien, néerlandais et russe rejoignent l'anglais, le français, l'espagnol et l'allemand. Pour chaque paire, le modèle a été téléchargé et essayé sur une vraie phrase avant d'être retenu (20 nouveaux modèles, tous corrects). Surtout, les **paires directes** existantes sont maintenant utilisées : français ↔ espagnol / allemand / russe, espagnol ↔ allemand / italien / russe, italien → français, néerlandais → français. Jusqu'ici, « espagnol → allemand » passait par l'anglais, ce qui ajoute une seconde traduction et ses pertes. Les autres combinaisons continuent de passer par l'anglais. OCR (Tesseract `ita`, `nld`, `rus`), voix et mots outils ont suivi.
+
+Non ajoutés : le **portugais** (aucun modèle navigateur disponible), l'**arabe** et le **chinois** (modèles disponibles, mais l'écriture de droite à gauche et l'absence d'espaces entre les mots demandent de revoir la couche de mots, la recomposition et l'export : à traiter à part).
+
+### Langue du document détectée
+
+`src/lang-detect.js` : comptage des mots outils de chaque langue (articles, prépositions…) dans les trois premières pages, plus la proportion de cyrillique pour le russe. On ne conclut que si une langue couvre au moins 12 % des mots et devance nettement la suivante. À l'ouverture, la langue source est réglée en conséquence (message avec « Annuler »), et mémorisée dans la fiche du document ; un changement manuel prime ensuite. Pas de détection sur une page scannée sans texte (il faudrait l'OCR, qui dépend lui-même de la langue).
+
+### Recherche et sommaire
+
+`src/search-panel.js`, panneau « Rechercher » (bouton loupe, Ctrl+F, /). Recherche insensible aux accents et à la casse dans toutes les pages (texte natif, et texte reconnu des pages scannées déjà lues), extraits avec le passage surligné, Entrée pour aller au premier résultat ; le clic mène à la page et fait briller les mots trouvés. Sans requête, le panneau affiche le **sommaire** du PDF (signets intégrés, jusqu'à 4 niveaux).
+
+### Téléphone
+
+La barre du haut débordait de l'écran sous 360 px (titre réduit à rien, page décalée horizontalement). En lecture sur téléphone, le bouton Bibliothèque est retiré (le logo ramène au pupitre) et le titre cède la place aux outils sous 480 px ; vérifié à 390, 360 et 320 px.
+
 ## Licence AGPL 3.0 — le 24/11/2026 (décision finale)
 
 Après discussion (« open source ou fermé ? »), l'auteur retient l'**AGPL-3.0-or-later**, qui remplace le « tous droits réservés » adopté quelques heures plus tôt (section suivante, conservée pour l'historique).

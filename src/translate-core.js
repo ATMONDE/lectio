@@ -6,20 +6,27 @@
 // qu'un modèle calcule, et sert aussi de solution de repli sur le fil
 // principal si le worker ne peut pas démarrer (voir translate.js).
 
-export const MODEL_TABLE = {
-  "en-fr": "Xenova/opus-mt-en-fr",
-  "fr-en": "Xenova/opus-mt-fr-en",
-  "en-es": "Xenova/opus-mt-en-es",
-  "es-en": "Xenova/opus-mt-es-en",
-  "en-de": "Xenova/opus-mt-en-de",
-  "de-en": "Xenova/opus-mt-de-en",
-};
+// Paires de langues disponibles, chacune vérifiée avec le vrai modèle avant
+// d'être ajoutée (voir docs/handoff-technique.md). Une paire directe
+// (ex. « es-de ») est toujours préférée au détour par l'anglais, qui fait
+// perdre des nuances à chaque passage.
+const DIRECT_PAIRS = [
+  "en-fr", "fr-en", "en-es", "es-en", "en-de", "de-en",
+  "en-it", "it-en", "en-nl", "nl-en", "en-ru", "ru-en",
+  "fr-es", "es-fr", "fr-de", "de-fr", "fr-ru", "ru-fr",
+  "es-de", "de-es", "es-it", "it-es", "es-ru", "ru-es",
+  "it-fr", "nl-fr",
+];
+export const MODEL_TABLE = Object.fromEntries(DIRECT_PAIRS.map((pair) => [pair, `Xenova/opus-mt-${pair}`]));
 
 export const LANGUAGES = {
   en: { label: "Anglais" },
   fr: { label: "Français" },
   es: { label: "Espagnol" },
   de: { label: "Allemand" },
+  it: { label: "Italien" },
+  nl: { label: "Néerlandais" },
+  ru: { label: "Russe" },
 };
 
 const TRANSFORMERS_CDN_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/+esm";

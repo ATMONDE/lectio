@@ -6,6 +6,10 @@ import { setEngineStatus, showStatusBar, hideStatusBar } from "./status-bar.js";
 import { animate, spring } from "./fx.js";
 import { clamp } from "./utils.js";
 import { hideBubble } from "./hover-translate.js";
+import { detectLanguage } from "./lang-detect.js";
+import { state } from "./state.js";
+import { saveDocument } from "./db.js";
+import { toast } from "./toast.js";
 
 const PREFS_KEY = "lectio:lang-prefs";
 let loading = false;
@@ -68,8 +72,62 @@ export function syncLangUi() {
   }
 }
 
+function setPair(source, target) {
+  dom.sourceLangSelect.value = source;
+  dom.targetLangSelect.value = target;
+  // Les autres modules (traduction complète, glose…) écoutent "change".
+  dom.sourceLangSelect.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+/**
+ * Choisit la langue source d'après le document lui-même : celle déjà
+ * mémorisée pour ce document, sinon celle détectée dans ses premières
+ * pages. Appelée à l'ouverture, avant le premier rendu.
+ */
+export async function adoptDocumentLanguage(pdfDoc, meta) {
+  let lang = meta?.lang;
+  let detected = false;
+  if (!lang) {
+    try {
+      let text = "";
+      for (let num = 1; num <= Math.min(3, pdfDoc.numPages) && text.length < 3000; num += 1) {
+        const content = await (await pdfDoc.getPage(num)).getTextContent();
+        text += ` ${content.items.map((item) => item.str).join(" ")}`;
+      }
+      lang = detectLanguage(text)?.lang;
+      detected = Boolean(lang);
+    } catch (err) {
+      console.warn("Détection de la langue impossible :", err);
+    }
+    if (!lang || !(lang in LANGUAGES)) return; // page scannée ou texte trop court : on ne touche à rien
+    if (meta) meta.lang = lang;
+  }
+
+  const previous = { source: dom.sourceLangSelect.value, target: dom.targetLangSelect.value };
+  if (lang === previous.source) return;
+  // La langue de lecture reste la même, sauf si c'est justement celle du
+  // document : on prend alors l'ancienne langue source.
+  let target = previous.target;
+  if (target === lang) target = previous.source !== lang ? previous.source : lang === "fr" ? "en" : "fr";
+  setPair(lang, target);
+
+  if (detected) {
+    toast(`Document en ${LANGUAGES[lang].label.toLowerCase()}, traduit en ${LANGUAGES[target].label.toLowerCase()}`, {
+      action: "Annuler",
+      duration: 5000,
+      onAction: () => setPair(previous.source, previous.target),
+    });
+  }
+}
+
 function onLanguageChange() {
   savePrefs();
+  // Le choix de l'utilisateur pour ce document est retenu (il prime sur la
+  // détection automatique à la prochaine ouverture).
+  if (state.currentDocMeta && state.currentDocMeta.lang !== dom.sourceLangSelect.value) {
+    state.currentDocMeta.lang = dom.sourceLangSelect.value;
+    saveDocument(state.currentDocMeta).catch(() => {});
+  }
   hideBubble();
   syncLangUi();
   if (document.body.dataset.view === "reader") warmEngine();

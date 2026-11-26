@@ -170,6 +170,9 @@ const CONTEXT_STARTERS = {
   fr: "il elle ils elles ce cela ça ceci celui celle ceux celles son sa ses leur leurs on y",
   es: "él ella ellos ellas esto eso este esta estos estas su sus lo le",
   de: "er sie es dies diese dieser dieses das ihr ihre sein seine dort",
+  it: "egli ella esso essa lui lei loro questo questa questi queste quello quella suo sua suoi sue lì ciò",
+  nl: "hij zij ze het dit dat deze die zijn haar hun daar",
+  ru: "он она оно они это этот эта эти тот та те его её их там",
 };
 const starterSets = Object.fromEntries(Object.entries(CONTEXT_STARTERS).map(([lang, words]) => [lang, new Set(words.split(" "))]));
 const CONTEXT_MAX_CHARS = 320;

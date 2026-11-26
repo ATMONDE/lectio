@@ -66,6 +66,7 @@ export const dom = {
   selectionButton: $("selection-button"),
 
   highlightsBtn: $("highlights-btn"),
+  searchBtn: $("search-btn"),
   libraryBtn: $("library-btn"),
   settingsBtn: $("settings-btn"),
   scrim: $("scrim"),

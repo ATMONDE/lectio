@@ -25,6 +25,9 @@ const STOPWORDS = {
   en: "the a an one to of in on at and or that is are for with by from as",
   es: "el la los las un una unos unas de del al a en y o que se por para con",
   de: "der die das den dem des ein eine einen einem einer zu zur zum im am ins vom beim und oder dass mit von für",
+  it: "il lo la i gli le l' un uno una un' di del della dei degli delle a al alla ai in nel nella e o che si per con su da",
+  nl: "de het een van in op aan te en of dat met voor door bij uit naar om",
+  ru: "и в во на с со к по о об от до из за для не что как а но или же ли бы",
 };
 const stopSets = Object.fromEntries(Object.entries(STOPWORDS).map(([lang, list]) => [lang, new Set(list.split(" "))]));
 

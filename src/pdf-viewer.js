@@ -17,7 +17,7 @@ import { buildThumbnails, highlightActiveThumbnail } from "./thumbnails.js";
 import { queueOverlay, setFullDocTranslation } from "./full-doc-overlay.js";
 import { showHome, showReader } from "./home.js";
 import { syncViewControlButtons } from "./view-controls.js";
-import { warmEngine } from "./lang.js";
+import { warmEngine, adoptDocumentLanguage } from "./lang.js";
 
 // pdf.js et son worker sont servis depuis notre propre origine (vendor/).
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker.min.js", import.meta.url).href;
@@ -74,6 +74,7 @@ export async function openPdfFile(file) {
     if (known) {
       state.currentDocumentId = known.id;
       state.currentDocMeta = { ...known, lastOpenedAt: Date.now() };
+      await adoptDocumentLanguage(pdfDoc, state.currentDocMeta);
       await openViewer(known.lastPage || 1);
       saveMeta();
       return;
@@ -90,6 +91,7 @@ export async function openPdfFile(file) {
       lastOpenedAt: Date.now(),
     };
 
+    await adoptDocumentLanguage(pdfDoc, state.currentDocMeta);
     await openViewer(1);
 
     state.currentDocMeta.cover = await renderCover(pdfDoc).catch(() => null);
@@ -159,6 +161,7 @@ export async function openDocumentFromLibrary(id) {
     state.currentDocumentId = id;
     state.currentDocMeta = { ...meta, lastOpenedAt: Date.now() };
 
+    await adoptDocumentLanguage(pdfDoc, state.currentDocMeta);
     await openViewer(meta.lastPage || 1);
     if (!meta.cover) state.currentDocMeta.cover = await renderCover(pdfDoc).catch(() => null);
     saveMeta();
