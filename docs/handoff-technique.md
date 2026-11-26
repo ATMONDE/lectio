@@ -207,6 +207,24 @@ Non ajoutés : le **portugais** (aucun modèle navigateur disponible), l'**arabe
 
 `src/search-panel.js`, panneau « Rechercher » (bouton loupe, Ctrl+F, /). Recherche insensible aux accents et à la casse dans toutes les pages (texte natif, et texte reconnu des pages scannées déjà lues), extraits avec le passage surligné, Entrée pour aller au premier résultat ; le clic mène à la page et fait briller les mots trouvés. Sans requête, le panneau affiche le **sommaire** du PDF (signets intégrés, jusqu'à 4 niveaux).
 
+### Défauts trouvés par l'audit, et corrigés
+
+Relecture complète du code par une seconde passe indépendante, chaque défaut reproduit avant correction puis couvert par un test :
+
+1. **Fichier enregistré sous le mauvais document** (grave) : ouvrir un document pendant qu'un autre s'ouvrait encore (lecture d'une page scannée, plusieurs secondes) faisait écrire le PDF du second sous la fiche du premier — rouvrir ensuite le premier ouvrait le mauvais fichier. L'ouverture travaille désormais sur la fiche de SON document (`showDocument` dans `pdf-viewer.js`), jamais sur « le document courant ».
+2. **Faux message « PDF endommagé »** en revenant au pupitre pendant la lecture d'un scan, et document perdu. Même cause, même correction.
+3. **Fiche sans fichier** : si l'enregistrement du PDF échouait (espace plein), l'étagère gardait une fiche impossible à rouvrir, jamais réparée. Le fichier est maintenant rangé avant la fiche ; un document connu dont le fichier manque est réenregistré.
+4. **Pages d'un autre format** (un tableau en paysage dans un document en portrait) rendues trop larges, et balayage bloqué sur ces pages : chaque page est dimensionnée selon sa propre largeur.
+5. **Reconnaissance de texte lancée deux fois** quand on zoomait ou tournait le téléphone pendant qu'elle tournait ; en défilant vite dans un livre scanné, la page affichée attendait derrière toutes les pages dépassées. Les reconnaissances sont partagées entre les rendus d'une même page (`ocrJob`), et celles des pages sorties de l'écran sont abandonnées puis relancées si la page revient.
+6. **Changer la langue source ne relisait pas les pages scannées** (lues avec la langue précédente : accents perdus). Elles sont relues dans la nouvelle langue, et les phrases redécoupées selon ses règles.
+7. **Recherche** : une page scannée pas encore lue restait considérée comme vide pour toute la session.
+8. **Téléphones de 320 px** : le bouton « Sélection » de la réglette était coupé.
+9. **Passage gardé avec la mauvaise page** : une sélection faite sur une autre page que la page courante (défilement continu) était rangée sous la page courante.
+10. **Messages d'état effacés à tort** : un minuteur d'une tâche (« Traducteur prêt ») effaçait le message d'une autre (lecture d'une page). Chaque message a désormais un numéro ; un minuteur n'efface que le sien.
+11. **Mise à jour de l'application** : la nouvelle version du service worker prenait la main sous une page encore ouverte (fichiers de deux versions mélangés). Elle attend maintenant le clic sur « Recharger » du bandeau (ou la fermeture des onglets). `CACHE_VERSION` passe à `lectio-shell-v11`.
+
+Vérifié sans défaut : échappement de tout texte venant d'un PDF ou d'un nom de fichier (pas d'injection), aucune violation de la politique de sécurité, liste des fichiers hors connexion complète, PDF exporté valide.
+
 ### Téléphone
 
 La barre du haut débordait de l'écran sous 360 px (titre réduit à rien, page décalée horizontalement). En lecture sur téléphone, le bouton Bibliothèque est retiré (le logo ramène au pupitre) et le titre cède la place aux outils sous 480 px ; vérifié à 390, 360 et 320 px.

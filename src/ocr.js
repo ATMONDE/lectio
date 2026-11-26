@@ -52,10 +52,27 @@ const MIN_PARAGRAPH_CONFIDENCE = 48;
  * Toutes les mesures sont en FRACTIONS DE LA LARGEUR du canvas : le résultat
  * reste valable quelle que soit la taille d'affichage de la page.
  */
-export function recognizeCanvas(canvas, sourceLang, onProgress) {
+/** Erreur d'une reconnaissance abandonnée parce que plus personne n'en a besoin. */
+export function isSkipped(err) {
+  return Boolean(err?.skipped);
+}
+
+/**
+ * @param {HTMLCanvasElement | (() => Promise<HTMLCanvasElement>)} source le
+ *   canvas, ou une fonction qui le fabrique — appelée seulement quand vient
+ *   son tour dans la file (pas de grosse image en mémoire pendant l'attente).
+ * @param {object} [options]
+ * @param {() => boolean} [options.isWanted] consultée quand vient son tour :
+ *   si elle répond non (page sortie de l'écran, document fermé), la
+ *   reconnaissance est abandonnée et la file passe à la suivante.
+ */
+export function recognizeCanvas(source, sourceLang, onProgress, { isWanted } = {}) {
   const lang = TESSERACT_LANG[sourceLang] ?? "eng";
-  const unit = canvas.width || 1;
   const job = chain.then(async () => {
+    if (isWanted && !isWanted()) throw Object.assign(new Error("Reconnaissance abandonnée"), { skipped: true });
+    const made = typeof source === "function";
+    const canvas = made ? await source() : source;
+    const unit = canvas.width || 1;
     const worker = await getWorker(lang);
     progressListener = onProgress;
     try {
@@ -63,6 +80,7 @@ export function recognizeCanvas(canvas, sourceLang, onProgress) {
       return parseHocr(data.hocr || "", unit);
     } finally {
       progressListener = null;
+      if (made) canvas.width = 0; // rend la mémoire tout de suite
     }
   });
   chain = job.catch(() => {});

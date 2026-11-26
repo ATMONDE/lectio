@@ -43,7 +43,11 @@ async function pageText(doc, num) {
     }
     // Page scannée : on cherche dans le texte reconnu, s'il l'a déjà été.
     if (!text.trim() && live?.paragraphs?.length) text = live.paragraphs.map((p) => p.text).join(" ");
-    cache.set(num, text.replace(/\s+/g, " "));
+    text = text.replace(/\s+/g, " ");
+    // Une page scannée pas encore lue n'est pas retenue comme vide : elle
+    // sera cherchée de nouveau quand sa reconnaissance aura eu lieu.
+    if (!text.trim()) return "";
+    cache.set(num, text);
   }
   return cache.get(num);
 }

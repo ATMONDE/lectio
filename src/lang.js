@@ -126,7 +126,9 @@ function onLanguageChange() {
   // détection automatique à la prochaine ouverture).
   if (state.currentDocMeta && state.currentDocMeta.lang !== dom.sourceLangSelect.value) {
     state.currentDocMeta.lang = dom.sourceLangSelect.value;
-    saveDocument(state.currentDocMeta).catch(() => {});
+    // La fiche n'est écrite que si le document est bien rangé (sinon elle
+    // apparaîtrait dans l'étagère sans son fichier).
+    if (state.currentDocMeta.inLibrary) saveDocument(state.currentDocMeta).catch(() => {});
   }
   hideBubble();
   syncLangUi();
@@ -150,8 +152,8 @@ dom.loadEngineBtn.addEventListener("click", async () => {
   setEngineStatus(0, source, target);
   try {
     await loadEngine(source, target, (progress) => setEngineStatus(progress, source, target));
-    showStatusBar("Traducteur prêt — il reste disponible hors connexion.", 100);
-    setTimeout(hideStatusBar, 2200);
+    const shown = showStatusBar("Traducteur prêt — il reste disponible hors connexion.", 100);
+    setTimeout(() => hideStatusBar(shown), 2200);
   } catch (err) {
     console.error("Échec du chargement du moteur de traduction :", err);
     showStatusBar(

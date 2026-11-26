@@ -9,7 +9,7 @@
 // modèle sert à la traduction du document entier (full-doc-overlay.js).
 import { dom } from "./dom.js";
 import { state } from "./state.js";
-import { recognizeCanvas } from "./ocr.js";
+import { recognizeCanvas, isSkipped } from "./ocr.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
 // Dépendance circulaire volontaire et sans risque : utilisée seulement
 // depuis des gestionnaires d'évènements, jamais au chargement du module.
@@ -286,7 +286,6 @@ function wordAt(text, offset) {
 
 // ─── OCR ───────────────────────────────────────────────────────────────
 
-const ocrCleanup = { timer: null };
 // La reconnaissance se fait sur un rendu dédié, plus fin que l'affichage :
 // sur un écran d'ordinateur, une page affichée fait ~900 px de large, trop
 // peu pour lire un petit corps de texte de façon fiable.
@@ -312,13 +311,8 @@ async function renderPageForOcr(page) {
  * Reconnaît le texte d'une page scannée (sans barre d'état : utilisé aussi
  * par l'export PDF). Mesures en fractions de la largeur de la page.
  */
-export async function recognizePage(page, lang, onProgress) {
-  const canvas = await renderPageForOcr(page);
-  try {
-    return await recognizeCanvas(canvas, lang, onProgress);
-  } finally {
-    canvas.width = 0;
-  }
+export function recognizePage(page, lang, onProgress, options) {
+  return recognizeCanvas(() => renderPageForOcr(page), lang, onProgress, options);
 }
 
 /**
@@ -326,8 +320,9 @@ export async function recognizePage(page, lang, onProgress) {
  * captures d'écran, encadrés scannés). `regions` : boîtes en fractions de la
  * largeur de la page. Retourne des paragraphes dans le repère de la page.
  */
-export async function recognizeRegions(page, regions, lang) {
+export async function recognizeRegions(page, regions, lang, { isWanted } = {}) {
   if (!regions.length) return [];
+  if (isWanted && !isWanted()) throw Object.assign(new Error("Reconnaissance abandonnée"), { skipped: true });
   const canvas = await renderPageForOcr(page);
   const paragraphs = [];
   try {
@@ -338,7 +333,7 @@ export async function recognizeRegions(page, regions, lang) {
       crop
         .getContext("2d")
         .drawImage(canvas, Math.round(region.left * canvas.width), Math.round(region.top * canvas.width), crop.width, crop.height, 0, 0, crop.width, crop.height);
-      const found = await recognizeCanvas(crop, lang);
+      const found = await recognizeCanvas(crop, lang, null, { isWanted });
       // Du repère de la zone (fractions de SA largeur) vers celui de la page.
       const k = region.width;
       found.forEach((paragraph) => {
@@ -364,28 +359,43 @@ export async function recognizeRegions(page, regions, lang) {
   return paragraphs;
 }
 
-/** Reconnaissance d'une page scannée affichée, avec suivi dans la barre d'état. */
-export async function runOcr(page, pageNum) {
-  clearTimeout(ocrCleanup.timer);
-  showStatusBar(`Lecture de la page ${pageNum} (reconnaissance du texte)…`, 0);
-
+/**
+ * Reconnaissance d'une page scannée affichée, avec suivi dans la barre
+ * d'état. Retourne `null` en cas d'échec ou d'abandon (on réessaiera au
+ * prochain affichage de la page).
+ */
+export async function runOcr(page, pageNum, lang, isWanted) {
+  const label = `Lecture de la page ${pageNum} (reconnaissance du texte)…`;
+  let token = null;
   let paragraphs = [];
   try {
-    paragraphs = await recognizePage(page, dom.sourceLangSelect.value, (progress) => {
-      showStatusBar(`Lecture de la page ${pageNum} (reconnaissance du texte)… ${Math.round(progress)} %`, progress);
-    });
+    paragraphs = await recognizePage(
+      page,
+      lang,
+      (progress) => {
+        token = showStatusBar(`${label} ${Math.round(progress)} %`, progress);
+      },
+      {
+        isWanted: () => {
+          const wanted = !isWanted || isWanted();
+          if (wanted) token = showStatusBar(label, 0);
+          return wanted;
+        },
+      }
+    );
   } catch (err) {
+    if (isSkipped(err)) return null;
     console.error("Échec de l'OCR :", err);
     showStatusBar(`La page ${pageNum} n'a pas pu être lue (reconnaissance du texte indisponible).`, null, true);
-    return null; // null = échec, on pourra réessayer au prochain rendu
+    return null;
   }
 
   if (!paragraphs.length) {
-    showStatusBar(`Aucun texte trouvé sur la page ${pageNum} — c'est peut-être une image.`, 100);
-    ocrCleanup.timer = setTimeout(hideStatusBar, 3500);
+    const shown = showStatusBar(`Aucun texte trouvé sur la page ${pageNum} — c'est peut-être une image.`, 100);
+    setTimeout(() => hideStatusBar(shown), 3500);
     return [];
   }
-  hideStatusBar();
+  hideStatusBar(token);
   return paragraphs;
 }
 

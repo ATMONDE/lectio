@@ -16,7 +16,7 @@
 // et incrémenter CACHE_VERSION. Un fichier oublié ici n'est pas disponible
 // au premier lancement hors connexion (c'était le cas de tous les modules
 // issus de la modularisation jusqu'à la v3).
-const CACHE_VERSION = "lectio-shell-v10";
+const CACHE_VERSION = "lectio-shell-v11";
 
 const APP_SHELL = [
   "./",
@@ -79,7 +79,15 @@ self.addEventListener("install", (event) => {
       await cache.addAll(APP_SHELL.map((url) => new Request(url, { cache: "reload" })));
     })()
   );
-  self.skipWaiting();
+  // Pas de skipWaiting() ici : une nouvelle version attend que l'utilisateur
+  // clique « Recharger » (message ci-dessous) ou que tous les onglets soient
+  // fermés. Sinon, elle prendrait la main sous une page encore ouverte, qui
+  // chargerait ensuite certains fichiers dans l'ancienne version et d'autres
+  // dans la nouvelle. La toute première installation, elle, s'active seule.
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data === "skip-waiting") self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {

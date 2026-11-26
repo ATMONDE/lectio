@@ -66,8 +66,8 @@ export function setFullDocTranslation(enabled) {
   select.addEventListener("change", () => {
     if (!state.fullDocTranslationEnabled) return;
     setFullDocTranslation(false);
-    showStatusBar("Langue modifiée : relance « Tout traduire » pour retraduire le document.", 100);
-    setTimeout(hideStatusBar, 3500);
+    const shown = showStatusBar("Langue modifiée : relance « Tout traduire » pour retraduire le document.", 100);
+    setTimeout(() => hideStatusBar(shown), 3500);
   });
 });
 

@@ -5,7 +5,13 @@ import { LANGUAGES } from "./translate.js";
 import { animate, spring } from "./fx.js";
 
 // `dismissible` : affiche la croix sur une tâche longue qu'on peut annuler.
+// Plusieurs tâches partagent la pastille (téléchargement, lecture d'une page,
+// traduction…). Chaque affichage reçoit un numéro : un minuteur qui veut la
+// refermer plus tard ne cache que SON message, jamais celui d'une autre tâche.
+let shownId = 0;
+
 export function showStatusBar(message, progress = null, isError = false, dismissible = false) {
+  shownId += 1;
   const wasHidden = dom.engineStatus.hidden;
   dom.engineStatus.hidden = false;
   dom.engineStatus.classList.toggle("status-error", isError);
@@ -16,9 +22,12 @@ export function showStatusBar(message, progress = null, isError = false, dismiss
   }
   dom.engineStatusText.textContent = message;
   if (wasHidden) animate(dom.engineStatus, { opacity: [0, 1], y: [12, 0] }, spring(480, 34));
+  return shownId;
 }
 
-export function hideStatusBar() {
+/** `id` (facultatif) : ne cache que si ce message est toujours affiché. */
+export function hideStatusBar(id) {
+  if (id !== undefined && id !== null && id !== shownId) return;
   dom.engineStatus.hidden = true;
   dom.engineStatus.classList.remove("status-error");
 }

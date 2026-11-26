@@ -163,7 +163,13 @@ function showSelectionButton(range, text) {
   dom.selectionButton.onclick = (event) => {
     event.stopPropagation();
     // La glose s'ancre sur la sélection elle-même, pas sur le bouton.
-    const virtualAnchor = { isConnected: true, getBoundingClientRect: () => range.getBoundingClientRect() };
+    const startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    const virtualAnchor = {
+      isConnected: true,
+      getBoundingClientRect: () => range.getBoundingClientRect(),
+      // Pour retrouver la page de la sélection (carnet, « y retourner »).
+      closest: (selector) => startEl?.closest(selector) ?? null,
+    };
     hideSelectionButton();
     triggerTranslation(text, virtualAnchor, "selection");
   };
@@ -305,8 +311,8 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
           positionBubble();
         }
       });
-      showStatusBar("Traducteur prêt — il reste disponible hors connexion.", 100);
-      setTimeout(hideStatusBar, 2200);
+      const shown = showStatusBar("Traducteur prêt — il reste disponible hors connexion.", 100);
+      setTimeout(() => hideStatusBar(shown), 2200);
       if (!isCurrent()) return;
       setBubbleLoading("Traduction");
     }

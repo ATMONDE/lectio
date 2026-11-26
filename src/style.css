@@ -2580,6 +2580,41 @@ body[data-view="reader"] .install-card {
   }
 }
 
+/* Réglette des tout petits téléphones (≤ 380 px) : les quatre modes doivent
+   rester visibles, « Sélection » compris. */
+.dock .seg-mid-short {
+  display: none;
+}
+/* « Phrase » reste en toutes lettres tant qu'il y a la place. */
+.dock .seg-long.seg-mid {
+  display: inline;
+}
+@media (max-width: 380px) {
+  .dock {
+    gap: 2px;
+    padding: 5px;
+  }
+  .dock .btn-icon {
+    width: 30px;
+  }
+  .page-field {
+    gap: 3px;
+    padding: 0 2px;
+  }
+  #page-input {
+    width: 3ch;
+  }
+  .dock .segmented label > span {
+    padding: 0 6px;
+  }
+  .dock .seg-long.seg-mid {
+    display: none;
+  }
+  .dock .seg-mid-short {
+    display: inline;
+  }
+}
+
 /* Barre du haut des téléphones en lecture : la bibliothèque reste à un
    geste (le logo ramène au pupitre), le titre cède la place aux outils. */
 @media (max-width: 720px) {
