@@ -715,6 +715,35 @@ function setupScrollModeObserver() {
   dom.pagesScroll.querySelectorAll(".page-wrapper").forEach((wrapper) => state.renderObserver.observe(wrapper));
 }
 
+// Teinte des pages (thèmes sépia et nuit) sur appareil modeste : appliquée
+// une fois, directement sur les pixels de la page, au lieu d'un filtre CSS
+// qui obligerait le navigateur à garder une seconde copie de chaque page.
+function tintCanvas(canvas) {
+  const root = document.documentElement;
+  if (root.dataset.lite !== "on" || root.dataset.tint !== "on") return;
+  const theme = root.dataset.theme;
+  if (theme !== "night" && theme !== "sepia") return;
+  const ctx = canvas.getContext("2d");
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (theme === "night") {
+    // Inversion douce : papier presque noir, encre claire.
+    ctx.globalCompositeOperation = "difference";
+    ctx.fillStyle = "#e3e1e6";
+  } else {
+    ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = "#f2e5c8";
+  }
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.restore();
+}
+
+// Changement de thème : sur appareil modeste, la teinte fait partie de
+// l'image des pages, qui sont donc redessinées.
+document.addEventListener("lectio:appearance", () => {
+  if (document.documentElement.dataset.lite === "on" && state.pdfDoc && state.pageState.size) rerenderPages();
+});
+
 // Mode économe : bouton « Lire le texte de cette page » sur une page scannée.
 function offerOcr(wrapper, num) {
   const button = document.createElement("button");
@@ -772,6 +801,7 @@ async function renderPageIntoWrapper(num, wrapper) {
       freeCanvas(pdfCanvas);
       return;
     }
+    tintCanvas(pdfCanvas);
 
     const overlayEl = document.createElement("div");
     overlayEl.className = "overlay-layer";

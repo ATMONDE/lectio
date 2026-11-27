@@ -53,10 +53,21 @@ export function resolveRoute(sourceLang, targetLang) {
 let transformersModulePromise = null;
 function getTransformersModule() {
   if (!transformersModulePromise) {
-    transformersModulePromise = import(TRANSFORMERS_CDN_URL).catch((err) => {
-      transformersModulePromise = null; // un échec réseau ne doit pas être définitif
-      throw err;
-    });
+    transformersModulePromise = import(TRANSFORMERS_CDN_URL)
+      .then((mod) => {
+        // Un seul fil de calcul : moins de mémoire, et c'est de toute façon
+        // le seul mode possible sans isolation cross-origin.
+        try {
+          mod.env.backends.onnx.wasm.numThreads = 1;
+        } catch {
+          // ancienne version de la librairie : réglage absent
+        }
+        return mod;
+      })
+      .catch((err) => {
+        transformersModulePromise = null; // un échec réseau ne doit pas être définitif
+        throw err;
+      });
   }
   return transformersModulePromise;
 }

@@ -5,7 +5,9 @@
 // (navigateur ancien sans « module workers », politique de sécurité…), on
 // retombe automatiquement sur le fil principal — plus lent à l'usage mais
 // fonctionnel, exactement comme avant la refonte.
-import { trackStep } from "./device.js";
+import { trackStep, constrained, useEngine, registerEngine } from "./device.js";
+// Dépendance circulaire volontaire (utilisée seulement dans des fonctions).
+import "./ocr.js";
 import { LANGUAGES, resolveRoute } from "./translate-core.js";
 
 export { LANGUAGES };
@@ -20,6 +22,7 @@ class WorkerUnavailableError extends Error {}
 // ─── Backend « worker » ────────────────────────────────────────────────
 let worker = null;
 let workerBroken = false;
+let workerEverReady = false;
 let nextId = 1;
 const pending = new Map(); // id -> { resolve, reject, onProgress }
 
@@ -34,6 +37,7 @@ function getWorker() {
     return null;
   }
   worker.addEventListener("message", (event) => {
+    workerEverReady = true;
     const { id, type } = event.data;
     const job = pending.get(id);
     if (!job) return;
@@ -73,11 +77,33 @@ function callWorker(message, onProgress) {
 let corePromise = null;
 const core = () => (corePromise ||= import("./translate-core.js"));
 
-async function run(message, onProgress) {
+function run(message, onProgress) {
+  clearTimeout(idleTimer);
+  const job = useEngine("translator", () => runNow(message, onProgress));
+  if (constrained) job.finally(scheduleIdleRelease).catch(() => {});
+  return job;
+}
+
+// Sur téléphone, le modèle (≈ 500 à 650 Mo en mémoire pendant qu'il sert,
+// mesuré) est déchargé après une minute sans traduction : la mémoire n'est
+// occupée que pendant qu'on traduit vraiment. Il se recharge depuis le cache
+// du navigateur en quelques secondes à la demande suivante.
+const IDLE_RELEASE_MS = 60_000;
+let idleTimer = null;
+function scheduleIdleRelease() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(releaseTranslator, IDLE_RELEASE_MS);
+}
+
+async function runNow(message, onProgress) {
   try {
     return await callWorker(message, onProgress);
   } catch (err) {
     if (!(err instanceof WorkerUnavailableError)) throw err;
+    // Sur un appareil modeste, si le worker s'est arrêté après avoir chargé
+    // un modèle (mémoire), on ne recharge pas tout une seconde fois sur le
+    // fil principal : ce serait le plus sûr moyen de faire fermer l'onglet.
+    if (constrained && workerEverReady) throw new Error("Le traducteur s'est arrêté faute de mémoire. Recharge la page puis réessaie.");
     const { loadRoute, translateRoute } = await core();
     if (message.type === "load") return loadRoute(message.route, onProgress);
     return translateRoute(message.text, message.route);
@@ -237,3 +263,17 @@ export async function translateLongText(text, sourceLang, targetLang, options = 
   }
   return parts.join(" ");
 }
+
+/**
+ * Décharge le modèle de traduction (arrêt du worker) s'il ne travaille pas.
+ * Les traductions déjà faites restent en mémoire ; le modèle se recharge
+ * depuis le cache du navigateur à la prochaine demande.
+ */
+export function releaseTranslator() {
+  if (!worker || pending.size) return;
+  worker.terminate();
+  worker = null;
+  readyPairs.clear();
+  listeners.forEach((listener) => listener());
+}
+registerEngine("translator", releaseTranslator);

@@ -94,6 +94,10 @@ const safeMode = readFlag(SAFE_KEY) === "1";
 /** Appareil où chaque mégaoctet compte. */
 export const constrained = isIOS || lowMemory || isPhone || safeMode;
 export const veryConstrained = safeMode;
+// « Allégé » : la feuille de style remplace les effets coûteux en mémoire
+// graphique (flous d'arrière-plan, filtres sur les pages) par des équivalents
+// plats — voir style.css, :root[data-lite="on"].
+document.documentElement.dataset.lite = constrained ? "on" : "off";
 export { isIOS };
 
 export const budget = constrained
@@ -134,4 +138,35 @@ export function isSafeMode() {
 export function setSafeMode(on) {
   writeFlag(SAFE_KEY, on ? "1" : null);
   if (!on) writeFlag(INCIDENT_KEY, null);
+}
+
+// ─── Un seul moteur lourd à la fois (appareils modestes) ──────────────
+// Le traducteur (modèle neuronal) et la lecture des pages scannées
+// (Tesseract) occupent chacun des dizaines à des centaines de mégaoctets.
+// Sur téléphone, ils ne sont jamais en mémoire en même temps : avant de
+// passer de l'un à l'autre, le précédent est déchargé (il se recharge depuis
+// le cache du navigateur en quelques secondes s'il resservira).
+const engineReleasers = {};
+let engineChain = Promise.resolve();
+let activeEngine = null;
+
+export function registerEngine(name, release) {
+  engineReleasers[name] = release;
+}
+
+export function useEngine(name, task) {
+  if (!constrained) return task();
+  const run = engineChain.then(async () => {
+    if (activeEngine && activeEngine !== name) {
+      try {
+        await engineReleasers[activeEngine]?.();
+      } catch {
+        // déjà déchargé
+      }
+    }
+    activeEngine = name;
+    return task();
+  });
+  engineChain = run.catch(() => {});
+  return run;
 }

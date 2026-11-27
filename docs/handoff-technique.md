@@ -191,6 +191,21 @@ Vérification : tests automatisés des gestes en émulation tactile, et document
 
 `CACHE_VERSION` passe à `lectio-shell-v7`.
 
+## Plantages sur téléphone : le traducteur, cause principale — le 27/11/2026 (suite)
+
+Mesure qui a tout éclairé (Chromium, iPhone émulé, vrai modèle) : **le traducteur occupe ≈ 500 Mo une fois chargé et ≈ 650 à 870 Mo pendant une traduction**, pour 107 Mo de fichiers (moteur ONNX Runtime en WebAssembly). Décomposition : chargement de la librairie +18 Mo, découpeur de mots +60 Mo, modèle +450 à 500 Mo, première traduction +150 Mo. Aucun réglage du moteur ne le réduit sensiblement (arène mémoire, pré-assemblage des poids, niveau d'optimisation, version sans WebGPU : tous essayés et mesurés, ±5 %). En revanche, **arrêter son worker rend la mémoire** (+638 → +65 Mo).
+
+Or ce traducteur était **préchargé à l'ouverture d'un PDF** pour toute paire de langues déjà utilisée sur l'appareil — y compris sur téléphone, par un chemin oublié (changement de langue pendant qu'un document est ouvert, `lang.js`). Traducteur + rendu de la page dépassent la part de mémoire d'un onglet sur iPhone : c'est l'explication la plus probable des plantages « quand on met le PDF ».
+
+Corrections :
+- **Jamais de préchargement sur téléphone** (les deux chemins sont maintenant soumis à `budget.warmEngineOnOpen`).
+- **Un seul moteur lourd en mémoire à la fois** sur téléphone (`useEngine` dans `device.js`) : la lecture des scans et le traducteur se passent la main, le précédent est déchargé.
+- **Traducteur déchargé après une minute sans traduction** sur téléphone (rechargé depuis le cache en quelques secondes) ; un seul fil de calcul.
+- **Pas de second chargement de secours** sur le fil principal si le worker s'arrête faute de mémoire (ce qui doublerait la mise) : message clair à la place.
+- **Effets visuels allégés sur téléphone** (`:root[data-lite="on"]`) : plus de flou d'arrière-plan ni de filtre CSS sur les pages (chacun impose une copie cachée de ce qu'il recouvre) ; la teinte sépia ou nuit est appliquée une fois sur les pixels de la page.
+
+Limite restante, à connaître : traduire demande toujours ≈ 650 Mo pendant quelques secondes. Les iPhone récents le supportent ; les plus anciens (3 Go de mémoire ou moins) peuvent encore fermer l'onglet au moment de traduire — le journal de plantage l'indiquera (« chargement du traducteur »). La seule parade complète serait de traduire sur un serveur (voir la discussion avec l'auteur).
+
 ## Plantage sur iPhone (suite) : journal de plantage et mode économe réel — le 27/11/2026
 
 Après le premier correctif, l'onglet a encore été fermé sur iPhone (le message « mode économe » l'a confirmé). Sans Safari dans l'environnement de travail, plutôt que de deviner la cause :

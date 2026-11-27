@@ -2679,6 +2679,30 @@ body[data-view="reader"] .install-card {
   }
 }
 
+/* Appareils modestes (voir src/device.js) : aucun flou d'arrière-plan ni
+   filtre sur les pages. Chacun oblige le navigateur à garder une copie
+   cachée, à pleine résolution, de ce qu'il recouvre — sur iPhone, c'est de la
+   mémoire graphique comptée dans la limite de l'onglet. La teinte des pages
+   (sépia, nuit) est alors appliquée directement sur l'image de la page. */
+:root[data-lite="on"] .topbar,
+:root[data-lite="on"] .dock,
+:root[data-lite="on"] .scrim,
+:root[data-lite="on"] .drop-overlay,
+:root[data-lite="on"] .dialog::backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-lite="on"] .topbar {
+  background: var(--desk);
+}
+:root[data-lite="on"] .dock {
+  background: var(--surface);
+}
+:root[data-lite="on"] .page-ink,
+:root[data-lite="on"] .thumb-canvas {
+  filter: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

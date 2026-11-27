@@ -5,7 +5,7 @@
 // Appelé uniquement pour les pages sans texte natif (scans, images) — voir
 // renderOcrTextLayer() dans text-layer.js.
 
-import { freeCanvas } from "./device.js";
+import { freeCanvas, registerEngine, useEngine } from "./device.js";
 const TESSERACT_LANG = { en: "eng", fr: "fra", es: "spa", de: "deu", it: "ita", nl: "nld", ru: "rus" };
 
 // Un seul worker Tesseract par langue, gardé en vie entre deux pages :
@@ -91,21 +91,23 @@ export function recognizeCanvas(source, sourceLang, onProgress, { isWanted } = {
   const lang = TESSERACT_LANG[sourceLang] ?? "eng";
   pending += 1;
   clearTimeout(idleTimer);
-  const job = chain.then(async () => {
-    if (isWanted && !isWanted()) throw Object.assign(new Error("Reconnaissance abandonnée"), { skipped: true });
-    const made = typeof source === "function";
-    const canvas = made ? await source() : source;
-    const unit = canvas.width || 1;
-    const worker = await getWorker(lang);
-    progressListener = onProgress;
-    try {
-      const { data } = await worker.recognize(canvas, {}, { text: true, hocr: true });
-      return parseHocr(data.hocr || "", unit);
-    } finally {
-      progressListener = null;
-      if (made) freeCanvas(canvas); // rend la mémoire tout de suite
-    }
-  });
+  const job = chain.then(() =>
+    useEngine("ocr", async () => {
+      if (isWanted && !isWanted()) throw Object.assign(new Error("Reconnaissance abandonnée"), { skipped: true });
+      const made = typeof source === "function";
+      const canvas = made ? await source() : source;
+      const unit = canvas.width || 1;
+      const worker = await getWorker(lang);
+      progressListener = onProgress;
+      try {
+        const { data } = await worker.recognize(canvas, {}, { text: true, hocr: true });
+        return parseHocr(data.hocr || "", unit);
+      } finally {
+        progressListener = null;
+        if (made) freeCanvas(canvas); // rend la mémoire tout de suite
+      }
+    })
+  );
   chain = job.catch(() => {});
   job.finally(() => {
     pending -= 1;
@@ -181,3 +183,16 @@ function parseHocr(hocrHtml, unit) {
 
   return paragraphs;
 }
+
+/** Décharge le moteur de reconnaissance s'il ne travaille pas (voir device.js). */
+export async function releaseOcrEngine() {
+  if (!current) return;
+  const { workerPromise } = current;
+  current = null;
+  try {
+    (await workerPromise).terminate();
+  } catch {
+    // jamais démarré
+  }
+}
+registerEngine("ocr", releaseOcrEngine);

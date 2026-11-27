@@ -10,6 +10,7 @@ import { detectLanguage } from "./lang-detect.js";
 import { state } from "./state.js";
 import { saveDocument } from "./db.js";
 import { toast } from "./toast.js";
+import { budget } from "./device.js";
 
 const PREFS_KEY = "lectio:lang-prefs";
 let loading = false;
@@ -132,7 +133,7 @@ function onLanguageChange() {
   }
   hideBubble();
   syncLangUi();
-  if (document.body.dataset.view === "reader") warmEngine();
+  if (document.body.dataset.view === "reader" && budget.warmEngineOnOpen) warmEngine();
 }
 
 dom.swapLangBtn.addEventListener("click", () => {
