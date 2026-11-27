@@ -118,7 +118,14 @@ async function storeFileIfNeeded(id, blob, alreadyKnown) {
     // Demande au navigateur de ne pas effacer la bibliothèque s'il manque de
     // place (sans effet visible ; accordé ou non selon le navigateur).
     navigator.storage?.persist?.().catch(() => {});
-    await saveDocumentFile(id, blob);
+    try {
+      await saveDocumentFile(id, blob);
+    } catch (err) {
+      // Safari refuse de ranger un fichier (Blob) dans IndexedDB dans certains
+      // contextes (navigation privée notamment) : on range alors ses octets.
+      console.warn("Rangement du fichier tel quel refusé, essai avec ses octets :", err);
+      await saveDocumentFile(id, await blob.arrayBuffer());
+    }
     return true;
   } catch (err) {
     console.error("Sauvegarde du fichier PDF dans la bibliothèque impossible :", err);

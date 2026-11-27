@@ -14,7 +14,7 @@ import { updateOverlayBackgroundColor, setOverlayAutoColor } from "./full-doc-ov
 import { closeDocument } from "./pdf-viewer.js";
 import { renderShelf } from "./home.js";
 import { exportTranslatedPdf } from "./export-pdf.js";
-import { isSafeMode, setSafeMode, lastIncident } from "./device.js";
+import { isSafeMode, setSafeMode, lastIncident, sendCrashReport } from "./device.js";
 import { showInstallCard, isInstalled } from "./install.js";
 import { closeSidePanel } from "./side-panel.js";
 import { GLOSS_SIZES, getGlossSize, setGlossSize } from "./hover-translate.js";
@@ -34,7 +34,8 @@ function incidentHtml() {
   const incident = lastIncident();
   if (!incident) return "";
   const when = new Date(incident.t).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
-  return `<p class="settings-hint incident-note">Dernier arrêt forcé (${escapeHtml(when)}) pendant : <strong>${escapeHtml(incident.label)}</strong>.</p>`;
+  return `<p class="settings-hint incident-note">Dernier arrêt forcé (${escapeHtml(when)}) pendant : <strong>${escapeHtml(incident.label)}</strong>.
+    <button type="button" id="send-report-btn" class="link-btn">Envoyer le rapport au développeur</button></p>`;
 }
 
 export function renderSettingsPanel() {
@@ -241,6 +242,12 @@ export function renderSettingsPanel() {
     }
   });
 
+  $("#send-report-btn")?.addEventListener("click", () =>
+    sendCrashReport().then(
+      () => toast("Rapport envoyé, merci."),
+      () => toast("Le rapport n'a pas pu être envoyé (connexion ?).", { isError: true })
+    )
+  );
   $("#safe-mode-toggle").addEventListener("change", (event) => {
     setSafeMode(event.target.checked);
     toast(event.target.checked ? "Mode économe activé — recharge la page pour l'appliquer." : "Mode économe désactivé — recharge la page pour l'appliquer.", {

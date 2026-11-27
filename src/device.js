@@ -69,12 +69,28 @@ export function lastIncident() {
   }
 }
 
+// Les dernières étapes commencées (réussies ou non) : le contexte d'un
+// plantage, joint au rapport.
+const TRAIL_KEY = "lectio:trail";
+function readTrail() {
+  try {
+    return JSON.parse(readFlag(TRAIL_KEY) || "[]");
+  } catch {
+    return [];
+  }
+}
+/** Dernières étapes, au moment du chargement (celles de la visite qui a planté). */
+export const previousTrail = readTrail();
+
 let stepId = 0;
 /** Note le début d'une opération lourde ; retourne de quoi la clore. */
 export function beginStep(label) {
   stepId += 1;
   const id = stepId;
   writeFlag(STEPS_KEY, JSON.stringify([...readSteps(), { id, label, t: Date.now() }]));
+  const trail = readTrail();
+  trail.push(`${new Date().toISOString().slice(11, 19)} ${label}`);
+  writeFlag(TRAIL_KEY, JSON.stringify(trail.slice(-12)));
   let done = false;
   return () => {
     if (done) return;
@@ -169,4 +185,24 @@ export function useEngine(name, task) {
   });
   engineChain = run.catch(() => {});
   return run;
+}
+
+/** Envoie le rapport du dernier plantage (sur demande de l'utilisateur). */
+export async function sendCrashReport() {
+  const incident = lastIncident();
+  const body = {
+    step: incident?.label || crashStep || "inconnue",
+    trail: previousTrail,
+    ua: navigator.userAgent,
+    screen: `${screen.width}x${screen.height} @${window.devicePixelRatio}`,
+    memory: navigator.deviceMemory ? `${navigator.deviceMemory} Go` : "inconnue",
+    safeMode,
+    version: document.querySelector('meta[name="lectio-version"]')?.content || "",
+  };
+  const response = await fetch("./api/report", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
 }

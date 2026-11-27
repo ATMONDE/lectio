@@ -191,6 +191,27 @@ Vérification : tests automatisés des gestes en émulation tactile, et document
 
 `CACHE_VERSION` passe à `lectio-shell-v7`.
 
+## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
+
+Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :
+
+| Étape | Avant | Après |
+|---|---|---|
+| Accueil | 735 Mo | 450 Mo |
+| Ouverture d'un PDF texte | 827 Mo | 530 Mo |
+| PDF de 12 photos | 1 158 Mo | 856 Mo |
+| + traduction | 1 953 Mo | 1 624 Mo |
+
+Causes trouvées par élimination (chaque élément retiré puis mesuré) :
+1. **En-tête `Cross-Origin-Opener-Policy`** (ajouté le 24/11) : **+220 Mo** dans WebKit, qui isole alors le site dans un processus supplémentaire. Lectio n'ouvre aucune fenêtre : retiré de `vercel.json`.
+2. **Ombres floutées et spécimen incliné** de l'accueil : ≈ 80 Mo chacun. Sur appareil modeste, ombres fines et plus d'inclinaison ; les pages du lecteur perdent aussi leur grande ombre floutée.
+3. **Rangement du PDF refusé par WebKit** (fichier Blob dans IndexedDB, notamment en navigation privée) : repli sur ses octets.
+4. Décodage d'images de pdf.js par OffscreenCanvas : vérifié plus coûteux dans WebKit (pic 1 145 contre 884 Mo) — reste désactivé sur iPhone.
+
+Reste le traducteur (≈ +800 Mo dans WebKit) : risqué sur les iPhone à 4 Go de mémoire ou moins. Pour savoir où l'appareil de l'utilisateur cède, un **rapport de plantage** peut maintenant être envoyé après un arrêt forcé (bouton dans le message, ou dans Réglages → Application) : `api/report.js` (fonction Vercel) l'écrit dans les journaux du projet, préfixé `LECTIO_REPORT`. Il ne contient que l'étape en cours, les 12 dernières étapes, l'agent utilisateur, l'écran et la mémoire déclarée — jamais le contenu d'un document — et n'est envoyé que sur clic. Mentionné dans « Mentions et crédits ».
+
+`CACHE_VERSION` passe à `lectio-shell-v15`.
+
 ## Plantages sur téléphone : le traducteur, cause principale — le 27/11/2026 (suite)
 
 Mesure qui a tout éclairé (Chromium, iPhone émulé, vrai modèle) : **le traducteur occupe ≈ 500 Mo une fois chargé et ≈ 650 à 870 Mo pendant une traduction**, pour 107 Mo de fichiers (moteur ONNX Runtime en WebAssembly). Décomposition : chargement de la librairie +18 Mo, découpeur de mots +60 Mo, modèle +450 à 500 Mo, première traduction +150 Mo. Aucun réglage du moteur ne le réduit sensiblement (arène mémoire, pré-assemblage des poids, niveau d'optimisation, version sans WebGPU : tous essayés et mesurés, ±5 %). En revanche, **arrêter son worker rend la mémoire** (+638 → +65 Mo).

@@ -2702,6 +2702,22 @@ body[data-view="reader"] .install-card {
 :root[data-lite="on"] .thumb-canvas {
   filter: none !important;
 }
+/* Ombres floutées et éléments inclinés : mesurés dans le moteur de Safari,
+   ils coûtent à eux seuls environ 160 Mo sur l'accueil (le navigateur
+   dessine chaque ombre floue dans une image à part, à la densité de l'écran,
+   et une page de PDF en porte une). Sur appareil modeste : ombres fines. */
+:root[data-lite="on"] {
+  --shadow-1: 0 1px 2px hsl(var(--shadow-color) / 0.14);
+  --shadow-2: 0 1px 3px hsl(var(--shadow-color) / 0.2), 0 0 0 1px hsl(var(--shadow-color) / 0.06);
+  --shadow-page: 0 1px 2px hsl(var(--shadow-color) / 0.22), 0 0 0 1px hsl(var(--shadow-color) / 0.05);
+}
+:root[data-lite="on"] .specimen-sheet,
+:root[data-lite="on"] .specimen:hover .specimen-sheet,
+:root[data-lite="on"] .specimen:focus-within .specimen-sheet,
+:root[data-lite="on"] .book-open:hover .book-cover,
+:root[data-lite="on"] .book-open:focus-visible .book-cover {
+  transform: none;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *,
