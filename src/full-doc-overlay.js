@@ -21,6 +21,7 @@ import { translateLongText, loadEngine, isEngineReady, friendlyTranslationError 
 import { saveSetting, getSetting } from "./db.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
 import { buildPageModel } from "./text-layer.js";
+import { budget } from "./device.js";
 
 const measureCtx = document.createElement("canvas").getContext("2d");
 const FONT_STACKS = {
@@ -28,7 +29,7 @@ const FONT_STACKS = {
   sans: '"Karla", system-ui, "Helvetica Neue", Arial, sans-serif',
   mono: '"DM Mono", ui-monospace, Menlo, monospace',
 };
-const PREFETCH_AHEAD = 2; // pages préparées en avance
+const PREFETCH_AHEAD = budget.prefetchPages; // pages préparées en avance (voir device.js)
 let activeJobs = 0; // pages en cours ou en attente de traduction
 
 getSetting("overlayBackgroundColor", state.overlayBackgroundColor).then((value) => {

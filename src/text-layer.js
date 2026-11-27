@@ -7,9 +7,12 @@
 // (<span>) ne stockent que deux indices (paragraphe, phrase) — le texte
 // d'une phrase n'est plus recopié sur chacun de ses mots — et le même
 // modèle sert à la traduction du document entier (full-doc-overlay.js).
+// Dépendance circulaire volontaire (utilisée seulement dans des fonctions).
+import { releasePage } from "./pdf-viewer.js";
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { recognizeCanvas, isSkipped } from "./ocr.js";
+import { budget } from "./device.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
 // Dépendance circulaire volontaire et sans risque : utilisée seulement
 // depuis des gestionnaires d'évènements, jamais au chargement du module.
@@ -289,8 +292,8 @@ function wordAt(text, offset) {
 // La reconnaissance se fait sur un rendu dédié, plus fin que l'affichage :
 // sur un écran d'ordinateur, une page affichée fait ~900 px de large, trop
 // peu pour lire un petit corps de texte de façon fiable.
-const OCR_TARGET_WIDTH = 2000;
-const OCR_MAX_PIXELS = 7_000_000;
+const OCR_TARGET_WIDTH = budget.ocrWidth; // voir device.js
+const OCR_MAX_PIXELS = budget.ocrPixels;
 
 async function renderPageForOcr(page) {
   const native = page.getViewport({ scale: 1 });
@@ -304,6 +307,7 @@ async function renderPageForOcr(page) {
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   await page.render({ canvasContext: ctx, viewport }).promise;
+  releasePage(page);
   return canvas;
 }
 

@@ -7,6 +7,8 @@
 // texte invisible est ajoutée pour que le PDF reste cherchable et copiable.
 //
 // Tout se passe sur l'appareil : rien n'est envoyé nulle part.
+// Dépendance circulaire volontaire (utilisée seulement dans des fonctions).
+import { releasePage } from "./pdf-viewer.js";
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { LANGUAGES, translateLongText, loadEngine, isEngineReady, friendlyTranslationError } from "./translate.js";
@@ -154,6 +156,7 @@ async function exportPage(doc, num, sourceLang, targetLang, writer) {
     textOps,
   });
   canvas.width = 0; // rend la mémoire tout de suite
+  releasePage(page);
 }
 
 // ─── Écriture du fichier PDF ───────────────────────────────────────────

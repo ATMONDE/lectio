@@ -14,11 +14,12 @@ import { hideStatusBar } from "./status-bar.js";
 import { renderNativeTextLayer, renderOcrTextLayer, runOcr, findImageRegions, recognizeRegions } from "./text-layer.js";
 import { showStatusBar } from "./status-bar.js";
 import { isSkipped } from "./ocr.js";
-import { buildThumbnails, highlightActiveThumbnail } from "./thumbnails.js";
+import { buildThumbnails, highlightActiveThumbnail, releaseThumbnails } from "./thumbnails.js";
 import { queueOverlay, setFullDocTranslation } from "./full-doc-overlay.js";
 import { showHome, showReader } from "./home.js";
 import { syncViewControlButtons } from "./view-controls.js";
 import { warmEngine, adoptDocumentLanguage } from "./lang.js";
+import { budget, markOpening, markOpened } from "./device.js";
 
 // pdf.js et son worker sont servis depuis notre propre origine (vendor/).
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker.min.js", import.meta.url).href;
@@ -36,7 +37,7 @@ function loadPdf(data) {
 // 1.5× sa taille native (au-delà, une page A4 devient inconfortable à lire).
 const FIT_SCALE_CAP = 1.5;
 // Plafond de pixels par page : au-delà, un téléphone manque de mémoire.
-const MAX_CANVAS_PIXELS = 12_000_000;
+const MAX_CANVAS_PIXELS = budget.pagePixels; // voir device.js
 
 // ─── Ouverture ─────────────────────────────────────────────────────────
 
@@ -54,15 +55,15 @@ export async function openPdfFile(file) {
   }
 
   let pdfDoc;
-  let bufferForStorage;
+  markOpening();
   try {
-    const arrayBuffer = await file.arrayBuffer();
-    // pdf.js peut transférer (vider) le buffer qu'on lui passe : une copie
-    // pour lui, une copie indépendante pour la bibliothèque.
-    const bufferForPdf = arrayBuffer.slice(0);
-    bufferForStorage = arrayBuffer.slice(0);
-    pdfDoc = await loadPdf(bufferForPdf);
+    // pdf.js reçoit les octets (il les transfère à son worker : ils quittent
+    // la page). La bibliothèque, elle, range le fichier lui-même (Blob), sans
+    // copie en mémoire — sur un gros PDF, l'ancienne double copie suffisait à
+    // faire fermer l'onglet par Safari sur iPhone.
+    pdfDoc = await loadPdf(await file.arrayBuffer());
   } catch (err) {
+    markOpened();
     console.error("Erreur de lecture du PDF :", err);
     toast(
       err?.name === "PasswordException"
@@ -94,17 +95,17 @@ export async function openPdfFile(file) {
   // Le fichier est rangé AVANT tout le reste : la fiche du document ne doit
   // jamais exister sans son fichier (sinon l'étagère montre un document
   // impossible à rouvrir). Si le fichier connu a disparu, on le remet.
-  meta.inLibrary = await storeFileIfNeeded(meta.id, bufferForStorage, Boolean(known));
+  meta.inLibrary = await storeFileIfNeeded(meta.id, file, Boolean(known));
   await showDocument(pdfDoc, meta, known ? known.lastPage || 1 : 1);
 }
 
-async function storeFileIfNeeded(id, buffer, alreadyKnown) {
+async function storeFileIfNeeded(id, blob, alreadyKnown) {
   try {
     if (alreadyKnown && (await getDocumentFile(id))) return true;
     // Demande au navigateur de ne pas effacer la bibliothèque s'il manque de
     // place (sans effet visible ; accordé ou non selon le navigateur).
     navigator.storage?.persist?.().catch(() => {});
-    await saveDocumentFile(id, buffer);
+    await saveDocumentFile(id, blob);
     return true;
   } catch (err) {
     console.error("Sauvegarde du fichier PDF dans la bibliothèque impossible :", err);
@@ -131,7 +132,9 @@ async function showDocument(pdfDoc, meta, startPage) {
     await adoptDocumentLanguage(pdfDoc, meta);
     if (!stillOpen()) return;
     await openViewer(Math.min(startPage, pdfDoc.numPages));
+    markOpened(); // première page affichée : l'ouverture n'a pas fait planter l'onglet
   } catch (err) {
+    markOpened();
     if (!stillOpen()) return;
     console.error("Erreur d'affichage du document :", err);
     toast("Ce document n'a pas pu être affiché.", { isError: true });
@@ -183,7 +186,15 @@ function isPageWanted(doc, num) {
 
 // Lit, en arrière-plan, le texte contenu dans les images d'une page qui a
 // par ailleurs du texte natif. Le résultat est gardé pour la page.
-async function readImagesOfPage({ doc, page, num, pState, pdfCanvas, textLayerEl, cssWidth, scale, lang }) {
+async function readImagesOfPage(args) {
+  try {
+    await readImagesOfPageInner(args);
+  } finally {
+    releasePage(args.page);
+  }
+}
+
+async function readImagesOfPageInner({ doc, page, num, pState, pdfCanvas, textLayerEl, cssWidth, scale, lang }) {
   const stillThere = () => doc === state.pdfDoc && pState.canvas === pdfCanvas && textLayerEl.isConnected;
   try {
     const regions = await findImageRegions(page, pState.paragraphs, scale);
@@ -226,13 +237,29 @@ export async function openDocumentFromLibrary(id) {
       toast("Ce document n'est plus disponible sur cet appareil.", { isError: true });
       return;
     }
-    pdfDoc = await loadPdf(buffer.slice(0));
+    markOpening();
+    // Fichier rangé comme Blob (nouveau format) ou comme octets (ancien).
+    pdfDoc = await loadPdf(buffer instanceof Blob ? await buffer.arrayBuffer() : buffer.slice(0));
   } catch (err) {
+    markOpened();
     console.error("Erreur d'ouverture du document depuis la bibliothèque :", err);
     toast("Ce document n'a pas pu être rouvert.", { isError: true });
     return;
   }
   await showDocument(pdfDoc, { ...meta, inLibrary: true, lastOpenedAt: Date.now() }, meta.lastPage || 1);
+}
+
+// Libère ce que pdf.js garde d'une page après l'avoir dessinée : surtout
+// ses images DÉCODÉES (environ 48 Mo pour une photo de 12 mégapixels). Sans
+// cela, un cours photographié de quelques pages suffisait à faire fermer
+// l'onglet par Safari sur iPhone. Sans effet si la page est encore en cours
+// de rendu ailleurs (pdf.js le vérifie lui-même).
+export function releasePage(page) {
+  try {
+    page?.cleanup();
+  } catch {
+    // page déjà libérée
+  }
 }
 
 // Petite image de la première page, pour l'étagère.
@@ -247,6 +274,7 @@ async function renderCover(pdfDoc) {
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   await page.render({ canvasContext: ctx, viewport }).promise;
+  releasePage(page);
   const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
   canvas.width = 0;
   return dataUrl;
@@ -266,6 +294,7 @@ async function closeCurrentDocument() {
   state.pageState = new Map();
   dom.pagesScroll.textContent = "";
   dom.thumbnailRail.textContent = "";
+  releaseThumbnails();
   if (previous) {
     try {
       await previous.destroy();
@@ -313,7 +342,7 @@ export async function openViewer(startPage, { keepTranslations = false } = {}) {
   } else {
     hideStatusBar();
     setFullDocTranslation(false);
-    warmEngine();
+    if (budget.warmEngineOnOpen) warmEngine();
   }
   previousState.forEach(releaseCanvas);
 
@@ -672,7 +701,7 @@ function setupScrollModeObserver() {
         }
       });
     },
-    { root: null, rootMargin: "1400px 0px", threshold: 0 }
+    { root: null, rootMargin: `${budget.keepAroundPx}px 0px`, threshold: 0 }
   );
   dom.pagesScroll.querySelectorAll(".page-wrapper").forEach((wrapper) => state.renderObserver.observe(wrapper));
 }
@@ -698,7 +727,7 @@ async function renderPageIntoWrapper(num, wrapper) {
     // Rendu net sur écrans haute densité (téléphones, Retina) : le canvas
     // contient plus de pixels que sa taille d'affichage.
     const dpr = window.devicePixelRatio || 1;
-    const outputScale = Math.max(1, Math.min(dpr, Math.sqrt(MAX_CANVAS_PIXELS / (cssWidth * cssHeight))));
+    const outputScale = Math.min(budget.maxOutputScale, Math.max(1, Math.min(dpr, Math.sqrt(MAX_CANVAS_PIXELS / (cssWidth * cssHeight)))));
 
     const pdfCanvas = document.createElement("canvas");
     pdfCanvas.className = "pdf-canvas";
@@ -771,7 +800,8 @@ async function renderPageIntoWrapper(num, wrapper) {
     pState.rendered = true;
     pState.renderToken = null;
     if (state.fullDocTranslationEnabled) queueOverlay(num);
-    if (imagesPending) readImagesOfPage({ doc, page, num, pState, pdfCanvas, textLayerEl, cssWidth, scale, lang });
+    if (imagesPending && budget.autoImageText) readImagesOfPage({ doc, page, num, pState, pdfCanvas, textLayerEl, cssWidth, scale, lang });
+    else releasePage(page);
   } catch (err) {
     if (isStale()) return;
     console.error(`Erreur de rendu de la page ${num} :`, err);

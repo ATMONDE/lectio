@@ -104,10 +104,12 @@ export async function clearLibrary() {
 }
 
 // --- Fichiers (contenu binaire du PDF) --------------------------------------
-export async function saveDocumentFile(id, arrayBuffer) {
+// `data` : le fichier lui-même (Blob/File, rangé sans copie en mémoire) ou,
+// pour les documents rangés avant le 27/11/2026, ses octets (ArrayBuffer).
+export async function saveDocumentFile(id, data) {
   const db = await openDb();
   const tx = db.transaction(STORE_FILES, "readwrite");
-  tx.objectStore(STORE_FILES).put({ id, data: arrayBuffer });
+  tx.objectStore(STORE_FILES).put({ id, data });
   await txDone(tx);
 }
 

@@ -191,6 +191,25 @@ Vérification : tests automatisés des gestes en émulation tactile, et document
 
 `CACHE_VERSION` passe à `lectio-shell-v7`.
 
+## Plantage sur iPhone à l'ouverture d'un PDF — le 27/11/2026
+
+Signalement : sur iPhone (Safari), ouvrir un PDF menait à « La page a rencontré un problème à plusieurs reprises ». Ce message de Safari signifie que l'onglet a été fermé parce qu'il dépassait la mémoire que iOS lui accorde — bien moins que sur un ordinateur, avec en plus une limite séparée pour les canvas. Ce n'est pas un problème de connexion.
+
+Safari ne peut pas être lancé dans l'environnement de travail (téléchargement de WebKit bloqué) : le correctif s'appuie sur une **mesure** dans Chromium, en émulant un iPhone (390 px, densité 3) avec un PDF de 12 pages photographiées (12 Mpx par page, le cas typique d'un cours pris en photo), en défilement continu.
+
+Causes trouvées et corrigées :
+
+1. **pdf.js gardait chaque photo décodée** (≈ 48 Mo pour 12 Mpx) de chaque page déjà affichée, jusqu'à la fermeture du document. `releasePage()` (`page.cleanup()`) est maintenant appelé après chaque usage d'une page : affichage, couverture, miniature, lecture du texte, export.
+2. **Le PDF existait en trois copies** en mémoire à l'ouverture. pdf.js reçoit désormais les octets, et la bibliothèque range le fichier lui-même (Blob), sans copie. Les documents rangés avant gardent leur format et se rouvrent normalement.
+3. **Miniatures jamais libérées** (≈ 270 Ko de canvas chacune) : remplacées par de petites images JPEG une fois dessinées.
+4. **Moteur de reconnaissance de texte** gardé en mémoire en permanence : libéré après 20 s sans usage.
+5. **Budget par appareil** (`src/device.js`) : sur iPhone/iPad, téléphone ou appareil à 4 Go de mémoire ou moins, pages dessinées à densité 2 au plus (au lieu de 3) et 4 Mpx par page au plus, moins de pages gardées dessinées autour de l'écran, lecture de texte sur une image plus petite, une seule page traduite en avance, et le traducteur ne se charge qu'à la première demande (pas dès l'ouverture).
+6. **Filet de sécurité** : si l'onglet est fermé par le navigateur pendant une ouverture, Lectio le détecte au rechargement, passe en **mode économe** (réglages encore plus sobres) et le dit. Ce mode s'active ou se désactive aussi à la main (Réglages → Application).
+
+Mesure (mémoire des processus de rendu, PDF de 12 photos, iPhone émulé) : pic **714 à 879 Mo** avant, **≈ 490 Mo** après, dont ≈ 240 Mo pour le navigateur à vide — la part due au document est divisée par deux à trois. Canvas vivants : 26 Mo → 8 Mo.
+
+À confirmer sur un vrai iPhone : l'émulation Chromium ne reproduit pas les limites exactes de Safari. Si un PDF précis plante encore, le mode économe s'active seul à l'ouverture suivante. `CACHE_VERSION` passe à `lectio-shell-v12`.
+
 ## Audit et nouvelles fonctions — le 26/11/2026
 
 ### Trois nouvelles langues et des paires directes

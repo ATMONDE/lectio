@@ -66,8 +66,30 @@ export function isSkipped(err) {
  *   si elle répond non (page sortie de l'écran, document fermé), la
  *   reconnaissance est abandonnée et la file passe à la suivante.
  */
+// Le moteur de reconnaissance occupe plusieurs dizaines de mégaoctets : on
+// le libère quand il n'a plus servi depuis un moment (il se recharge vite,
+// ses données restent dans le cache du navigateur).
+const IDLE_RELEASE_MS = 20_000;
+let idleTimer = null;
+let pending = 0;
+function releaseWhenIdle() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(async () => {
+    if (pending > 0 || !current) return;
+    const { workerPromise } = current;
+    current = null;
+    try {
+      (await workerPromise).terminate();
+    } catch {
+      // déjà arrêté
+    }
+  }, IDLE_RELEASE_MS);
+}
+
 export function recognizeCanvas(source, sourceLang, onProgress, { isWanted } = {}) {
   const lang = TESSERACT_LANG[sourceLang] ?? "eng";
+  pending += 1;
+  clearTimeout(idleTimer);
   const job = chain.then(async () => {
     if (isWanted && !isWanted()) throw Object.assign(new Error("Reconnaissance abandonnée"), { skipped: true });
     const made = typeof source === "function";
@@ -84,6 +106,10 @@ export function recognizeCanvas(source, sourceLang, onProgress, { isWanted } = {
     }
   });
   chain = job.catch(() => {});
+  job.finally(() => {
+    pending -= 1;
+    releaseWhenIdle();
+  }).catch(() => {});
   return job;
 }
 

@@ -4,7 +4,7 @@ import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { saveSetting, getSetting } from "./db.js";
 // Dépendances circulaires volontaires (utilisées seulement dans des fonctions).
-import { goToPage } from "./pdf-viewer.js";
+import { goToPage, releasePage } from "./pdf-viewer.js";
 import { syncViewControlButtons } from "./view-controls.js";
 
 getSetting("showThumbnails", state.showThumbnails).then((value) => {
@@ -18,6 +18,7 @@ dom.thumbnailsToggleBtn.addEventListener("click", () => toggleThumbnailRail(!sta
 export function buildThumbnails() {
   const doc = state.pdfDoc;
   if (!doc) return;
+  releaseThumbnails();
   dom.thumbnailRail.textContent = "";
   state.thumbObserver?.disconnect();
 
@@ -59,6 +60,11 @@ dom.thumbnailRail.addEventListener("click", (event) => {
   if (item) goToPage(Number(item.dataset.pageNum));
 });
 
+// Chaque miniature est dessinée sur un canvas, puis remplacée par une petite
+// image JPEG : un canvas garde sa mémoire tant qu'il existe (environ 270 Ko
+// chacun, soit 80 Mo pour 300 pages), une image compressée non.
+const thumbUrls = new Set();
+
 async function renderThumbnail(doc, num, canvasEl) {
   if (!canvasEl || doc !== state.pdfDoc) return;
   try {
@@ -66,13 +72,36 @@ async function renderThumbnail(doc, num, canvasEl) {
     const native = page.getViewport({ scale: 1 });
     // 2× la largeur affichée : net sur écran haute densité, coût négligeable.
     const viewport = page.getViewport({ scale: 220 / native.width });
-    canvasEl.width = Math.round(viewport.width);
-    canvasEl.height = Math.round(viewport.height);
-    canvasEl.style.aspectRatio = `${viewport.width} / ${viewport.height}`;
-    await page.render({ canvasContext: canvasEl.getContext("2d"), viewport }).promise;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    releasePage(page);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.8));
+    canvas.width = 0;
+    if (!blob || doc !== state.pdfDoc || !canvasEl.isConnected) return;
+
+    const url = URL.createObjectURL(blob);
+    thumbUrls.add(url);
+    const img = document.createElement("img");
+    img.className = "thumb-canvas";
+    img.alt = "";
+    img.decoding = "async";
+    img.src = url;
+    img.style.aspectRatio = `${viewport.width} / ${viewport.height}`;
+    canvasEl.replaceWith(img);
   } catch (err) {
     if (doc === state.pdfDoc) console.error(`Miniature de la page ${num} impossible :`, err);
   }
+}
+
+/** Libère les images des miniatures du document précédent. */
+export function releaseThumbnails() {
+  thumbUrls.forEach((url) => URL.revokeObjectURL(url));
+  thumbUrls.clear();
 }
 
 export function highlightActiveThumbnail(num) {

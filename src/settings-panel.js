@@ -14,6 +14,7 @@ import { updateOverlayBackgroundColor, setOverlayAutoColor } from "./full-doc-ov
 import { closeDocument } from "./pdf-viewer.js";
 import { renderShelf } from "./home.js";
 import { exportTranslatedPdf } from "./export-pdf.js";
+import { isSafeMode, setSafeMode } from "./device.js";
 import { showInstallCard, isInstalled } from "./install.js";
 import { closeSidePanel } from "./side-panel.js";
 import { GLOSS_SIZES, getGlossSize, setGlossSize } from "./hover-translate.js";
@@ -146,6 +147,13 @@ export function renderSettingsPanel() {
 
     <section class="settings-section">
       <h3 class="settings-heading">Application</h3>
+      <div class="settings-row">
+        <div>
+          <p class="settings-label">Mode économe</p>
+          <p class="settings-hint">Pages un peu moins nettes, moins de calculs en avance : pour les téléphones à court de mémoire ou les très gros PDF. Prend effet au rechargement.</p>
+        </div>
+        ${switchHtml("safe-mode-toggle", isSafeMode(), "Mode économe")}
+      </div>
       <div>
         <button type="button" id="settings-install-btn" class="btn btn-outline btn-small">
           ${icon("download")} Installer Lectio sur cet appareil
@@ -224,6 +232,14 @@ export function renderSettingsPanel() {
     }
   });
 
+  $("#safe-mode-toggle").addEventListener("change", (event) => {
+    setSafeMode(event.target.checked);
+    toast(event.target.checked ? "Mode économe activé — recharge la page pour l'appliquer." : "Mode économe désactivé — recharge la page pour l'appliquer.", {
+      action: "Recharger",
+      onAction: () => window.location.reload(),
+      duration: 6000,
+    });
+  });
   $("#settings-export-btn").addEventListener("click", () => {
     closeSidePanel();
     exportTranslatedPdf();

@@ -35,7 +35,7 @@ dom.scrollModeToggleBtn.addEventListener("click", () => {
 
 const ZOOM_STEPS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 export function zoomIn() {
-  setZoom(ZOOM_STEPS.find((step) => step > state.zoom + 0.001) ?? ZOOM_STEPS.at(-1));
+  setZoom(ZOOM_STEPS.find((step) => step > state.zoom + 0.001) ?? ZOOM_STEPS[ZOOM_STEPS.length - 1]);
 }
 export function zoomOut() {
   setZoom([...ZOOM_STEPS].reverse().find((step) => step < state.zoom - 0.001) ?? ZOOM_STEPS[0]);
