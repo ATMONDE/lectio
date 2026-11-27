@@ -8,6 +8,7 @@
 //
 // Tout se passe sur l'appareil : rien n'est envoyé nulle part.
 // Dépendance circulaire volontaire (utilisée seulement dans des fonctions).
+import { freeCanvas, trackStep } from "./device.js";
 import { releasePage } from "./pdf-viewer.js";
 import { dom } from "./dom.js";
 import { state } from "./state.js";
@@ -55,7 +56,7 @@ export async function exportTranslatedPdf() {
     for (let num = 1; num <= total; num += 1) {
       if (cancelled || doc !== state.pdfDoc) break;
       progress(`Export du PDF traduit — page ${num} sur ${total}…`, ((num - 1) / total) * 100);
-      await exportPage(doc, num, sourceLang, targetLang, writer);
+      await trackStep(`export PDF (page ${num})`, exportPage(doc, num, sourceLang, targetLang, writer));
       // Laisse l'interface respirer entre deux pages.
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
@@ -155,7 +156,7 @@ async function exportPage(doc, num, sourceLang, targetLang, writer) {
     scale,
     textOps,
   });
-  canvas.width = 0; // rend la mémoire tout de suite
+  freeCanvas(canvas); // rend la mémoire tout de suite
   releasePage(page);
 }
 

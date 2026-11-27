@@ -1,5 +1,6 @@
 // Colonne de miniatures : toutes les pages du document, rendues à la
 // demande (seulement quand elles approchent de la zone visible).
+import { freeCanvas } from "./device.js";
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { saveSetting, getSetting } from "./db.js";
@@ -81,7 +82,7 @@ async function renderThumbnail(doc, num, canvasEl) {
     await page.render({ canvasContext: ctx, viewport }).promise;
     releasePage(page);
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.8));
-    canvas.width = 0;
+    freeCanvas(canvas);
     if (!blob || doc !== state.pdfDoc || !canvasEl.isConnected) return;
 
     const url = URL.createObjectURL(blob);

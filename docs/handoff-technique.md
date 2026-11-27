@@ -191,6 +191,18 @@ Vérification : tests automatisés des gestes en émulation tactile, et document
 
 `CACHE_VERSION` passe à `lectio-shell-v7`.
 
+## Plantage sur iPhone (suite) : journal de plantage et mode économe réel — le 27/11/2026
+
+Après le premier correctif, l'onglet a encore été fermé sur iPhone (le message « mode économe » l'a confirmé). Sans Safari dans l'environnement de travail, plutôt que de deviner la cause :
+
+- **Journal de plantage** (`beginStep` / `trackStep` dans `src/device.js`) : chaque opération lourde (analyse du PDF, dessin d'une page, lecture d'une page scannée ou du texte des images, chargement du traducteur, traduction, export) est notée avant de commencer et effacée une fois finie. Si l'onglet est fermé au milieu, le rechargement suivant affiche **l'étape exacte** (« … pendant : lecture du texte de la page scannée 1 »), la mémorise dans Réglages → Application et active le mode économe.
+- **Mode économe réel** : la lecture d'une page scannée (moteur Tesseract, le plus gourmand) n'est plus automatique — un bouton « Page scannée — toucher pour lire son texte » la déclenche ; pas de lecture automatique du texte des images ; pages dessinées à densité 1,25 et 1,5 Mpx au plus ; pas de traduction en avance.
+- **Fiche enregistrée avant l'affichage** : un document dont la première ouverture fait planter l'onglet reste dans l'étagère et peut être rouvert en mode économe (auparavant il disparaissait).
+- **Safari** : décodage d'images de pdf.js via OffscreenCanvas désactivé sur iPhone/iPad (chemin classique, éprouvé) ; canvas libérés en largeur ET hauteur (`freeCanvas`).
+- **Exemple intégré** (`samples/exemple-of-studies.pdf`, Bacon, domaine public, 3 Ko) : bouton « essaie avec un exemple » sur le pupitre, pour savoir si un problème vient d'un document ou de l'appareil.
+
+`CACHE_VERSION` passe à `lectio-shell-v13`.
+
 ## Plantage sur iPhone à l'ouverture d'un PDF — le 27/11/2026
 
 Signalement : sur iPhone (Safari), ouvrir un PDF menait à « La page a rencontré un problème à plusieurs reprises ». Ce message de Safari signifie que l'onglet a été fermé parce qu'il dépassait la mémoire que iOS lui accorde — bien moins que sur un ordinateur, avec en plus une limite séparée pour les canvas. Ce n'est pas un problème de connexion.

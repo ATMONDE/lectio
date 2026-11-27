@@ -5,6 +5,7 @@
 // Appelé uniquement pour les pages sans texte natif (scans, images) — voir
 // renderOcrTextLayer() dans text-layer.js.
 
+import { freeCanvas } from "./device.js";
 const TESSERACT_LANG = { en: "eng", fr: "fra", es: "spa", de: "deu", it: "ita", nl: "nld", ru: "rus" };
 
 // Un seul worker Tesseract par langue, gardé en vie entre deux pages :
@@ -102,7 +103,7 @@ export function recognizeCanvas(source, sourceLang, onProgress, { isWanted } = {
       return parseHocr(data.hocr || "", unit);
     } finally {
       progressListener = null;
-      if (made) canvas.width = 0; // rend la mémoire tout de suite
+      if (made) freeCanvas(canvas); // rend la mémoire tout de suite
     }
   });
   chain = job.catch(() => {});

@@ -19,7 +19,7 @@ import { queueOverlay, setFullDocTranslation } from "./full-doc-overlay.js";
 import { showHome, showReader } from "./home.js";
 import { syncViewControlButtons } from "./view-controls.js";
 import { warmEngine, adoptDocumentLanguage } from "./lang.js";
-import { budget, markOpening, markOpened } from "./device.js";
+import { budget, beginStep, trackStep, freeCanvas, isIOS } from "./device.js";
 
 // pdf.js et son worker sont servis depuis notre propre origine (vendor/).
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker.min.js", import.meta.url).href;
@@ -30,7 +30,18 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker.min.js", 
 // dans la page (CVE-2024-4367). C'est la parade recommandée par Mozilla, et
 // elle rend aussi pdf.js compatible avec une CSP sans 'unsafe-eval'.
 function loadPdf(data) {
-  return pdfjsLib.getDocument({ data, isEvalSupported: false, enableXfa: false }).promise;
+  return trackStep(
+    "analyse du fichier PDF",
+    pdfjsLib.getDocument({
+      data,
+      isEvalSupported: false,
+      enableXfa: false,
+      // Safari (iPhone/iPad) : le décodage d'images de pdf.js via
+      // OffscreenCanvas y a connu des fuites et des plantages ; on garde le
+      // chemin classique, éprouvé.
+      isOffscreenCanvasSupported: !isIOS,
+    }).promise
+  );
 }
 
 // Largeur idéale : la page occupe la largeur disponible, sans dépasser
@@ -55,7 +66,6 @@ export async function openPdfFile(file) {
   }
 
   let pdfDoc;
-  markOpening();
   try {
     // pdf.js reçoit les octets (il les transfère à son worker : ils quittent
     // la page). La bibliothèque, elle, range le fichier lui-même (Blob), sans
@@ -63,7 +73,6 @@ export async function openPdfFile(file) {
     // faire fermer l'onglet par Safari sur iPhone.
     pdfDoc = await loadPdf(await file.arrayBuffer());
   } catch (err) {
-    markOpened();
     console.error("Erreur de lecture du PDF :", err);
     toast(
       err?.name === "PasswordException"
@@ -96,6 +105,10 @@ export async function openPdfFile(file) {
   // jamais exister sans son fichier (sinon l'étagère montre un document
   // impossible à rouvrir). Si le fichier connu a disparu, on le remet.
   meta.inLibrary = await storeFileIfNeeded(meta.id, file, Boolean(known));
+  // La fiche est rangée tout de suite (sans attendre l'affichage) : si
+  // l'appareil manque de mémoire pendant le rendu, le document reste dans
+  // l'étagère et peut être rouvert (en mode économe).
+  if (meta.inLibrary) await saveDocument(meta).catch((err) => console.error("Fiche du document non enregistrée :", err));
   await showDocument(pdfDoc, meta, known ? known.lastPage || 1 : 1);
 }
 
@@ -132,9 +145,7 @@ async function showDocument(pdfDoc, meta, startPage) {
     await adoptDocumentLanguage(pdfDoc, meta);
     if (!stillOpen()) return;
     await openViewer(Math.min(startPage, pdfDoc.numPages));
-    markOpened(); // première page affichée : l'ouverture n'a pas fait planter l'onglet
   } catch (err) {
-    markOpened();
     if (!stillOpen()) return;
     console.error("Erreur d'affichage du document :", err);
     toast("Ce document n'a pas pu être affiché.", { isError: true });
@@ -205,7 +216,7 @@ async function readImagesOfPageInner({ doc, page, num, pState, pdfCanvas, textLa
     const message = `Lecture du texte des images — page ${num}…`;
     const shown = dom.engineStatus.hidden ? showStatusBar(message, 30) : null;
     const found = await ocrJob(doc, `images:${num}:${lang}`, () =>
-      recognizeRegions(page, regions, lang, { isWanted: () => isPageWanted(doc, num) }).catch((err) => {
+      trackStep(`lecture du texte des images de la page ${num}`, recognizeRegions(page, regions, lang, { isWanted: () => isPageWanted(doc, num) })).catch((err) => {
         if (isSkipped(err)) return null;
         throw err;
       })
@@ -237,11 +248,9 @@ export async function openDocumentFromLibrary(id) {
       toast("Ce document n'est plus disponible sur cet appareil.", { isError: true });
       return;
     }
-    markOpening();
     // Fichier rangé comme Blob (nouveau format) ou comme octets (ancien).
     pdfDoc = await loadPdf(buffer instanceof Blob ? await buffer.arrayBuffer() : buffer.slice(0));
   } catch (err) {
-    markOpened();
     console.error("Erreur d'ouverture du document depuis la bibliothèque :", err);
     toast("Ce document n'a pas pu être rouvert.", { isError: true });
     return;
@@ -276,7 +285,7 @@ async function renderCover(pdfDoc) {
   await page.render({ canvasContext: ctx, viewport }).promise;
   releasePage(page);
   const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
-  canvas.width = 0;
+  freeCanvas(canvas);
   return dataUrl;
 }
 
@@ -338,6 +347,7 @@ export async function openViewer(startPage, { keepTranslations = false } = {}) {
       fresh.overlayLangKey = old.overlayLangKey;
       fresh.ocr = old.ocr;
       fresh.imageOcr = old.imageOcr;
+      fresh.ocrRequested = old.ocrRequested;
     });
   } else {
     hideStatusBar();
@@ -677,8 +687,7 @@ function releaseCanvas(pState) {
   pState.renderToken = null;
   pState.rendered = false;
   if (pState.canvas) {
-    pState.canvas.width = 0; // rend la mémoire tout de suite
-    pState.canvas.height = 0;
+    freeCanvas(pState.canvas); // rend la mémoire tout de suite
     pState.canvas = null;
   }
   pState.overlayEl = null;
@@ -704,6 +713,21 @@ function setupScrollModeObserver() {
     { root: null, rootMargin: `${budget.keepAroundPx}px 0px`, threshold: 0 }
   );
   dom.pagesScroll.querySelectorAll(".page-wrapper").forEach((wrapper) => state.renderObserver.observe(wrapper));
+}
+
+// Mode économe : bouton « Lire le texte de cette page » sur une page scannée.
+function offerOcr(wrapper, num) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "ocr-offer";
+  button.innerHTML = `<strong>Page scannée</strong><span>Toucher pour lire son texte et pouvoir le traduire</span>`;
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const pState = getPageState(num);
+    pState.ocrRequested = true;
+    renderPageIntoWrapper(num, wrapper);
+  });
+  wrapper.appendChild(button);
 }
 
 async function renderPageIntoWrapper(num, wrapper) {
@@ -736,13 +760,16 @@ async function renderPageIntoWrapper(num, wrapper) {
     pdfCanvas.style.width = `${cssWidth}px`;
     pdfCanvas.style.height = `${cssHeight}px`;
 
-    await page.render({
-      canvasContext: pdfCanvas.getContext("2d"),
-      viewport,
-      transform: outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null,
-    }).promise;
+    await trackStep(
+      `dessin de la page ${num}`,
+      page.render({
+        canvasContext: pdfCanvas.getContext("2d"),
+        viewport,
+        transform: outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null,
+      }).promise
+    );
     if (isStale()) {
-      pdfCanvas.width = 0;
+      freeCanvas(pdfCanvas);
       return;
     }
 
@@ -784,8 +811,14 @@ async function renderPageIntoWrapper(num, wrapper) {
     } else {
       // Page scannée : une seule reconnaissance par page et par langue, même
       // si la page est re-rendue (zoom, rotation) pendant qu'elle tourne.
-      if (pState.ocr === undefined) {
-        const result = await ocrJob(doc, `page:${num}:${lang}`, () => runOcr(page, num, lang, () => isPageWanted(doc, num)));
+      if (pState.ocr === undefined && !budget.autoOcr && !pState.ocrRequested) {
+        // Mode économe : la lecture d'une page scannée est la tâche la plus
+        // gourmande de Lectio ; elle attend que l'utilisateur la demande.
+        offerOcr(wrapper, num);
+      } else if (pState.ocr === undefined) {
+        const result = await ocrJob(doc, `page:${num}:${lang}`, () =>
+          trackStep(`lecture du texte de la page scannée ${num}`, runOcr(page, num, lang, () => isPageWanted(doc, num)))
+        );
         if (isStale()) return;
         if (result !== null) pState.ocr = result;
         // Abandonnée (page dépassée en défilant) : relancée quand la page
@@ -805,6 +838,7 @@ async function renderPageIntoWrapper(num, wrapper) {
   } catch (err) {
     if (isStale()) return;
     console.error(`Erreur de rendu de la page ${num} :`, err);
+    toast(`La page ${num} n'a pas pu être affichée.`, { isError: true });
     pState.renderToken = null;
     wrapper.innerHTML = `<div class="page-error">La page ${num} n'a pas pu être affichée.</div>`;
   }

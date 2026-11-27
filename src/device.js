@@ -12,7 +12,9 @@ const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" 
 const lowMemory = typeof navigator.deviceMemory === "number" && navigator.deviceMemory <= 4;
 const isPhone = window.matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600;
 
-const CRASH_KEY = "lectio:opening";
+const STEPS_KEY = "lectio:steps"; // opérations lourdes en cours (journal de plantage)
+const INCIDENT_KEY = "lectio:incident"; // dernière opération pendant laquelle l'onglet a été fermé
+const LEGACY_KEY = "lectio:opening";
 const SAFE_KEY = "lectio:safe-mode";
 
 function readFlag(key) {
@@ -31,28 +33,80 @@ function writeFlag(key, value) {
   }
 }
 
-// Une ouverture de document commencée il y a moins de deux minutes et jamais
-// terminée : l'onglet a été fermé par le navigateur pendant l'ouverture.
-const pendingOpen = Number(readFlag(CRASH_KEY));
-export const recoveredFromCrash = pendingOpen > 0 && Date.now() - pendingOpen < 120_000;
-if (recoveredFromCrash) writeFlag(SAFE_KEY, "1");
-writeFlag(CRASH_KEY, null);
+// ─── Journal de plantage ───────────────────────────────────────────────
+// Avant chaque opération lourde, on note son nom ; on l'efface une fois
+// finie. Si l'onglet est fermé par le navigateur au milieu, la note reste :
+// au rechargement suivant, on sait QUELLE opération a fait déborder la
+// mémoire (affiché à l'utilisateur et dans les Réglages).
+function readSteps() {
+  try {
+    return JSON.parse(readFlag(STEPS_KEY) || "[]");
+  } catch {
+    return [];
+  }
+}
+
+const unfinished = readSteps().filter((step) => Date.now() - step.t < 180_000);
+const legacyOpening = Number(readFlag(LEGACY_KEY));
+if (legacyOpening && Date.now() - legacyOpening < 120_000) unfinished.push({ label: "ouverture du document", t: legacyOpening });
+writeFlag(LEGACY_KEY, null);
+writeFlag(STEPS_KEY, null);
+
+/** Étape pendant laquelle l'onglet a été fermé lors de la visite précédente. */
+export const crashStep = unfinished.length ? unfinished[unfinished.length - 1].label : null;
+export const recoveredFromCrash = Boolean(crashStep);
+if (recoveredFromCrash) {
+  writeFlag(SAFE_KEY, "1");
+  writeFlag(INCIDENT_KEY, JSON.stringify({ label: crashStep, t: Date.now(), ua: navigator.userAgent }));
+}
+
+/** Dernier incident enregistré ({ label, t, ua }), pour les Réglages. */
+export function lastIncident() {
+  try {
+    return JSON.parse(readFlag(INCIDENT_KEY) || "null");
+  } catch {
+    return null;
+  }
+}
+
+let stepId = 0;
+/** Note le début d'une opération lourde ; retourne de quoi la clore. */
+export function beginStep(label) {
+  stepId += 1;
+  const id = stepId;
+  writeFlag(STEPS_KEY, JSON.stringify([...readSteps(), { id, label, t: Date.now() }]));
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    const rest = readSteps().filter((step) => step.id !== id);
+    writeFlag(STEPS_KEY, rest.length ? JSON.stringify(rest) : null);
+  };
+}
+
+/** Suit une promesse comme une étape (close quand elle se termine). */
+export function trackStep(label, promise) {
+  const end = beginStep(label);
+  return Promise.resolve(promise).finally(end);
+}
 
 const safeMode = readFlag(SAFE_KEY) === "1";
 /** Appareil où chaque mégaoctet compte. */
 export const constrained = isIOS || lowMemory || isPhone || safeMode;
 export const veryConstrained = safeMode;
+export { isIOS };
 
 export const budget = constrained
   ? {
-      pagePixels: veryConstrained ? 2_000_000 : 4_000_000, // pixels d'un canvas de page
-      maxOutputScale: veryConstrained ? 1.5 : 2, // densité maximale (écran Retina : 3)
+      pagePixels: veryConstrained ? 1_500_000 : 4_000_000, // pixels d'un canvas de page
+      maxOutputScale: veryConstrained ? 1.25 : 2, // densité maximale (écran Retina : 3)
       keepAroundPx: veryConstrained ? 500 : 900, // marge de pages gardées dessinées en défilement
-      ocrWidth: veryConstrained ? 1200 : 1500, // largeur de la page lue par la reconnaissance de texte
-      ocrPixels: veryConstrained ? 1_800_000 : 3_000_000,
+      ocrWidth: veryConstrained ? 1100 : 1500, // largeur de la page lue par la reconnaissance de texte
+      ocrPixels: veryConstrained ? 1_400_000 : 3_000_000,
       prefetchPages: veryConstrained ? 0 : 1, // pages traduites en avance (« Tout traduire »)
       warmEngineOnOpen: false, // le traducteur ne se charge qu'à la première demande
       autoImageText: !veryConstrained, // lecture du texte des images d'une page
+      autoOcr: !veryConstrained, // en mode économe, une page scannée se lit à la demande
     }
   : {
       pagePixels: 12_000_000,
@@ -63,14 +117,14 @@ export const budget = constrained
       prefetchPages: 2,
       warmEngineOnOpen: true,
       autoImageText: true,
+      autoOcr: true,
     };
 
-/** À appeler avant / après l'ouverture d'un document (détection des plantages). */
-export function markOpening() {
-  writeFlag(CRASH_KEY, String(Date.now()));
-}
-export function markOpened() {
-  writeFlag(CRASH_KEY, null);
+/** Rend tout de suite la mémoire d'un canvas (Safari la garde sinon jusqu'au ramasse-miettes). */
+export function freeCanvas(canvas) {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
 }
 
 /** Mode économe choisi (ou désactivé) depuis les Réglages ; effet au rechargement. */
@@ -79,4 +133,5 @@ export function isSafeMode() {
 }
 export function setSafeMode(on) {
   writeFlag(SAFE_KEY, on ? "1" : null);
+  if (!on) writeFlag(INCIDENT_KEY, null);
 }

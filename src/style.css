@@ -619,6 +619,41 @@ main {
   gap: 12px 18px;
   margin-top: 30px;
 }
+.home-sample {
+  font-size: 13.5px;
+}
+/* Mode économe : bouton de lecture d'une page scannée, posé sur la page. */
+.ocr-offer {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 2;
+  display: grid;
+  gap: 4px;
+  width: min(280px, 80%);
+  padding: 16px 18px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  color: var(--text);
+  font-size: 14px;
+  text-align: center;
+  transform: translate(-50%, -50%);
+}
+.ocr-offer strong {
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 500;
+}
+.ocr-offer span {
+  color: var(--text-muted);
+}
+.incident-note {
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: color-mix(in oklch, var(--danger) 10%, transparent);
+}
 .home-cta-hint {
   font-size: 13.5px;
   color: var(--text-muted);

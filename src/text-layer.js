@@ -8,6 +8,7 @@
 // d'une phrase n'est plus recopié sur chacun de ses mots — et le même
 // modèle sert à la traduction du document entier (full-doc-overlay.js).
 // Dépendance circulaire volontaire (utilisée seulement dans des fonctions).
+import { freeCanvas } from "./device.js";
 import { releasePage } from "./pdf-viewer.js";
 import { dom } from "./dom.js";
 import { state } from "./state.js";
@@ -355,10 +356,10 @@ export async function recognizeRegions(page, regions, lang, { isWanted } = {}) {
         });
         paragraphs.push(paragraph);
       });
-      crop.width = 0;
+      freeCanvas(crop);
     }
   } finally {
-    canvas.width = 0;
+    freeCanvas(canvas);
   }
   return paragraphs;
 }

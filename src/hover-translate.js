@@ -1,6 +1,7 @@
 // La glose : la traduction d'un mot, d'une phrase, d'un paragraphe ou
 // d'une sélection libre, posée près du passage (ou en feuille basse sur
 // téléphone). Survol, tap, clavier.
+import { trackStep } from "./device.js";
 import { dom } from "./dom.js";
 import { state, HOVER_DEBOUNCE_MS, TRANSLATE_TIMEOUT_MS } from "./state.js";
 import { translateLongText, loadEngine, isEngineReady, isSuperseded, friendlyTranslationError, LANGUAGES } from "./translate.js";
@@ -321,7 +322,7 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
     let translated;
     if (context?.sentence) {
       const result = await withTimeout(
-        translateWordInContext({
+        trackStep("traduction d'un mot", translateWordInContext({
           ...context,
           sourceLang,
           targetLang,
@@ -331,7 +332,7 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
           onSentence: (sentenceTranslation) => {
             if (isCurrent()) showContext(sentenceTranslation, null, targetLang);
           },
-        }),
+        })),
         TRANSLATE_TIMEOUT_MS,
         timeoutMessage
       );
@@ -343,7 +344,7 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
       }
     } else {
       translated = await withTimeout(
-        translateLongText(text, sourceLang, targetLang, { channel: "gloss" }),
+        trackStep("traduction d'un passage", translateLongText(text, sourceLang, targetLang, { channel: "gloss" })),
         TRANSLATE_TIMEOUT_MS,
         timeoutMessage
       );

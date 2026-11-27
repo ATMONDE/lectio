@@ -3,7 +3,7 @@
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { saveSetting, getSetting, clearLibrary } from "./db.js";
-import { confirmDialog, icon } from "./utils.js";
+import { confirmDialog, icon, escapeHtml } from "./utils.js";
 import { toast } from "./toast.js";
 import { initSegmented } from "./segmented.js";
 import { THEMES, INKS, getAppearance, setAppearance } from "./appearance.js";
@@ -14,7 +14,7 @@ import { updateOverlayBackgroundColor, setOverlayAutoColor } from "./full-doc-ov
 import { closeDocument } from "./pdf-viewer.js";
 import { renderShelf } from "./home.js";
 import { exportTranslatedPdf } from "./export-pdf.js";
-import { isSafeMode, setSafeMode } from "./device.js";
+import { isSafeMode, setSafeMode, lastIncident } from "./device.js";
 import { showInstallCard, isInstalled } from "./install.js";
 import { closeSidePanel } from "./side-panel.js";
 import { GLOSS_SIZES, getGlossSize, setGlossSize } from "./hover-translate.js";
@@ -28,6 +28,14 @@ const switchHtml = (id, checked, label) => `
     <input type="checkbox" id="${id}" ${checked ? "checked" : ""} aria-label="${label}" />
     <span></span>
   </label>`;
+
+// Dernier arrêt forcé de l'onglet : utile pour signaler un problème.
+function incidentHtml() {
+  const incident = lastIncident();
+  if (!incident) return "";
+  const when = new Date(incident.t).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+  return `<p class="settings-hint incident-note">Dernier arrêt forcé (${escapeHtml(when)}) pendant : <strong>${escapeHtml(incident.label)}</strong>.</p>`;
+}
 
 export function renderSettingsPanel() {
   const appearance = getAppearance();
@@ -154,6 +162,7 @@ export function renderSettingsPanel() {
         </div>
         ${switchHtml("safe-mode-toggle", isSafeMode(), "Mode économe")}
       </div>
+      ${incidentHtml()}
       <div>
         <button type="button" id="settings-install-btn" class="btn btn-outline btn-small">
           ${icon("download")} Installer Lectio sur cet appareil

@@ -5,6 +5,7 @@
 // (navigateur ancien sans « module workers », politique de sécurité…), on
 // retombe automatiquement sur le fil principal — plus lent à l'usage mais
 // fonctionnel, exactement comme avant la refonte.
+import { trackStep } from "./device.js";
 import { LANGUAGES, resolveRoute } from "./translate-core.js";
 
 export { LANGUAGES };
@@ -110,7 +111,7 @@ export async function loadEngine(sourceLang, targetLang, onProgress) {
   if (route === null) throw unsupportedPairError(sourceLang, targetLang);
   if (route.every((key) => readyPairs.has(key))) return;
 
-  await run({ type: "load", route }, onProgress);
+  await trackStep(`chargement du traducteur (${route.join(", ")})`, run({ type: "load", route }, onProgress));
   route.forEach((key) => readyPairs.add(key));
   listeners.forEach((listener) => listener());
 }

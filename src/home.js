@@ -1,6 +1,7 @@
 // Le pupitre (écran d'accueil) : le spécimen manipulable, l'étagère des
 // documents, l'ouverture d'un PDF (bouton, glisser-déposer, « Ouvrir avec »).
 import { dom } from "./dom.js";
+import { toast } from "./toast.js";
 import { state } from "./state.js";
 import { listDocuments } from "./db.js";
 import { escapeHtml, icon, timeAgo } from "./utils.js";
@@ -46,6 +47,21 @@ export function showReader() {
 // ─── Ouvrir un PDF ─────────────────────────────────────────────────────
 
 dom.homeOpenBtn.addEventListener("click", () => dom.fileInput.click());
+
+// Document d'exemple fourni avec l'application : pour découvrir Lectio sans
+// avoir de PDF sous la main — et pour savoir, en cas de souci, si c'est le
+// document ou l'appareil qui pose problème.
+document.getElementById("sample-btn").addEventListener("click", async () => {
+  try {
+    const response = await fetch("./samples/exemple-of-studies.pdf");
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const blob = await response.blob();
+    openPdfFile(new File([blob], "Of Studies (exemple).pdf", { type: "application/pdf" }));
+  } catch (err) {
+    console.error("Exemple indisponible :", err);
+    toast("L'exemple n'a pas pu être chargé. Vérifie ta connexion.", { isError: true });
+  }
+});
 dom.openBtn.addEventListener("click", () => dom.fileInput.click());
 
 // Glisser-déposer n'importe où dans la fenêtre.

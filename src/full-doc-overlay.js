@@ -21,7 +21,7 @@ import { translateLongText, loadEngine, isEngineReady, friendlyTranslationError 
 import { saveSetting, getSetting } from "./db.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
 import { buildPageModel } from "./text-layer.js";
-import { budget } from "./device.js";
+import { budget, trackStep } from "./device.js";
 
 const measureCtx = document.createElement("canvas").getContext("2d");
 const FONT_STACKS = {
@@ -136,7 +136,7 @@ async function applyFullPageOverlay(num) {
         clearTimeout(statusTimer);
         return; // désactivé, page libérée ou langue changée : on s'arrête proprement
       }
-      const text = await translateLongText(paragraphs[i].text, sourceLang, targetLang);
+      const text = await trackStep(`traduction de la page ${num}`, translateLongText(paragraphs[i].text, sourceLang, targetLang));
       translated.push(text);
       if (!dom.engineStatus.hidden) showStatusBar(`Traduction de la page ${num}…`, ((i + 1) / paragraphs.length) * 100);
       // Chaque paragraphe s'écrit dès qu'il est prêt.

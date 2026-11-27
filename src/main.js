@@ -24,7 +24,7 @@ import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { showHome, playHomeIntro } from "./home.js";
 import { closeDocument } from "./pdf-viewer.js";
-import { recoveredFromCrash } from "./device.js";
+import { recoveredFromCrash, crashStep } from "./device.js";
 import { toast } from "./toast.js";
 
 // La lettrine de la barre du haut ramène au pupitre.
@@ -39,7 +39,8 @@ playHomeIntro();
 // L'onglet a été fermé par le navigateur pendant l'ouverture d'un document
 // (mémoire de l'appareil dépassée) : Lectio est passé en mode économe.
 if (recoveredFromCrash) {
-  toast("Ce document a dépassé la mémoire de l'appareil. Lectio passe en mode économe : réessaie de l'ouvrir.", {
-    duration: 9000,
+  toast(`Lectio a dû s'arrêter (mémoire du téléphone dépassée) pendant : ${crashStep}. Mode économe activé — réessaie.`, {
+    duration: 12000,
   });
 }
+
