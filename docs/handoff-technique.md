@@ -191,6 +191,34 @@ Vérification : tests automatisés des gestes en émulation tactile, et document
 
 `CACHE_VERSION` passe à `lectio-shell-v7`.
 
+## Nouveau moteur de traduction : Bergamot (celui de Firefox) — le 27/11/2026
+
+**Le rapport de plantage reçu de l'iPhone de l'utilisateur** (iOS 26.5, Chrome, écran 430×932) a tranché : l'ouverture du PDF passait, l'onglet était fermé pendant « Tout traduire », après six phrases, juste après le chargement du traducteur (français → espagnol).
+
+**Mesure dans WebKit** (moteur de Safari, installé dans l'environnement de travail) : l'ancien moteur (transformers.js + ONNX Runtime + OPUS-MT) occupe **800 Mo dès le chargement et ≈ 1 Go pendant la traduction**, quel que soit le réglage (décodage glouton, arène mémoire, version sans WebGPU : tous mesurés). C'est structurel.
+
+**Remplacement par Bergamot** (Mozilla, MPL-2.0, `vendor/bergamot/`), le moteur de traduction locale de Firefox, avec les **modèles officiels de Mozilla** publiés pour Firefox Android (≈ 35 Mo par langue, `src/translation-models.json` : URL du CDN de Mozilla et empreinte SHA-256 de chaque fichier, vérifiée au téléchargement). Chaque langue a un modèle vers et depuis l'anglais ; les autres paires passent par l'anglais (comme dans Firefox).
+
+Mesures (WebKit, iPhone émulé) :
+
+| | Ancien moteur | Bergamot |
+|---|---|---|
+| Un modèle (anglais → français), pic | ≈ 1 Go | ≈ 400 Mo |
+| Scénario du rapport (français → espagnol, deux modèles), pic de l'onglet | ≈ 1 950 Mo | ≈ 1 270 Mo |
+| Une phrase | 700 ms | 70 à 110 ms |
+| « Tout traduire » d'une page (Chrome) | ≈ 15 s | ≈ 1,4 s |
+| Premier téléchargement | 107 Mo | ≈ 35 Mo par langue |
+
+Réglages et intégration :
+- `worker/translator-worker.js` **modifié** : espace de travail 32 Mo au lieu de 128, sans alignement mot à mot (inutile pour du texte brut) — pic 398 au lieu de 507 Mo par modèle, traduction identique.
+- `translator.js` **modifié** : les fichiers de modèle sont *transférés* au worker au lieu d'être copiés.
+- Téléchargement écrit directement dans le cache de l'appareil (Cache API, `lectio-models-v1`) puis relu une seule fois — une seule copie en mémoire ; barre de progression sur la taille réelle des fichiers ; **traduction hors connexion** ensuite (vérifiée).
+- Le moteur garde les mêmes protections : un seul moteur lourd à la fois sur téléphone, déchargé après une minute d'inactivité ; une erreur du moteur fait échouer la demande aussitôt (au lieu d'attendre).
+- Sécurité : `connect-src` autorise désormais `firefox-settings-attachments.cdn.mozilla.net` et n'autorise plus Hugging Face.
+- Note pour les tests automatisés : le CDN de Mozilla refuse les navigateurs « sans interface » (agent `HeadlessChrome`). Les tests servent donc une copie locale des fichiers publics (empreintes vérifiées) ; les vrais navigateurs, iPhone compris, sont servis normalement.
+
+`CACHE_VERSION` passe à `lectio-shell-v16`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

@@ -1,93 +1,244 @@
-// Traduction interactive — façade utilisée par toute l'application.
+// Traduction — façade utilisée par toute l'application.
 //
-// Le calcul lui-même vit dans translate-core.js. Par défaut il tourne dans
-// un Web Worker (translate-worker.js) ; si le worker ne peut pas démarrer
-// (navigateur ancien sans « module workers », politique de sécurité…), on
-// retombe automatiquement sur le fil principal — plus lent à l'usage mais
-// fonctionnel, exactement comme avant la refonte.
+// Moteur : Bergamot, celui que Firefox utilise pour traduire sur l'appareil
+// (Mozilla, licence MPL-2.0, copie dans vendor/bergamot/), avec les modèles
+// officiels de Mozilla (src/translation-models.json, téléchargés depuis leur
+// CDN). Il remplace depuis le 27/11/2026 le moteur ONNX (transformers.js +
+// OPUS-MT), qui occupait ≈ 1 Go dans Safari et faisait fermer l'onglet sur
+// iPhone. Mesuré dans WebKit : ≈ 400 Mo au pic pour un modèle, 10 fois plus
+// rapide — voir docs/handoff-technique.md.
+//
+// Chaque paire passe par l'anglais quand elle ne le contient pas (ex.
+// français → espagnol = français → anglais → espagnol), comme dans Firefox.
 import { trackStep, constrained, useEngine, registerEngine } from "./device.js";
+import { BatchTranslator, TranslatorBacking } from "../vendor/bergamot/translator.js";
 // Dépendance circulaire volontaire (utilisée seulement dans des fonctions).
 import "./ocr.js";
-import { LANGUAGES, resolveRoute } from "./translate-core.js";
 
-export { LANGUAGES };
+export const LANGUAGES = {
+  en: { label: "Anglais" },
+  fr: { label: "Français" },
+  es: { label: "Espagnol" },
+  de: { label: "Allemand" },
+  it: { label: "Italien" },
+  nl: { label: "Néerlandais" },
+  ru: { label: "Russe" },
+};
 
-const readyPairs = new Set(); // paires dont le modèle est chargé en mémoire
-const memo = new Map(); // "src:tgt:texte" -> traduction (réponses instantanées)
+const MODEL_CACHE = "lectio-models-v1"; // modèles gardés sur l'appareil (hors connexion)
 const MEMO_MAX = 6000;
+const JOB_TIMEOUT_MS = 90_000;
+
+const readyPairs = new Set(); // « fr-en »… : modèles chargés dans le moteur
+const memo = new Map(); // "src:tgt:texte" -> traduction (réponses instantanées)
 
 class SupersededError extends Error {}
-class WorkerUnavailableError extends Error {}
 
-// ─── Backend « worker » ────────────────────────────────────────────────
-let worker = null;
-let workerBroken = false;
-let workerEverReady = false;
-let nextId = 1;
-const pending = new Map(); // id -> { resolve, reject, onProgress }
+/** Modèles nécessaires pour une paire : [] si même langue, null si non prise en charge. */
+function resolveRoute(sourceLang, targetLang) {
+  if (!(sourceLang in LANGUAGES) || !(targetLang in LANGUAGES)) return null;
+  if (sourceLang === targetLang) return [];
+  if (sourceLang === "en" || targetLang === "en") return [`${sourceLang}-${targetLang}`];
+  return [`${sourceLang}-en`, `en-${targetLang}`];
+}
 
-function getWorker() {
-  if (workerBroken) return null;
-  if (worker) return worker;
+// ─── Fichiers des modèles : cache de l'appareil + progression ──────────
+let registryPromise = null;
+function registry() {
+  registryPromise ||= fetch(new URL("./translation-models.json", import.meta.url))
+    .then((response) => response.json())
+    .catch((err) => {
+      registryPromise = null;
+      throw err;
+    });
+  return registryPromise;
+}
+
+let progress = null; // { total, loaded: Map(url -> octets), onProgress }
+
+function reportProgress(url, bytes) {
+  if (!progress) return;
+  progress.loaded.set(url, bytes);
+  let loaded = 0;
+  progress.loaded.forEach((value) => {
+    loaded += value;
+  });
+  progress.onProgress?.(Math.min(100, (loaded / progress.total) * 100));
+}
+
+function hexToBase64(hex) {
+  return btoa(String.fromCharCode(...hex.match(/../g).map((byte) => parseInt(byte, 16))));
+}
+
+async function openModelCache() {
   try {
-    worker = new Worker(new URL("./translate-worker.js", import.meta.url), { type: "module" });
-  } catch (err) {
-    console.warn("Worker de traduction indisponible, repli sur le fil principal :", err);
-    workerBroken = true;
-    return null;
+    return await caches.open(MODEL_CACHE);
+  } catch {
+    return null; // Cache API indisponible : on téléchargera à chaque fois
   }
-  worker.addEventListener("message", (event) => {
-    workerEverReady = true;
-    const { id, type } = event.data;
-    const job = pending.get(id);
-    if (!job) return;
-    if (type === "progress") {
-      job.onProgress?.(event.data.progress);
-      return;
-    }
-    pending.delete(id);
-    if (type === "done") job.resolve(event.data.text);
-    else if (type === "superseded") job.reject(new SupersededError("Demande remplacée par une plus récente."));
-    else job.reject(new Error(event.data.message));
-  });
-  // "error" sur le worker lui-même = le script n'a pas pu se charger ou
-  // s'est arrêté : toutes les demandes en cours repartent sur le repli.
-  worker.addEventListener("error", (event) => {
-    console.warn("Worker de traduction arrêté, repli sur le fil principal :", event.message || event);
-    workerBroken = true;
-    worker = null;
-    pending.forEach((job) => job.reject(new WorkerUnavailableError("worker indisponible")));
-    pending.clear();
-  });
-  return worker;
 }
 
-function callWorker(message, onProgress) {
-  const w = getWorker();
-  if (!w) return Promise.reject(new WorkerUnavailableError("worker indisponible"));
-  return new Promise((resolve, reject) => {
-    const id = nextId;
-    nextId += 1;
-    pending.set(id, { resolve, reject, onProgress });
-    w.postMessage({ ...message, id });
+// Télécharge (ou relit depuis l'appareil) un fichier de modèle, en vérifiant
+// son empreinte SHA-256 publiée par Mozilla. Le téléchargement est écrit
+// DIRECTEMENT dans le cache de l'appareil, puis relu une seule fois : une
+// seule copie du fichier en mémoire (mesuré : plusieurs centaines de Mo de
+// moins au pic dans Safari qu'en assemblant le fichier morceau par morceau).
+async function fetchModelFile(url, checksum) {
+  const cache = await openModelCache();
+  const cached = cache && (await cache.match(url));
+  if (cached) {
+    reportProgress(url, Number(cached.headers.get("Content-Length")) || 1e9);
+    return cached.arrayBuffer();
+  }
+
+  const response = await fetch(url, {
+    credentials: "omit",
+    integrity: checksum ? `sha256-${hexToBase64(checksum)}` : undefined,
   });
+  if (!response.ok) throw new Error(`Téléchargement du modèle impossible (HTTP ${response.status})`);
+
+  if (!cache || !response.body || typeof TransformStream === "undefined") {
+    const buffer = await response.arrayBuffer();
+    reportProgress(url, buffer.byteLength);
+    return buffer;
+  }
+
+  // Compte les octets au passage, pour la barre de progression.
+  let received = 0;
+  const counter = new TransformStream({
+    transform(chunk, controller) {
+      received += chunk.byteLength;
+      reportProgress(url, received);
+      controller.enqueue(chunk);
+    },
+  });
+  await cache.put(
+    url,
+    new Response(response.body.pipeThrough(counter), {
+      headers: { "Content-Type": "application/octet-stream", "Content-Length": String(response.headers.get("Content-Length") || "") },
+    })
+  );
+  const stored = await cache.match(url);
+  if (!stored) throw new Error("Modèle introuvable dans le cache après téléchargement");
+  return stored.arrayBuffer();
 }
 
-// ─── Backend de repli (fil principal) ──────────────────────────────────
-let corePromise = null;
-const core = () => (corePromise ||= import("./translate-core.js"));
+// Adaptateur entre le moteur de Mozilla et Lectio : catalogue local des
+// modèles, téléchargements mis en cache, et AUCUNE copie des modèles gardée
+// dans la page (le worker a la sienne ; en garder une seconde doublerait la
+// mémoire).
+class LectioBacking extends TranslatorBacking {
+  async loadModelRegistery() {
+    const entries = await registry();
+    return Object.entries(entries).map(([key, files]) => ({ from: key.slice(0, 2), to: key.slice(2, 4), files }));
+  }
 
-function run(message, onProgress) {
+  getTranslationModel(pair, options) {
+    return this.loadTranslationModel(pair, options);
+  }
+
+  fetch(url, checksum) {
+    return fetchModelFile(url, checksum);
+  }
+}
+
+// ─── Le moteur ─────────────────────────────────────────────────────────
+let translator = null;
+function getTranslator() {
+  if (!translator) {
+    const options = { pivotLanguage: "en", downloadTimeout: 0, workers: 1, batchSize: 4 };
+    translator = new BatchTranslator(
+      {
+        ...options,
+        // Erreur du moteur lui-même (démarrage impossible, arrêt) : la
+        // demande en cours échoue tout de suite, sans attendre le délai.
+        onerror: (err) => {
+          console.error("Moteur de traduction :", err);
+          failCurrentJob?.(engineError(err));
+        },
+      },
+      new LectioBacking(options)
+    );
+  }
+  return translator;
+}
+
+// File d'attente : un calcul à la fois. Les demandes d'un même « canal »
+// (le survol) se remplacent — inutile de traduire un mot que le curseur a
+// déjà quitté — et passent devant le travail de fond (document entier).
+const queue = [];
+let busy = false;
+
+function run(task, channel) {
   clearTimeout(idleTimer);
-  const job = useEngine("translator", () => runNow(message, onProgress));
-  if (constrained) job.finally(scheduleIdleRelease).catch(() => {});
-  return job;
+  return new Promise((resolve, reject) => {
+    const job = { task, channel, resolve, reject };
+    if (channel) {
+      for (let i = queue.length - 1; i >= 0; i -= 1) {
+        if (queue[i].channel === channel) {
+          queue[i].reject(new SupersededError("Demande remplacée par une plus récente."));
+          queue.splice(i, 1);
+        }
+      }
+      queue.unshift(job);
+    } else {
+      queue.push(job);
+    }
+    pump();
+  });
 }
 
-// Sur téléphone, le modèle (≈ 500 à 650 Mo en mémoire pendant qu'il sert,
-// mesuré) est déchargé après une minute sans traduction : la mémoire n'est
-// occupée que pendant qu'on traduit vraiment. Il se recharge depuis le cache
-// du navigateur en quelques secondes à la demande suivante.
+async function pump() {
+  if (busy) return;
+  busy = true;
+  while (queue.length) {
+    const job = queue.shift();
+    try {
+      job.resolve(await useEngine("translator", () => withJobTimeout(Promise.resolve().then(job.task))));
+    } catch (err) {
+      job.reject(err);
+    }
+  }
+  busy = false;
+  if (constrained) scheduleIdleRelease();
+}
+
+let failCurrentJob = null;
+
+function engineError(err) {
+  const message = String(err?.message || err);
+  if (/WebAssembly|initiali[sz]e|wasm/i.test(message)) {
+    return new Error("Le moteur de traduction n'a pas pu démarrer sur cet appareil. Recharge la page puis réessaie.");
+  }
+  return err instanceof Error ? err : new Error(message);
+}
+
+// Filets de sécurité : une erreur signalée par le moteur fait échouer la
+// demande aussitôt ; et si le moteur s'est arrêté sans rien dire (mémoire),
+// ses promesses ne se résolvent jamais — au-delà du délai, on le remplace.
+function withJobTimeout(promise) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      failCurrentJob = (err) => {
+        resetTranslator();
+        reject(err);
+      };
+      timer = setTimeout(() => {
+        resetTranslator();
+        reject(new Error("Le traducteur ne répond plus. Réessaie : il va redémarrer."));
+      }, JOB_TIMEOUT_MS);
+    }),
+  ]).finally(() => {
+    clearTimeout(timer);
+    failCurrentJob = null;
+  });
+}
+
+// Sur téléphone, le modèle est déchargé après une minute sans traduction :
+// la mémoire n'est occupée que pendant qu'on traduit. Il se recharge depuis
+// l'appareil en une ou deux secondes à la demande suivante.
 const IDLE_RELEASE_MS = 60_000;
 let idleTimer = null;
 function scheduleIdleRelease() {
@@ -95,20 +246,23 @@ function scheduleIdleRelease() {
   idleTimer = setTimeout(releaseTranslator, IDLE_RELEASE_MS);
 }
 
-async function runNow(message, onProgress) {
+function resetTranslator() {
   try {
-    return await callWorker(message, onProgress);
-  } catch (err) {
-    if (!(err instanceof WorkerUnavailableError)) throw err;
-    // Sur un appareil modeste, si le worker s'est arrêté après avoir chargé
-    // un modèle (mémoire), on ne recharge pas tout une seconde fois sur le
-    // fil principal : ce serait le plus sûr moyen de faire fermer l'onglet.
-    if (constrained && workerEverReady) throw new Error("Le traducteur s'est arrêté faute de mémoire. Recharge la page puis réessaie.");
-    const { loadRoute, translateRoute } = await core();
-    if (message.type === "load") return loadRoute(message.route, onProgress);
-    return translateRoute(message.text, message.route);
+    translator?.delete();
+  } catch {
+    // déjà arrêté
   }
+  translator = null;
+  readyPairs.clear();
+  listeners.forEach((listener) => listener());
 }
+
+/** Décharge le moteur s'il ne travaille pas (rechargé à la demande suivante). */
+export function releaseTranslator() {
+  if (!translator || busy || queue.length) return;
+  resetTranslator();
+}
+registerEngine("translator", releaseTranslator);
 
 // ─── API publique ──────────────────────────────────────────────────────
 function unsupportedPairError(sourceLang, targetLang) {
@@ -127,19 +281,38 @@ export function isEngineReady(sourceLang, targetLang) {
 }
 
 const listeners = new Set();
-/** Prévient l'interface quand un modèle devient disponible. */
+/** Prévient l'interface quand un modèle devient disponible (ou est déchargé). */
 export function onEngineReady(listener) {
   listeners.add(listener);
 }
 
+function markReady(route) {
+  if (route.every((key) => readyPairs.has(key))) return;
+  route.forEach((key) => readyPairs.add(key));
+  listeners.forEach((listener) => listener());
+}
+
+async function translateRaw(text, sourceLang, targetLang) {
+  const response = await getTranslator().translate({ from: sourceLang, to: targetLang, text, html: false });
+  return response?.target?.text ?? "";
+}
+
+/** Télécharge (si besoin) et charge les modèles d'une paire, avec progression. */
 export async function loadEngine(sourceLang, targetLang, onProgress) {
   const route = resolveRoute(sourceLang, targetLang);
   if (route === null) throw unsupportedPairError(sourceLang, targetLang);
   if (route.every((key) => readyPairs.has(key))) return;
 
-  await trackStep(`chargement du traducteur (${route.join(", ")})`, run({ type: "load", route }, onProgress));
-  route.forEach((key) => readyPairs.add(key));
-  listeners.forEach((listener) => listener());
+  const entries = await registry();
+  const files = route.flatMap((key) => Object.values(entries[key.replace("-", "")] || {}));
+  progress = { total: files.reduce((sum, file) => sum + (file.size || 0), 0) || 1, loaded: new Map(), onProgress };
+  try {
+    // Une toute petite traduction force le chargement des modèles.
+    await trackStep(`chargement du traducteur (${route.join(", ")})`, run(() => translateRaw(".", sourceLang, targetLang)));
+  } finally {
+    progress = null;
+  }
+  markReady(route);
 }
 
 /**
@@ -156,11 +329,8 @@ export async function translateText(text, sourceLang, targetLang, options = {}) 
   const key = `${sourceLang}:${targetLang}:${text}`;
   if (memo.has(key)) return memo.get(key);
 
-  const translated = await run({ type: "translate", route, text, channel: options.channel });
-  if (!route.every((pair) => readyPairs.has(pair))) {
-    route.forEach((pair) => readyPairs.add(pair));
-    listeners.forEach((listener) => listener());
-  }
+  const translated = await run(() => translateRaw(text, sourceLang, targetLang), options.channel);
+  markReady(route);
   if (memo.size >= MEMO_MAX) memo.delete(memo.keys().next().value);
   memo.set(key, translated);
   return translated;
@@ -176,7 +346,7 @@ export function friendlyTranslationError(err) {
   if (!navigator.onLine) {
     return "Tu es hors connexion et ce traducteur n'a pas encore été téléchargé sur cet appareil.";
   }
-  if (/Failed to fetch|NetworkError|dynamically imported|Load failed|import/i.test(message)) {
+  if (/Failed to fetch|NetworkError|Load failed|Could not fetch|Téléchargement du modèle|integrity/i.test(message)) {
     return "Le traducteur n'a pas pu être téléchargé. Vérifie ta connexion, puis réessaie.";
   }
   return message || "Traduction indisponible pour le moment.";
@@ -235,9 +405,8 @@ function contextTranslationIsComplete(joint, solos, source) {
 
 /**
  * Traduit un texte de plusieurs phrases (paragraphe, sélection libre, page
- * entière) dans le sens du texte : phrase par phrase (les modèles OPUS-MT
- * tronquent les textes longs), en donnant à chaque phrase qui en dépend
- * celle qui la précède.
+ * entière) dans le sens du texte : phrase par phrase, en donnant à chaque
+ * phrase qui en dépend celle qui la précède.
  */
 export async function translateLongText(text, sourceLang, targetLang, options = {}) {
   const sentences = sentencesOf(text, sourceLang)
@@ -264,16 +433,3 @@ export async function translateLongText(text, sourceLang, targetLang, options = 
   return parts.join(" ");
 }
 
-/**
- * Décharge le modèle de traduction (arrêt du worker) s'il ne travaille pas.
- * Les traductions déjà faites restent en mémoire ; le modèle se recharge
- * depuis le cache du navigateur à la prochaine demande.
- */
-export function releaseTranslator() {
-  if (!worker || pending.size) return;
-  worker.terminate();
-  worker = null;
-  readyPairs.clear();
-  listeners.forEach((listener) => listener());
-}
-registerEngine("translator", releaseTranslator);

@@ -16,13 +16,17 @@
 // et incrémenter CACHE_VERSION. Un fichier oublié ici n'est pas disponible
 // au premier lancement hors connexion (c'était le cas de tous les modules
 // issus de la modularisation jusqu'à la v3).
-const CACHE_VERSION = "lectio-shell-v15";
+const CACHE_VERSION = "lectio-shell-v16";
 
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
   "./vendor/motion.js",
+  "./vendor/bergamot/translator.js",
+  "./vendor/bergamot/worker/translator-worker.js",
+  "./vendor/bergamot/worker/bergamot-translator-worker.js",
+  "./vendor/bergamot/worker/bergamot-translator-worker.wasm",
   "./vendor/pdf.min.js",
   "./vendor/pdf.worker.min.js",
   "./vendor/tesseract.min.js",
@@ -57,8 +61,7 @@ const APP_SHELL = [
   "./src/thumbnails.js",
   "./src/toast.js",
   "./src/translate.js",
-  "./src/translate-core.js",
-  "./src/translate-worker.js",
+  "./src/translation-models.json",
   "./src/utils.js",
   "./src/view-controls.js",
   "./src/word-in-context.js",
