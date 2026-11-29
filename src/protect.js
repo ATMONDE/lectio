@@ -263,14 +263,39 @@ function makeSlots(text, ranges) {
   return { masked: masked + text.slice(cursor), slots };
 }
 
-function restore(translated, slots) {
+// Marque d'un passage protégé dans une traduction destinée à la page :
+// « \uE000 numéro \uE001 » (caractères à usage privé, jamais dans un texte).
+// La page y recopie la formule d'origine en image, au pixel près ;
+// `plainText` les remplace par le texte d'origine.
+export const MARK_RE = /\uE000(\d+)\uE001/gu;
+
+/** Passages protégés d'un paragraphe (mémorisés). */
+export function paragraphRanges(paragraph) {
+  if (paragraph._ranges?.text !== paragraph.text) {
+    paragraph._ranges = { text: paragraph.text, list: protectedRanges(paragraph.text || "", paragraph.special) };
+  }
+  return paragraph._ranges.list;
+}
+
+export function plainText(text, paragraph) {
+  if (!text || !text.includes("\uE000")) return text;
+  const ranges = paragraphRanges(paragraph);
+  return text.replace(MARK_RE, (_, i) => {
+    const range = ranges[Number(i)];
+    return range ? paragraph.text.slice(range[0], range[1]) : "";
+  });
+}
+
+function restore(translated, slots, markers = false) {
   let out = translated;
-  for (const { mark, original } of slots) {
+  for (const slot of slots) {
+    const { mark, original } = slot;
     // Le moteur peut écrire « 7 301 » ou « 7.301 » : on tolère un séparateur.
     const re = new RegExp(`(?<!\\p{N})${mark.split("").join("[\\s\\u00A0\\u202F.,]?")}(?!\\p{N})`, "u");
     const found = re.exec(out);
     if (!found) return null;
-    out = out.slice(0, found.index) + original + out.slice(found.index + found[0].length);
+    const value = markers ? `\uE000${slots.indexOf(slot)}\uE001` : original;
+    out = out.slice(0, found.index) + value + out.slice(found.index + found[0].length);
   }
   return out;
 }
@@ -279,13 +304,13 @@ function restore(translated, slots) {
  * Traduit `text` en gardant à l'identique formules, code, adresses… Les
  * passages protégés viennent du texte lui-même et de `ranges` (polices).
  */
-export async function translateProtected(text, sourceLang, targetLang, { ranges: extra = [], ...options } = {}) {
-  const ranges = protectedRanges(text, extra);
+export async function translateProtected(text, sourceLang, targetLang, { ranges: extra = [], known = null, markers = false, ...options } = {}) {
+  const ranges = known || protectedRanges(text, extra);
   if (!ranges.length) return translateLongText(text, sourceLang, targetLang, options);
   if (!realWords(proseOf(text, ranges)).length) return text; // rien de traduisible
   const { masked, slots } = makeSlots(text, ranges);
   const translated = await translateLongText(masked, sourceLang, targetLang, options);
-  return restore(translated || "", slots) ?? translateLongText(text, sourceLang, targetLang, options);
+  return restore(translated || "", slots, markers) ?? translateLongText(text, sourceLang, targetLang, options);
 }
 
 /**
@@ -294,7 +319,9 @@ export async function translateProtected(text, sourceLang, targetLang, { ranges:
  */
 export async function translateParagraph(paragraph, sourceLang, targetLang, options = {}) {
   if (keepReason(paragraph)) return null;
-  return translateProtected(paragraph.text, sourceLang, targetLang, { ...options, ranges: paragraph.special });
+  // Marques « \uE000n\uE001 » à la place des passages protégés : la page y
+  // recopie l'original (voir full-doc-overlay.js) ; plainText() pour le texte.
+  return translateProtected(paragraph.text, sourceLang, targetLang, { ...options, known: paragraphRanges(paragraph), markers: true });
 }
 
 /** Un mot touché qui est en fait une formule, du code, une adresse… */

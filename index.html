@@ -383,6 +383,61 @@
     </form>
   </dialog>
 
+  <dialog id="export-dialog" class="dialog export-dialog" aria-labelledby="export-title">
+    <form method="dialog" id="export-form">
+      <h2 id="export-title">Télécharger la traduction</h2>
+      <p id="export-summary"></p>
+      <fieldset class="choice-list">
+        <legend class="field-label">Mise en page</legend>
+        <label class="choice">
+          <input type="radio" name="export-layout" value="translated" checked />
+          <span class="choice-art choice-art-single" aria-hidden="true"><i></i></span>
+          <span class="choice-text"><strong>Traduction seule</strong><small>Le document dans ta langue, mis en page comme l'original.</small></span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="export-layout" value="bilingual" />
+          <span class="choice-art choice-art-pair" aria-hidden="true"><i></i><i></i></span>
+          <span class="choice-text"><strong>Bilingue</strong><small>Chaque page d'origine suivie de sa traduction : pour comparer, apprendre, vérifier.</small></span>
+        </label>
+      </fieldset>
+      <fieldset class="choice-list" id="export-pages">
+        <legend class="field-label">Pages</legend>
+        <label class="choice choice-compact">
+          <input type="radio" name="export-range" value="all" checked />
+          <span class="choice-text"><strong id="export-all-label">Tout le document</strong></span>
+        </label>
+        <label class="choice choice-compact">
+          <input type="radio" name="export-range" value="custom" />
+          <span class="choice-text choice-range"><strong>De la page</strong>
+            <input id="export-from" type="number" inputmode="numeric" min="1" value="1" aria-label="Première page" />
+            <strong>à</strong>
+            <input id="export-to" type="number" inputmode="numeric" min="1" value="1" aria-label="Dernière page" /></span>
+        </label>
+      </fieldset>
+      <p class="export-note">Tout se fait sur ton appareil : le document n'est envoyé nulle part.</p>
+      <div class="dialog-actions">
+        <button class="btn btn-outline" value="cancel" type="submit">Annuler</button>
+        <button id="export-go" class="btn btn-primary" value="go" type="submit">Créer le PDF</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="export-ready-dialog" class="dialog export-dialog" aria-labelledby="export-ready-title">
+    <form method="dialog">
+      <div class="export-ready-mark" aria-hidden="true"><svg class="icon"><use href="#i-download" /></svg></div>
+      <h2 id="export-ready-title">Ton PDF est prêt</h2>
+      <p id="export-ready-text"></p>
+      <div class="export-ready-actions">
+        <button id="export-share" class="btn btn-primary" type="button">Partager ou enregistrer…</button>
+        <button id="export-save" class="btn btn-outline" type="button">Télécharger sur l'appareil</button>
+        <button id="export-open" class="btn btn-quiet" type="button">Ouvrir pour le lire</button>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn btn-outline" value="close" type="submit">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="legal-dialog" class="dialog dialog-wide">
     <form method="dialog">
       <h2>Mentions et crédits</h2>
@@ -432,6 +487,7 @@
         <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Page précédente / suivante</dd></div>
         <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></dt><dd>Mot · phrase · paragraphe · sélection</dd></div>
         <div><dt><kbd>T</kbd></dt><dd>Traduire tout le document</dd></div>
+        <div><dt><kbd>Alt</kbd> maintenue</dt><dd>Revoir l'original sous la traduction (ou appui long sur un paragraphe)</dd></div>
         <div><dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Agrandir · réduire · largeur idéale</dd></div>
         <div><dt><kbd>Ctrl</kbd> <kbd>F</kbd> ou <kbd>/</kbd></dt><dd>Rechercher dans le document, sommaire</dd></div>
         <div><dt><kbd>O</kbd></dt><dd>Ouvrir un PDF</dd></div>

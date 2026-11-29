@@ -18,7 +18,9 @@ Pensé pour la lecture d'articles, de cours et de documents dans une langue étr
 - **La glose** : traduction d'un mot, d'une phrase, d'un paragraphe (survol / tap / clavier) ou d'une sélection libre ; le passage entier s'allume, la glose suit le défilement et ne sort jamais de l'écran ; sur téléphone, c'est une feuille posée au-dessus de la réglette. Actions : garder, copier, écouter la prononciation
 - **Tout traduire** : sur-couche non destructive, traduite par paragraphe et recomposée dans la forme de l'original — police, gras, italique, couleur d'encre, justification — avec un cache assorti au papier (bords estompés sur les scans) ; les pages suivantes sont préparées en avance
 - **Ce qui n'est pas de la langue reste intact** : formules (« E = mc² »), code, adresses web, courriels, références [12], noms de fichiers et identifiants sont gardés à l'identique dans les phrases traduites ; formules isolées, blocs de code, tableaux de chiffres et étiquettes de figures ne sont pas recouverts du tout (`src/protect.js`)
-- **Export PDF** du document traduit, mis en page comme l'original, avec texte cherchable
+- **Export PDF** du document traduit, mis en page comme l'original, avec texte cherchable — *traduction seule* ou *bilingue* (page d'origine + traduction), tout ou partie ; sur téléphone, partage direct (Fichiers, Drive, WhatsApp, e-mail…)
+- **Formules au pixel près** : dans la page traduite, chaque formule est l'image exacte de l'originale (exposants, symboles, police)
+- **Revoir l'original** : appui long sur un paragraphe traduit (ou Alt maintenue)
 - **Installation proposée** à la première visite, avec le bon geste selon le navigateur (bouton natif sur Chrome/Edge/Samsung, consignes sur iPhone, Safari, Firefox)
 - 100 % côté client : aucun serveur, aucune clé API. Le moteur tourne dans un **Web Worker** (l'interface ne se fige plus), avec repli automatique
 - OCR automatique des pages scannées **et du texte contenu dans les images** d'une page (figures, captures), correction des mots incertains d'un double-clic

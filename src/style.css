@@ -1202,10 +1202,16 @@ main {
 .overlay-line {
   position: absolute;
   overflow: hidden;
+  transition: opacity 0.18s var(--ease-out);
+}
+/* Appui long sur un paragraphe (ou Alt maintenue) : l'original reparaît. */
+.overlay-line.is-peeking,
+.peek-all .overlay-line {
+  opacity: 0;
 }
 /* Le cache apparaît d'un coup (jamais d'ancien et de nouveau texte mêlés) ;
    seule la traduction s'écrit de gauche à droite. */
-.overlay-line span {
+.overlay-line > span {
   position: absolute;
   white-space: nowrap;
   transform-origin: left center;
@@ -2269,6 +2275,154 @@ body[data-view="home"] .toasts {
   margin-top: 22px;
 }
 
+/* ─── Export : choix de la mise en page, puis PDF prêt ─────────────── */
+.export-dialog {
+  width: min(460px, calc(100vw - 24px));
+}
+.choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 18px 0 0;
+  padding: 0;
+  border: 0;
+}
+.choice-list legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+.choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-m);
+  background: var(--page);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s;
+}
+.choice-compact {
+  padding: 9px 14px;
+}
+.choice > input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.choice:has(> input:checked) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.choice:has(> input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.choice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.choice-text strong {
+  font-size: 14px;
+}
+.choice-text small {
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.choice-range {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.choice-range input {
+  width: 64px;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-s, 6px);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+}
+/* Petites pages dessinées : une seule, ou une paire original / traduction. */
+.choice-art {
+  display: flex;
+  flex: none;
+  gap: 3px;
+  width: 44px;
+  justify-content: center;
+}
+.choice-art i {
+  width: 20px;
+  height: 27px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  background:
+    repeating-linear-gradient(to bottom, transparent 0 4px, var(--rule-strong) 4px 5px) 4px 5px / 12px 17px no-repeat,
+    var(--surface);
+}
+.choice-art-pair i:last-child,
+.choice-art-single i {
+  background:
+    repeating-linear-gradient(to bottom, transparent 0 4px, var(--accent) 4px 5px) 4px 5px / 12px 17px no-repeat,
+    var(--surface);
+}
+.export-note {
+  font-size: 12.5px;
+}
+.export-ready-mark {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.export-ready-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 18px;
+}
+.export-ready-actions .btn {
+  justify-content: center;
+  min-height: 44px;
+}
+@media (max-width: 480px) {
+  .export-dialog[open] {
+    margin: auto 0 0;
+    width: 100vw;
+    max-width: 100vw;
+    border-radius: var(--radius-l) var(--radius-l) 0 0;
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+  }
+}
+
+/* Formule recopiée de la page d'origine dans une ligne traduite : posée
+   sur la ligne de base sans agrandir la ligne. */
+.overlay-chip {
+  position: relative;
+  display: inline-block;
+  height: 0;
+  vertical-align: baseline;
+}
+.overlay-chip img {
+  position: absolute;
+  left: 0;
+  max-width: none;
+  pointer-events: none;
+}
+
 .shortcuts {
   display: flex;
   flex-direction: column;
@@ -2472,8 +2626,7 @@ body[data-view="reader"] .install-card {
   .lang-chip [data-short]::before {
     font-size: 13px;
   }
-  #open-btn,
-  #export-btn {
+  #open-btn {
     display: none;
   }
   .install-card {

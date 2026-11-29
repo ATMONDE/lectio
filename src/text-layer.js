@@ -298,6 +298,9 @@ function buildParagraph(lines, lang) {
     bold: votes.bold > votes.total / 2,
     italic: votes.italic > votes.total / 2,
     justified: isJustified(lineBoxes),
+    // Boîte de chaque mot (repère du texte ci-dessus) : sert à recopier une
+    // formule telle quelle, en image, dans la ligne traduite.
+    boxes: tokens.map((t) => ({ a: t.start - lead, b: t.start - lead + t.display.length, left: t.left, top: t.top, width: t.width, height: t.height })),
     mathShare: votes.math / (votes.total || 1),
     monoShare: votes.mono / (votes.total || 1),
     // Code en ligne dans un paragraphe ordinaire ; un paragraphe tout en

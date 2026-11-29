@@ -18,9 +18,10 @@
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { loadEngine, isEngineReady, friendlyTranslationError } from "./translate.js";
-import { translateParagraph, keepReason } from "./protect.js";
+import { translateParagraph, keepReason, paragraphRanges, plainText, MARK_RE } from "./protect.js";
 import { saveSetting, getSetting } from "./db.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
+import { toast } from "./toast.js";
 import { buildPageModel } from "./text-layer.js";
 import { budget, trackStep } from "./device.js";
 
@@ -154,12 +155,89 @@ async function applyFullPageOverlay(num) {
     pState.translated = translated;
     pState.overlayLangKey = langKey;
     hideStatusBar();
+    offerDownload();
   } catch (err) {
     console.error("Traduction plein document impossible :", err);
     setFullDocTranslation(false);
     showStatusBar(friendlyTranslationError(err), null, true);
   }
 }
+
+// Une fois la première page traduite, on signale qu'on peut emporter le
+// document traduit (sur téléphone, le bouton est petit) — une fois par document.
+const offered = new Set();
+function offerDownload() {
+  const key = state.currentDocumentId || state.pdfDoc;
+  if (offered.has(key)) return;
+  offered.add(key);
+  toast("Traduit ! Appui long sur un paragraphe pour revoir l'original.", {
+    action: "Télécharger",
+    onAction: () => dom.exportBtn.click(),
+    duration: 7000,
+  });
+}
+
+// ─── Revoir l'original ─────────────────────────────────────────────────
+// Appui long (doigt ou souris) sur un paragraphe traduit : sa traduction
+// s'efface tant qu'on appuie, l'original réapparaît dessous — pour vérifier
+// un passage sans quitter la lecture. Touche Alt maintenue : toute la page.
+const PEEK_DELAY_MS = 380;
+let peekTimer = null;
+let peeking = null; // éléments masqués
+let peekStart = null;
+let swallowClick = false;
+
+function endPeek() {
+  clearTimeout(peekTimer);
+  peekTimer = null;
+  peekStart = null;
+  if (!peeking) return;
+  peeking.forEach((el) => el.classList.remove("is-peeking"));
+  peeking = null;
+}
+
+document.addEventListener("pointerdown", (event) => {
+  if (!state.fullDocTranslationEnabled || event.button > 0) return;
+  const span = event.target.closest?.(".text-block");
+  const wrapper = span?.closest(".page-wrapper");
+  if (!span || !wrapper) return;
+  const overlay = wrapper.querySelector(".overlay-layer");
+  const lines = overlay ? [...overlay.querySelectorAll(`.overlay-line[data-p="${span.dataset.p}"]`)] : [];
+  if (!lines.length) return;
+  endPeek();
+  peekStart = { x: event.clientX, y: event.clientY };
+  peekTimer = setTimeout(() => {
+    peeking = lines;
+    lines.forEach((el) => el.classList.add("is-peeking"));
+    swallowClick = true; // le relâchement ne doit pas ouvrir la glose
+    navigator.vibrate?.(8);
+  }, PEEK_DELAY_MS);
+});
+document.addEventListener("pointermove", (event) => {
+  if (peekStart && !peeking && Math.hypot(event.clientX - peekStart.x, event.clientY - peekStart.y) > 10) endPeek();
+});
+["pointerup", "pointercancel", "blur"].forEach((type) => window.addEventListener(type, endPeek));
+document.addEventListener(
+  "click",
+  (event) => {
+    if (!swallowClick) return;
+    swallowClick = false;
+    event.stopPropagation();
+    event.preventDefault();
+  },
+  true
+);
+// Le menu « copier / rechercher » de l'appui long ne doit pas gêner.
+document.addEventListener("contextmenu", (event) => {
+  if (peeking || peekTimer) event.preventDefault();
+});
+window.addEventListener("keydown", (event) => {
+  if (event.key === "Alt" && state.fullDocTranslationEnabled) document.body.classList.add("peek-all");
+});
+window.addEventListener("keyup", (event) => {
+  if (event.key === "Alt") document.body.classList.remove("peek-all");
+});
+window.addEventListener("blur", () => document.body.classList.remove("peek-all"));
 
 // ─── Préparation des pages suivantes ───────────────────────────────────
 // Pendant que tu lis la page affichée, les suivantes sont traduites en
@@ -378,14 +456,14 @@ function buildSlots(paragraph, page) {
   return { slots, extras, centered };
 }
 
-function fillSlots(words, slots, font) {
+function fillSlots(words, slots, font, measure = (word) => measureCtx.measureText(word).width) {
   measureCtx.font = font;
   const space = measureCtx.measureText(" ").width;
   const out = slots.map(() => ({ text: "", width: 0 }));
   let index = 0;
 
   for (const word of words) {
-    const width = measureCtx.measureText(word).width;
+    const width = measure(word);
     const current = out[index];
     if (current.width > 0 && current.width + space + width > slots[index].maxWidth && index < slots.length - 1) {
       index += 1;
@@ -400,12 +478,14 @@ function fillSlots(words, slots, font) {
 
 // Cherche la composition la plus fidèle : corps d'origine si possible, puis
 // léger resserrement, puis lignes supplémentaires, puis réduction du corps.
-function compose(paragraph, page, text, baseSize, bold) {
+function compose(paragraph, page, text, baseSize, bold, chips = []) {
   const words = text.split(/\s+/).filter(Boolean);
   const { slots, extras, centered } = buildSlots(paragraph, page);
   const attempt = (size, extraCount) => {
     const used = slots.concat(extras.slice(0, extraCount));
-    return { size, centered, slots: used, ...fillSlots(words, used, fontSpec(paragraph, size, bold)) };
+    const scale = size / baseSize;
+    const measure = (word) => measureMarked(word, chips, scale);
+    return { size, centered, slots: used, ...fillSlots(words, used, fontSpec(paragraph, size, bold), measure) };
   };
 
   const candidates = [[1, 0], [0.95, 0]];
@@ -455,6 +535,10 @@ function drawPending(pState, paragraph, index) {
 export function composeParagraph(pState, page, index, text) {
   const paragraph = pState.paragraphs[index];
   if (!paragraph?.lines.length) return [];
+  // Formules, code… : recopiés en image depuis la page quand c'est possible,
+  // sinon remis en texte.
+  const chips = formulaChips(pState, paragraph);
+  text = (text || "").replace(MARK_RE, (mark, i) => (chips[Number(i)] ? mark : plainText(mark, paragraph)));
 
   // `loose` : ligne reconnue par OCR dont on n'a que la boîte des mots (pas
   // de corps ni de ligne de base fiables) — elle englobe hampes et jambages.
@@ -462,7 +546,8 @@ export function composeParagraph(pState, page, index, text) {
   const look = paragraphLook(pState, paragraph);
   const bold = paragraph.bold || looksBold(paragraph, page);
   const baseSize = median(paragraph.lines.map((line) => line.height)) * (loose ? 0.84 : 0.97);
-  const layout = compose(paragraph, page, text, baseSize, bold);
+  const layout = compose(paragraph, page, text, baseSize, bold, chips);
+  const chipScale = layout.size / baseSize;
   const font = fontSpec(paragraph, layout.size, bold);
 
   measureCtx.font = font;
@@ -507,12 +592,16 @@ export function composeParagraph(pState, page, index, text) {
       baseline: slot.top + slot.height * (loose ? 0.78 : 1),
       scaleX: 1,
       wordSpacing: 0,
+      // Formules recopiées de l'original, à l'échelle du texte traduit.
+      chips: content.text?.includes("\uE000") ? chips : null,
+      chipScale,
+      plain: plainText(content.text, paragraph),
     };
     if (content.text) {
       if (content.width > slot.maxWidth) {
         // Dernier recours : resserrer plutôt que déborder sur la page.
         op.scaleX = slot.maxWidth / content.width;
-      } else if (paragraph.justified && !layout.centered && i < lastWithText && content.width > slot.maxWidth * 0.78) {
+      } else if (!op.chips && paragraph.justified && !layout.centered && i < lastWithText && content.width > slot.maxWidth * 0.78) {
         // Paragraphe justifié à l'origine : la traduction l'est aussi.
         const gaps = content.text.split(" ").length - 1;
         if (gaps > 0) {
@@ -548,7 +637,8 @@ function drawParagraph(pState, page, index, text, animated) {
 
     if (op.text) {
       const inner = document.createElement("span");
-      inner.textContent = op.text;
+      if (op.chips) appendMarked(inner, op);
+      else inner.textContent = op.text;
       inner.style.font = op.font;
       inner.style.lineHeight = `${op.ascent + op.descent}px`;
       inner.style.top = `${op.baseline - op.top - op.ascent}px`;
@@ -559,6 +649,125 @@ function drawParagraph(pState, page, index, text, animated) {
       el.appendChild(inner);
     }
     pState.overlayEl.appendChild(el);
+  });
+}
+
+// ─── Formules recopiées de l'original ──────────────────────────────────
+// Une formule, un bout de code, une adresse ne sont pas retapés dans la
+// police de la traduction (symboles perdus, exposants aplatis) : leur image
+// exacte est découpée sur la page d'origine et posée dans la ligne traduite,
+// sur la même ligne de base, à l'échelle du texte. Les passages coupés sur
+// deux lignes, trop larges, ou sans position connue (scans) restent en texte.
+
+function formulaChips(pState, paragraph) {
+  const canvas = pState.canvas;
+  if (!canvas || !paragraph.boxes?.length) return [];
+  if (paragraph._chips?.canvas === canvas && paragraph._chips.text === paragraph.text) return paragraph._chips.list;
+  const ranges = paragraphRanges(paragraph);
+  const maxWidth = Math.max(...paragraph.lines.map((line) => line.width));
+  const k = pState.outputScale || 1;
+  const list = ranges.map(([a, b]) => {
+    const boxes = paragraph.boxes.filter((box) => box.b > a && box.a < b);
+    if (!boxes.length) return null;
+    const tallest = Math.max(...boxes.map((box) => box.height));
+    const tops = boxes.map((box) => box.top);
+    if (Math.max(...tops) - Math.min(...tops) > tallest * 0.75) return null; // sur deux lignes
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    // Début et fin exacts dans un mot coupé (« [12, » … « 14], ») : mesurés
+    // sur les caractères, pas au prorata de leur nombre.
+    boxes.forEach((box) => {
+      const word = paragraph.text.slice(box.a, box.b);
+      const at = (n) => {
+        if (n <= 0) return 0;
+        if (n >= word.length) return box.width;
+        measureCtx.font = `${box.height}px ${FONT_STACKS[paragraph.kind] || FONT_STACKS.sans}`;
+        const whole = measureCtx.measureText(word).width || 1;
+        return (box.width * measureCtx.measureText(word.slice(0, n)).width) / whole;
+      };
+      x0 = Math.min(x0, box.left + at(a - box.a));
+      x1 = Math.max(x1, box.left + at(b - box.a));
+    });
+    if (!(x1 > x0) || x1 - x0 > maxWidth * 0.6) return null;
+    const main = boxes.filter((box) => box.height >= tallest * 0.85);
+    const baseline = Math.max(...main.map((box) => box.top + box.height));
+    const top = Math.min(...tops) - tallest * 0.14;
+    const bottom = Math.max(baseline + tallest * 0.3, ...boxes.map((box) => box.top + box.height + tallest * 0.08));
+    const sx = Math.max(0, Math.floor((x0 - 0.5) * k));
+    const sy = Math.max(0, Math.floor(top * k));
+    const sw = Math.min(canvas.width - sx, Math.ceil((x1 - x0 + 1) * k));
+    const sh = Math.min(canvas.height - sy, Math.ceil((bottom - top) * k));
+    if (sw < 1 || sh < 1) return null;
+    try {
+      const crop = document.createElement("canvas");
+      crop.width = sw;
+      crop.height = sh;
+      crop.getContext("2d").drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
+      // `pad` : un peu d'air de chaque côté, comme une espace fine.
+      return { canvas: crop, w: sw / k, h: sh / k, above: baseline - sy / k, pad: tallest * 0.08, url: null };
+    } catch {
+      return null;
+    }
+  });
+  paragraph._chips = { canvas, text: paragraph.text, list };
+  return list;
+}
+
+function splitMarked(text) {
+  return text.split(/(\uE000\d+\uE001)/u).filter(Boolean);
+}
+
+function chipOf(part, chips) {
+  const m = /^\uE000(\d+)\uE001$/u.exec(part);
+  return m ? chips[Number(m[1])] : null;
+}
+
+function measureMarked(word, chips, scale) {
+  if (!word.includes("\uE000")) return measureCtx.measureText(word).width;
+  return splitMarked(word).reduce((sum, part) => {
+    const chip = chipOf(part, chips);
+    return sum + (chip ? (chip.w + 2 * chip.pad) * scale : measureCtx.measureText(part).width);
+  }, 0);
+}
+
+// À l'écran : texte et images de formules, alignés sur la ligne de base.
+function appendMarked(inner, op) {
+  splitMarked(op.text).forEach((part) => {
+    const chip = chipOf(part, op.chips);
+    if (!chip) {
+      inner.append(part);
+      return;
+    }
+    chip.url ||= chip.canvas.toDataURL();
+    const holder = document.createElement("span");
+    holder.className = "overlay-chip";
+    holder.style.width = `${chip.w * op.chipScale}px`;
+    holder.style.margin = `0 ${chip.pad * op.chipScale}px`;
+    const img = document.createElement("img");
+    img.src = chip.url;
+    img.alt = "";
+    img.style.width = `${chip.w * op.chipScale}px`;
+    img.style.height = `${chip.h * op.chipScale}px`;
+    img.style.bottom = `${-(chip.h - chip.above) * op.chipScale}px`;
+    holder.appendChild(img);
+    inner.appendChild(holder);
+  });
+}
+
+// Export PDF : même chose sur le canvas de la page.
+function paintMarked(ctx, op) {
+  let x = 0;
+  splitMarked(op.text).forEach((part) => {
+    const chip = chipOf(part, op.chips);
+    if (!chip) {
+      ctx.fillText(part, x, 0);
+      x += ctx.measureText(part).width;
+      return;
+    }
+    const w = chip.w * op.chipScale;
+    const pad = chip.pad * op.chipScale;
+    ctx.drawImage(chip.canvas, x + pad, -chip.above * op.chipScale, w, chip.h * op.chipScale);
+    x += w + 2 * pad;
   });
 }
 
@@ -584,7 +793,8 @@ export function paintParagraph(ctx, ops) {
     if (op.wordSpacing && "wordSpacing" in ctx) ctx.wordSpacing = `${op.wordSpacing}px`;
     ctx.translate(op.textLeft, op.baseline);
     if (op.scaleX !== 1) ctx.scale(op.scaleX, 1);
-    ctx.fillText(op.text, 0, 0);
+    if (op.chips) paintMarked(ctx, op);
+    else ctx.fillText(op.text, 0, 0);
     ctx.restore();
   });
 }

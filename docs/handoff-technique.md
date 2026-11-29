@@ -246,6 +246,14 @@ Nouveau module **`src/protect.js`** :
 
 `CACHE_VERSION` : `lectio-shell-v19`.
 
+**Suite — formules recopiées, export sur téléphone, revoir l'original** :
+- **Formules recopiées au pixel près** : dans « Tout traduire » et l'export, un passage protégé (formule, code, adresse…) n'est plus retapé dans la police de la traduction. `translateParagraph` rend des marques `\uE000n\uE001` ; `formulaChips()` (full-doc-overlay.js) découpe l'image exacte du passage sur la page d'origine (boîtes des mots gardées dans `paragraph.boxes`, début et fin mesurés au caractère) et la pose dans la ligne traduite, sur la même ligne de base, à l'échelle du texte, avec un peu d'air. Exposants, symboles, police de code restent intacts. Repli en texte si le passage tient sur deux lignes, dépasse 60 % de la ligne, ou n'a pas de position (scans). Le texte invisible de l'export garde le texte d'origine (`op.plain`).
+- **Export repensé** (`export-pdf.js`) : fenêtre « Télécharger la traduction » (feuille en bas de l'écran sur téléphone) — *Traduction seule* ou *Bilingue* (chaque page d'origine suivie de sa traduction), tout le document ou un intervalle de pages. Sur téléphone/tablette, fenêtre « Ton PDF est prêt » : *Partager ou enregistrer…* (feuille de partage du système : Fichiers, Drive, WhatsApp, e-mail — via `navigator.share`), *Télécharger sur l'appareil*, *Ouvrir pour le lire* ; ces actions partent d'un geste de l'utilisateur (indispensable sur iPhone). Sur ordinateur : téléchargement direct + « Partager » dans le message.
+- Le bouton d'export est désormais **visible sur téléphone** (il était masqué sous 480 px), et après la première page traduite un message propose « Télécharger ».
+- **Revoir l'original** : appui long sur un paragraphe traduit → sa traduction s'efface tant qu'on appuie (le relâchement n'ouvre pas la glose) ; touche Alt maintenue → toute la page.
+
+`CACHE_VERSION` : `lectio-shell-v20`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

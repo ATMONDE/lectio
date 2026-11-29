@@ -13,7 +13,7 @@ import { toggleThumbnailRail } from "./thumbnails.js";
 import { updateOverlayBackgroundColor, setOverlayAutoColor } from "./full-doc-overlay.js";
 import { closeDocument } from "./pdf-viewer.js";
 import { renderShelf } from "./home.js";
-import { exportTranslatedPdf } from "./export-pdf.js";
+import { openExportDialog } from "./export-pdf.js";
 import { isSafeMode, setSafeMode, lastIncident, sendCrashReport } from "./device.js";
 import { showInstallCard, isInstalled } from "./install.js";
 import { closeSidePanel } from "./side-panel.js";
@@ -258,7 +258,7 @@ export function renderSettingsPanel() {
   });
   $("#settings-export-btn").addEventListener("click", () => {
     closeSidePanel();
-    exportTranslatedPdf();
+    openExportDialog();
   });
   const installBtn = $("#settings-install-btn");
   installBtn.hidden = isInstalled();

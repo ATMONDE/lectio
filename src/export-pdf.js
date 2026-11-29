@@ -25,13 +25,21 @@ const JPEG_QUALITY = 0.88;
 
 let exporting = false;
 let cancelled = false;
+let ready = null; // { blob, file, name, url } : dernier PDF créé, prêt à partager
 
-dom.exportBtn.addEventListener("click", exportTranslatedPdf);
+const exportDialog = document.getElementById("export-dialog");
+const exportForm = document.getElementById("export-form");
+const readyDialog = document.getElementById("export-ready-dialog");
+const fromInput = document.getElementById("export-from");
+const toInput = document.getElementById("export-to");
+
+dom.exportBtn.addEventListener("click", () => openExportDialog());
 dom.engineStatusClose.addEventListener("click", () => {
   if (exporting) cancelled = true;
 });
 
-export async function exportTranslatedPdf() {
+/** Fenêtre de choix : traduction seule ou bilingue, tout ou partie. */
+export function openExportDialog() {
   const doc = state.pdfDoc;
   if (!doc || exporting) return;
   const sourceLang = dom.sourceLangSelect.value;
@@ -40,11 +48,52 @@ export async function exportTranslatedPdf() {
     toast("Choisis deux langues différentes avant d'exporter.", { isError: true });
     return;
   }
+  const total = doc.numPages;
+  document.getElementById("export-summary").textContent =
+    `${LANGUAGES[sourceLang].label} → ${LANGUAGES[targetLang].label} · ${total} page${total > 1 ? "s" : ""}`;
+  document.getElementById("export-all-label").textContent = total > 1 ? `Tout le document (${total} pages)` : "La page du document";
+  document.getElementById("export-pages").hidden = total < 2;
+  exportForm.elements["export-range"].value = "all";
+  fromInput.max = toInput.max = String(total);
+  fromInput.value = String(Math.min(state.currentPage || 1, total));
+  toInput.value = String(Math.min(total, Number(fromInput.value) + 9));
+  exportDialog.returnValue = "";
+  exportDialog.showModal();
+}
+
+// Taper un numéro de page choisit « De la page … à … ».
+[fromInput, toInput].forEach((input) =>
+  input.addEventListener("focus", () => {
+    exportForm.elements["export-range"].value = "custom";
+  })
+);
+
+exportDialog.addEventListener("close", () => {
+  if (exportDialog.returnValue !== "go") return;
+  const total = state.pdfDoc?.numPages || 1;
+  const custom = exportForm.elements["export-range"].value === "custom";
+  let from = custom ? Math.round(Number(fromInput.value)) || 1 : 1;
+  let to = custom ? Math.round(Number(toInput.value)) || total : total;
+  from = Math.min(Math.max(1, from), total);
+  to = Math.min(Math.max(from, to), total);
+  exportTranslatedPdf({ bilingual: exportForm.elements["export-layout"].value === "bilingual", from, to });
+});
+
+export async function exportTranslatedPdf({ bilingual = false, from = 1, to = null } = {}) {
+  const doc = state.pdfDoc;
+  if (!doc || exporting) return;
+  const sourceLang = dom.sourceLangSelect.value;
+  const targetLang = dom.targetLangSelect.value;
+  if (sourceLang === targetLang) {
+    toast("Choisis deux langues différentes avant d'exporter.", { isError: true });
+    return;
+  }
+  const last = Math.min(to || doc.numPages, doc.numPages);
+  const count = last - from + 1;
 
   exporting = true;
   cancelled = false;
   dom.exportBtn.disabled = true;
-  const total = doc.numPages;
   const progress = (message, value) => showStatusBar(message, value, false, true);
 
   try {
@@ -54,10 +103,10 @@ export async function exportTranslatedPdf() {
     }
 
     const writer = new PdfWriter();
-    for (let num = 1; num <= total; num += 1) {
+    for (let num = from; num <= last; num += 1) {
       if (cancelled || doc !== state.pdfDoc) break;
-      progress(`Export du PDF traduit — page ${num} sur ${total}…`, ((num - 1) / total) * 100);
-      await trackStep(`export PDF (page ${num})`, exportPage(doc, num, sourceLang, targetLang, writer));
+      progress(`Création du PDF — page ${num - from + 1} sur ${count}…`, ((num - from) / count) * 100);
+      await trackStep(`export PDF (page ${num})`, exportPage(doc, num, sourceLang, targetLang, writer, bilingual));
       // Laisse l'interface respirer entre deux pages.
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
@@ -69,17 +118,13 @@ export async function exportTranslatedPdf() {
     }
 
     const title = state.currentDocMeta?.title || "document";
-    const blob = writer.finish(`${title} (${LANGUAGES[targetLang].label})`);
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${safeFileName(title)} - ${safeFileName(LANGUAGES[targetLang].label.toLowerCase())}.pdf`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    const label = LANGUAGES[targetLang].label;
+    const suffix = bilingual ? `bilingue ${LANGUAGES[sourceLang].label.toLowerCase()}-${label.toLowerCase()}` : label.toLowerCase();
+    const part = count < doc.numPages ? ` p${from}-${last}` : "";
+    const blob = writer.finish(`${title} (${bilingual ? "bilingue" : label})`);
+    const name = `${safeFileName(title)} - ${safeFileName(suffix)}${part}.pdf`;
     hideStatusBar();
-    toast(`PDF traduit enregistré (${total} page${total > 1 ? "s" : ""})`);
+    deliver(blob, name, `${count} page${count > 1 ? "s" : ""}${bilingual ? " en version bilingue" : ""} · ${formatSize(blob.size)}`);
   } catch (err) {
     console.error("Export PDF impossible :", err);
     showStatusBar(`L'export a échoué. ${friendlyTranslationError(err)}`, null, true);
@@ -89,12 +134,76 @@ export async function exportTranslatedPdf() {
   }
 }
 
+function formatSize(bytes) {
+  return bytes > 1e6 ? `${(bytes / 1e6).toFixed(1).replace(".", ",")} Mo` : `${Math.max(1, Math.round(bytes / 1e3))} Ko`;
+}
+
+// ─── Remise du fichier ─────────────────────────────────────────────────
+// Ordinateur : téléchargement direct. Téléphone et tablette : une fenêtre
+// « PDF prêt » — le partage (Fichiers, Drive, WhatsApp, e-mail…) et
+// l'enregistrement doivent partir d'un geste de l'utilisateur, surtout sur
+// iPhone, où un téléchargement lancé tout seul est souvent ignoré.
+const touchDevice = window.matchMedia("(pointer: coarse)").matches;
+
+function deliver(blob, name, details) {
+  if (ready?.url) URL.revokeObjectURL(ready.url);
+  let file = null;
+  try {
+    file = new File([blob], name, { type: "application/pdf" });
+  } catch {
+    // très vieux navigateur : pas de partage de fichier
+  }
+  ready = { blob, file, name, url: URL.createObjectURL(blob) };
+
+  const canShare = Boolean(file && navigator.canShare?.({ files: [file] }));
+  if (!touchDevice) {
+    saveFile();
+    toast(`PDF enregistré — ${details}`, canShare ? { action: "Partager", onAction: shareFile, duration: 6000 } : {});
+    return;
+  }
+  document.getElementById("export-ready-text").textContent = `${name} — ${details}`;
+  document.getElementById("export-share").hidden = !canShare;
+  readyDialog.showModal();
+}
+
+function saveFile() {
+  if (!ready) return;
+  const link = document.createElement("a");
+  link.href = ready.url;
+  link.download = ready.name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+async function shareFile() {
+  if (!ready?.file) return;
+  try {
+    await navigator.share({ files: [ready.file], title: ready.name });
+    readyDialog.close();
+  } catch (err) {
+    if (err?.name !== "AbortError") {
+      console.warn("Partage impossible :", err);
+      saveFile();
+    }
+  }
+}
+
+document.getElementById("export-share").addEventListener("click", shareFile);
+document.getElementById("export-save").addEventListener("click", () => {
+  saveFile();
+  toast("Téléchargement lancé — regarde dans tes téléchargements ou l'app Fichiers.", { duration: 5000 });
+});
+document.getElementById("export-open").addEventListener("click", () => {
+  if (ready) window.open(ready.url, "_blank", "noopener");
+});
+
 // Nom de fichier accepté par tous les systèmes (pas de caractère réservé).
 function safeFileName(name) {
   return name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim() || "document";
 }
 
-async function exportPage(doc, num, sourceLang, targetLang, writer) {
+async function exportPage(doc, num, sourceLang, targetLang, writer, bilingual = false) {
   const page = await doc.getPage(num);
   const native = page.getViewport({ scale: 1 });
   let scale = Math.min(2.4, TARGET_WIDTH_PX / native.width);
@@ -108,6 +217,8 @@ async function exportPage(doc, num, sourceLang, targetLang, writer) {
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   await page.render({ canvasContext: ctx, viewport }).promise;
+  // Version bilingue : la page d'origine, telle quelle, avant sa traduction.
+  const original = bilingual ? await jpegOf(canvas) : null;
 
   // Texte de la page : natif, ou reconnu (page scannée). On réutilise l'OCR
   // déjà fait à l'écran — il contient les corrections manuelles.
@@ -143,12 +254,14 @@ async function exportPage(doc, num, sourceLang, targetLang, writer) {
     }
     all.forEach((ops) => {
       paintParagraph(ctx, ops);
-      textOps.push(...ops.filter((op) => op.text));
+      textOps.push(...ops.filter((op) => op.text).map((op) => ({ ...op, text: op.plain ?? op.text })));
     });
   }
 
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", JPEG_QUALITY));
-  const jpeg = new Uint8Array(await blob.arrayBuffer());
+  const jpeg = await jpegOf(canvas);
+  if (original) {
+    writer.addPage({ widthPt: native.width, heightPt: native.height, widthPx: canvas.width, heightPx: canvas.height, jpeg: original, scale, textOps: [] });
+  }
   writer.addPage({
     widthPt: native.width,
     heightPt: native.height,
@@ -160,6 +273,11 @@ async function exportPage(doc, num, sourceLang, targetLang, writer) {
   });
   freeCanvas(canvas); // rend la mémoire tout de suite
   releasePage(page);
+}
+
+async function jpegOf(canvas) {
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", JPEG_QUALITY));
+  return new Uint8Array(await blob.arrayBuffer());
 }
 
 // ─── Écriture du fichier PDF ───────────────────────────────────────────
