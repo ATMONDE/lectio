@@ -122,7 +122,12 @@ function describeFont(page, fontName, genericFamily = "") {
 // document soit en interligne simple ou double.
 function typicalLineGap(runs) {
   const counts = new Map();
+  // Seuls les fragments larges comptent (vraies lignes de texte courant) :
+  // sur une diapositive, l'écart entre des étiquettes empilées n'est pas un
+  // interligne, et il ferait prendre une liste pour un seul paragraphe.
+  const widest = Math.max(0, ...runs.map((run) => run.width));
   for (let i = 1; i < runs.length; i += 1) {
+    if (runs[i].width < widest * 0.5 || runs[i - 1].width < widest * 0.5) continue;
     const dy = (runs[i].baseline - runs[i - 1].baseline) / runs[i].height;
     if (dy < 0.6 || dy > 3) continue;
     const bucket = Math.round(dy * 20) / 20;
@@ -136,7 +141,7 @@ function typicalLineGap(runs) {
       bestCount = count;
     }
   });
-  return best;
+  return bestCount >= 3 ? best : 1.2;
 }
 
 const SUPERSCRIPTS = { 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹", "+": "⁺", "-": "⁻", "−": "⁻", "=": "⁼", "(": "⁽", ")": "⁾", n: "ⁿ" };
@@ -187,8 +192,14 @@ function groupIntoParagraphs(runs) {
       }
     } else {
       const ratio = line ? run.height / line.height : 1;
+      // La ligne suivante d'un paragraphe est sous la précédente : un texte
+      // qui commence à droite de sa fin (ou à gauche de son début) est un
+      // autre bloc — légende, étiquette, colonne d'une diapositive.
+      const lineLeft = line ? Math.min(...line.runs.map((r) => r.left)) : 0;
+      const lineRight = line ? Math.max(...line.runs.map((r) => r.left + r.width)) : 0;
+      const besides = line && (run.left > lineRight + run.height * 0.5 || run.left + run.width < lineLeft - run.height * 0.5);
       const isNewParagraph =
-        !prev || dy < 0 || dy > Math.max(run.height, line.height) * paragraphBreak || ratio > 1.25 || ratio < 0.8;
+        !prev || dy < 0 || besides || dy > Math.max(run.height, line.height) * paragraphBreak || ratio > 1.25 || ratio < 0.8;
       line = { runs: [run], height: run.height };
       if (isNewParagraph) paragraphs.push([line]);
       else paragraphs[paragraphs.length - 1].push(line);
@@ -518,6 +529,17 @@ export async function findImageRegions(page, model, scale = 1) {
  */
 export function renderOcrTextLayer(ocrParagraphs, pageWidth, textLayerEl, lang, model = [], keep = 0) {
   model.length = keep;
+  if (keep > 0) {
+    // Un encadré dessiné en image peut porter du texte natif par-dessus : ce
+    // texte lu une seconde fois serait traduit deux fois, l'un sur l'autre.
+    const native = model.flatMap((paragraph) => paragraph.lines);
+    const inside = (x, y) => native.some((line) => x >= line.left - 2 && x <= line.left + line.width + 2 && y >= line.top - line.height * 0.4 && y <= line.top + line.height * 1.4);
+    ocrParagraphs = ocrParagraphs.filter((paragraph) => {
+      const words = paragraph.lines.flatMap((line) => line.words);
+      const doubled = words.filter((w) => inside((w.left + w.width / 2) * pageWidth, (w.top + w.height / 2) * pageWidth)).length;
+      return doubled < words.length * 0.5;
+    });
+  }
   textLayerEl.querySelectorAll('.text-block[data-source="ocr"]').forEach((span) => span.remove());
 
   // Corps « courant » de la page : les lignes dont le corps en est proche y

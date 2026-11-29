@@ -320,6 +320,9 @@ function isCentered(paragraph, page) {
   const textWidth = page.right - page.left;
   if (textWidth <= 0) return false;
   const line = lines[0];
+  // Titre centré sur la page (diapositive), même si le texte de la page
+  // n'occupe pas toute la largeur.
+  if (page.width && Math.abs(centers[0] - page.width / 2) < Math.max(tolerance, page.width * 0.01) && line.left > page.width * 0.08) return true;
   const margin = textWidth * 0.06;
   return (
     Math.abs(centers[0] - (page.left + page.right) / 2) < Math.max(tolerance, textWidth * 0.012) &&
@@ -397,6 +400,34 @@ function paperBelow(pState, [r, g, b], left, top, width, maxHeight) {
   return maxHeight;
 }
 
+// Largeur de « papier vide » à droite d'une ligne : distance jusqu'à la
+// première colonne de pixels où quelque chose est dessiné (encre, trait,
+// image). Une petite marge est gardée avant l'obstacle.
+function paperRight(pState, [r, g, b], left, top, height, maxWidth) {
+  const canvas = pState.canvas;
+  if (!canvas?.width || maxWidth <= 0) return Math.max(0, maxWidth);
+  try {
+    const k = pState.outputScale || 1;
+    const x0 = Math.max(0, Math.round(left * k));
+    const y0 = Math.max(0, Math.round(top * k));
+    const w = Math.min(canvas.width - x0, Math.ceil(maxWidth * k));
+    const h = Math.max(1, Math.min(canvas.height - y0, Math.round(height * k)));
+    if (w < 1) return 0;
+    const data = canvas.getContext("2d", { willReadFrequently: true }).getImageData(x0, y0, w, h).data;
+    for (let x = 0; x < w; x += 1) {
+      for (let y = 0; y < h; y += 1) {
+        const i = (y * w + x) * 4;
+        if (Math.abs(data[i] - r) + Math.abs(data[i + 1] - g) + Math.abs(data[i + 2] - b) > 60) {
+          return Math.max(0, x / k - height * 0.35);
+        }
+      }
+    }
+  } catch {
+    // pixels illisibles : on garde la largeur prévue
+  }
+  return maxWidth;
+}
+
 // Emplacements où la traduction peut s'écrire : les lignes d'origine, la
 // fin de la dernière ligne, puis l'espace libre sous le paragraphe.
 function buildSlots(paragraph, page) {
@@ -416,14 +447,37 @@ function buildSlots(paragraph, page) {
     // jusqu'aux marges du texte.
     slots.forEach((slot) => {
       slot.center = slot.left + slot.width / 2;
-      const room = 2 * Math.min(slot.center - page.left, page.right - slot.center);
+      const pageRoom = page.width ? 2 * Math.min(slot.center - page.left, page.width - page.left - slot.center) : 0;
+      const room = Math.max(2 * Math.min(slot.center - page.left, page.right - slot.center), pageRoom);
       slot.maxWidth = Math.max(slot.width, single ? room : Math.min(room, (colRight - colLeft) * 1.15));
     });
   } else {
     // Un titre d'une ligne peut s'allonger jusqu'à la marge du texte ; la
     // dernière ligne d'un paragraphe, jusqu'au bord de sa colonne.
-    slots[slots.length - 1].maxWidth = Math.max(last.width, (single ? Math.max(colRight, page.right) : colRight) - last.left);
+    // (Ligne seule : jusqu'à la marge droite de la page, symétrique de la
+    // gauche — les obstacles sont écartés juste après.)
+    const pageEdge = page.width ? page.width - page.left : page.right;
+    slots[slots.length - 1].maxWidth = Math.max(last.width, (single ? Math.max(colRight, page.right, pageEdge) : colRight) - last.left);
   }
+  // …sans jamais déborder sur ce qui suit à droite : autre bloc de texte
+  // (colonne, étiquette) ou dessin (formule en image, schéma, cadre).
+  slots.forEach((slot) => {
+    const end = slot.left + slot.width;
+    if (slot.maxWidth <= slot.width + 1) return;
+    let limit = slot.left + slot.maxWidth;
+    page.paragraphs.forEach((other) => {
+      if (other === paragraph) return;
+      other.lines.forEach((line) => {
+        const sameBand = line.top < slot.top + slot.height * 1.2 && line.top + line.height > slot.top - slot.height * 0.2;
+        if (sameBand && line.left >= end - 1) limit = Math.min(limit, line.left - slot.height * 0.4);
+      });
+    });
+    const lookRight = page.pState && state.overlayAutoColor ? paragraphLook(page.pState, paragraph) : null;
+    if (lookRight?.rgb && limit > end) {
+      limit = end + paperRight(page.pState, lookRight.rgb[0], end + 1, slot.top - slot.height * 0.1, slot.height * 1.25, limit - end - 1);
+    }
+    if (slot.center == null) slot.maxWidth = Math.max(slot.width, limit - slot.left);
+  });
 
   // Place libre sous le paragraphe, avant le bloc de texte suivant.
   const lastBottom = last.top + last.height;
@@ -489,6 +543,9 @@ function compose(paragraph, page, text, baseSize, bold, chips = []) {
   };
 
   const candidates = [[1, 0], [0.95, 0]];
+  // Titre ou étiquette d'une ligne : un corps un peu plus petit vaut mieux
+  // qu'une seconde ligne qui irait se poser sur le texte voisin.
+  if (paragraph.lines.length === 1) candidates.push([0.9, 0], [0.85, 0]);
   for (let k = 1; k <= extras.length; k += 1) candidates.push([1, k], [0.95, k]);
   for (let ratio = 0.9; ratio >= 0.68; ratio -= 0.04) candidates.push([ratio, extras.length]);
 

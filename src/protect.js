@@ -170,6 +170,28 @@ function merge(text, ranges) {
       last[1] = Math.max(last[1], range[1]);
     } else out.push([...range]);
   }
+  // Parenthèses et crochets équilibrés : « Einc(Ω » + « ) » écrit dans une
+  // autre police forment un seul passage, sinon la « ) » s'égare dans la
+  // phrase traduite.
+  const count = (str, ch) => str.split(ch).length - 1;
+  out.forEach((range) => {
+    for (const [open, close] of [["(", ")"], ["[", "]"], ["{", "}"]]) {
+      let slice = text.slice(range[0], range[1]);
+      while (count(slice, open) > count(slice, close) && /^\s?[)\]}]/u.test(text.slice(range[1]))) {
+        range[1] = text.indexOf(close, range[1]) + 1;
+        if (range[1] <= 0) break;
+        slice = text.slice(range[0], range[1]);
+      }
+      while (count(slice, close) > count(slice, open) && range[0] > 0 && /[([{]\s?$/u.test(text.slice(0, range[0]))) {
+        range[0] = text.lastIndexOf(open, range[0] - 1);
+        if (range[0] < 0) {
+          range[0] = 0;
+          break;
+        }
+        slice = text.slice(range[0], range[1]);
+      }
+    }
+  });
   return out;
 }
 
@@ -231,15 +253,19 @@ export function keepReason(paragraph) {
 
   let reason = null;
   if (!words.length) reason = /\p{L}/u.test(text) && mathMarks ? "formule" : "symboles";
-  else if ((paragraph.mathShare || 0) > 0.5 && longWords.length <= 4) reason = "formule";
+  // Surtout des polices de formules, et au plus un vrai mot hors formules.
+  else if ((paragraph.mathShare || 0) > 0.5 && longWords.length <= 1) reason = "formule";
   else if (mathMarks >= 1 && longWords.length <= 1 && !/[.!?…]$/u.test(text.trim())) reason = "formule";
   else if (looksLikeCode(text, paragraph.kind === "mono" || (paragraph.monoShare || 0) > 0.6)) reason = "code";
   else if (digits > letters && longWords.length <= 3) reason = "chiffres";
   else if (paragraph.fromImage) {
     // Texte lu dans une figure : on ne le remplace que s'il s'agit de vraies
     // phrases bien lues — pas des étiquettes d'axe ou des lettres éparses.
+    // Une formule mise en image (fraction « énergie stockée / puissance
+    // dissipée », variables isolées) reste une image.
     const confident = (paragraph.confidence ?? 100) >= 70;
-    if (!confident || longWords.length < 4) reason = "image";
+    const letters1 = (text.match(/(?<![\p{L}])\p{L}(?![\p{L}])/gu) || []).length;
+    if (!confident || longWords.length < 4 || mathMarks > 0 || letters1 >= 2) reason = "image";
   }
   paragraph._keep = reason;
   return reason;
@@ -304,13 +330,44 @@ function restore(translated, slots, markers = false) {
  * Traduit `text` en gardant à l'identique formules, code, adresses… Les
  * passages protégés viennent du texte lui-même et de `ranges` (polices).
  */
-export async function translateProtected(text, sourceLang, targetLang, { ranges: extra = [], known = null, markers = false, ...options } = {}) {
+// Puces et symboles de tête (★, •, ➢, –…) : le moteur les remplace par
+// « - » ; on les met de côté et on les remet tels quels.
+const LEAD_RE = /^[\s★☆✦✧✪✓✔✗✘➢➣➤►▶▸▹◆◇◈■□▪▫●○◦•‣⁃∙·\-–—*>]+(?=\p{L}|\p{N})/u;
+// Apostrophe typographique : « let’s define » donnait « Détermyons ».
+const CURLY_RE = /[’ʼ]/gu;
+
+export async function translateProtected(text, sourceLang, targetLang, options = {}) {
+  let lead = (LEAD_RE.exec(text) || [""])[0];
+  // Une marque de formule doit garder son numéro : pas de mise de côté si
+  // un passage protégé commence dans la puce.
+  if (options.known?.some(([a]) => a < lead.length)) lead = "";
+  if (!lead && !CURLY_RE.test(text)) return translateCore(text, sourceLang, targetLang, options);
+  CURLY_RE.lastIndex = 0;
+  const shift = lead.length;
+  const body = text.slice(shift).replace(CURLY_RE, "'");
+  const known = options.known?.map(([a, b]) => [a - shift, b - shift]);
+  const out = await translateCore(body, sourceLang, targetLang, { ...options, known: options.known ? known : null });
+  return lead + out;
+}
+
+// Fragment court en minuscule (« remember », « consider », étiquette de
+// diapositive) : traduit avec une majuscule — sans phrase autour, le moteur
+// coupait le mot (« Rappelez- ») ou ajoutait « d' » — puis la casse est
+// rendue à l'identique.
+async function translateShort(text, sourceLang, targetLang, options) {
+  const short = /^\p{Ll}/u.test(text) && text.length <= 40 && text.trim().split(/\s+/u).length <= 5;
+  if (!short) return translateLongText(text, sourceLang, targetLang, options);
+  const out = await translateLongText(text[0].toUpperCase() + text.slice(1), sourceLang, targetLang, options);
+  return out && /^\p{Lu}\p{Ll}/u.test(out) ? out[0].toLowerCase() + out.slice(1) : out;
+}
+
+async function translateCore(text, sourceLang, targetLang, { ranges: extra = [], known = null, markers = false, ...options } = {}) {
   const ranges = known || protectedRanges(text, extra);
-  if (!ranges.length) return translateLongText(text, sourceLang, targetLang, options);
+  if (!ranges.length) return translateShort(text, sourceLang, targetLang, options);
   if (!realWords(proseOf(text, ranges)).length) return text; // rien de traduisible
   const { masked, slots } = makeSlots(text, ranges);
-  const translated = await translateLongText(masked, sourceLang, targetLang, options);
-  return restore(translated || "", slots, markers) ?? translateLongText(text, sourceLang, targetLang, options);
+  const translated = await translateShort(masked, sourceLang, targetLang, options);
+  return restore(translated || "", slots, markers) ?? translateShort(text, sourceLang, targetLang, options);
 }
 
 /**

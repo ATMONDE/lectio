@@ -254,6 +254,19 @@ Nouveau module **`src/protect.js`** :
 
 `CACHE_VERSION` : `lectio-shell-v20`.
 
+**Retour sur un vrai cours (diapositives d'électromagnétisme, 22 pages, export bilingue)** — corrigé :
+- *Étiquettes empilées fusionnées* (« reduced pattern function / impedance / directivity » traduit d'un bloc en charabia) : l'interligne de référence n'est plus calculé que sur les lignes de texte courant (fragments larges, au moins 3 mesures) ; une ligne qui commence à droite de la fin de la précédente (ou à gauche de son début) ouvre un nouveau bloc (« EUT as a receiving antenna » et « antenna impedance » étaient mêlés).
+- *Formules en image traduites* (« stored energy / dissipated power » d'une fraction) : un texte lu dans une image n'est remplacé que sans aucun signe mathématique ni lettres isolées.
+- *Traduction qui recouvrait une formule voisine* (« skin depth δ = √… ») : une ligne ne s'étend plus à droite au-delà du premier obstacle — autre bloc de texte ou pixels dessinés (`paperRight`).
+- *Texte traduit deux fois dans les encadrés dessinés en image* : le texte lu dans une image qui double du texte natif est écarté.
+- *« ★ » devenu « - »* : puces et symboles de tête mis de côté puis remis tels quels.
+- *Parenthèse orpheline* (« Einc(Ω » + « ) » dans deux polices) : les passages protégés sont complétés jusqu'à la parenthèse fermante.
+- *Paragraphe « ★stored energy Us = V.u » laissé en anglais* : la part des polices mathématiques ne suffit plus à tout garder s'il reste des mots hors formules.
+- *Étiquettes courtes* : « remember » → « Rappelez- », « consider » → « d'envisager » ; un fragment court en minuscule est traduit avec une majuscule puis la casse est rendue (« rappelez-vous », « envisager »). Apostrophe typographique normalisée (« let’s define » donnait « Détermyons »).
+- *Titres de diapositive* : centrés par rapport à la page, peuvent occuper sa largeur, et un titre d'une ligne réduit légèrement son corps avant de passer sur deux lignes.
+
+`CACHE_VERSION` : `lectio-shell-v21`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :
