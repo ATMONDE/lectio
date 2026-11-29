@@ -11,7 +11,7 @@
 //
 // Chaque paire passe par l'anglais quand elle ne le contient pas (ex.
 // français → espagnol = français → anglais → espagnol), comme dans Firefox.
-import { trackStep, constrained, useEngine, registerEngine } from "./device.js";
+import { trackStep, constrained, veryConstrained, isIOS, useEngine, registerEngine } from "./device.js";
 import { BatchTranslator, TranslatorBacking } from "../vendor/bergamot/translator.js";
 // Dépendance circulaire volontaire (utilisée seulement dans des fonctions).
 import "./ocr.js";
@@ -244,10 +244,11 @@ function withJobTimeout(promise) {
   });
 }
 
-// Sur téléphone, le modèle est déchargé après une minute sans traduction :
-// la mémoire n'est occupée que pendant qu'on traduit. Il se recharge depuis
-// l'appareil en une ou deux secondes à la demande suivante.
-const IDLE_RELEASE_MS = 60_000;
+// Sur iPhone (et en mode économe), le modèle est déchargé après une minute
+// sans traduction : la mémoire n'est occupée que pendant qu'on traduit.
+// Ailleurs (Android…), il reste prêt cinq minutes : les téléphones Android
+// moins rapides mettaient plusieurs secondes à le recharger à chaque pause.
+const IDLE_RELEASE_MS = isIOS || veryConstrained ? 60_000 : 300_000;
 let idleTimer = null;
 function scheduleIdleRelease() {
   clearTimeout(idleTimer);

@@ -231,6 +231,8 @@ Réglages et intégration :
 
 `CACHE_VERSION` passe à `lectio-shell-v17`.
 
+**Suite (Android plus lent que l'iPhone)** : hors iPhone et mode économe, le traducteur reste chargé **cinq minutes** après la dernière traduction (une minute sur iPhone) et il est **préparé dès l'ouverture** du document quand l'appareil a plus de 4 Go de mémoire. Les fichiers `/models/*` sont envoyés avec un cache d'un an (contenu immuable, vérifié par empreinte), pour que le réseau de Vercel les garde au plus près de l'utilisateur. `CACHE_VERSION` : `lectio-shell-v18`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

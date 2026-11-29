@@ -124,7 +124,9 @@ export const budget = constrained
       ocrWidth: veryConstrained ? 1100 : 1500, // largeur de la page lue par la reconnaissance de texte
       ocrPixels: veryConstrained ? 1_400_000 : 3_000_000,
       prefetchPages: veryConstrained ? 0 : 1, // pages traduites en avance (« Tout traduire »)
-      warmEngineOnOpen: false, // le traducteur ne se charge qu'à la première demande
+      // iPhone (mémoire très surveillée) : le traducteur ne se charge qu'à la
+      // première demande. Android et autres : préparé dès l'ouverture.
+      warmEngineOnOpen: !isIOS && !lowMemory && !veryConstrained,
       autoImageText: !veryConstrained, // lecture du texte des images d'une page
       autoOcr: !veryConstrained, // en mode économe, une page scannée se lit à la demande
     }
