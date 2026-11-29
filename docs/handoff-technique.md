@@ -233,6 +233,19 @@ Réglages et intégration :
 
 **Suite (Android plus lent que l'iPhone)** : hors iPhone et mode économe, le traducteur reste chargé **cinq minutes** après la dernière traduction (une minute sur iPhone) et il est **préparé dès l'ouverture** du document quand l'appareil a plus de 4 Go de mémoire. Les fichiers `/models/*` sont envoyés avec un cache d'un an (contenu immuable, vérifié par empreinte), pour que le réseau de Vercel les garde au plus près de l'utilisateur. `CACHE_VERSION` : `lectio-shell-v18`.
 
+## Ne pas traduire ce qui n'est pas de la langue — le 29/11/2026
+
+Mesuré avec le moteur de Lectio : sans précaution, « E = mc² » devenait « E x mc2 », « parse_input(data, strict=True) » « parse-input (data, strict - Vraie) », « p < 0.05 » « p x 0,05 », « [12, 14] » perdait son crochet, « npm install » devenait « npm installation ».
+
+Nouveau module **`src/protect.js`** :
+- **Passages protégés dans une phrase** : formules en ligne (autour d'un opérateur `= < > ≤ ≥ ≠ ≈ ∈ → …`, étendues sur les variables, nombres, exposants, lettres grecques, f(x)…), adresses web, courriels, DOI/arXiv, références `[12]`, `[3–5]`, identifiants `snake_case` / `camelCase`, appels `fonction(…)`, `objet.méthode(…)`, noms de fichiers, chemins, `code`, lettres grecques ; plus, d'après le PDF, tout texte en **police mathématique** (CMMI, CMSY, Cambria Math, Symbol, STIX…) ou en **chasse fixe** au milieu d'un paragraphe ordinaire. Ils sont remplacés avant traduction par des nombres de six chiffres (le moteur recopie les nombres à la bonne place ; avec quatre chiffres, « in 7338 » passait pour une année), puis remis à l'identique. Si un repère se perd, on retombe sur la traduction ordinaire.
+- **Paragraphes laissés tels quels** (`keepReason`) : formule isolée, bloc de code (accolades, mots-clés, opérateurs ; plus tolérant en chasse fixe — une prose en police machine reste traduite), chiffres/tableaux de nombres, numéros et symboles, et **texte lu dans une image** sauf s'il s'agit de vraies phrases bien lues (≥ 4 mots, confiance ≥ 70) — les étiquettes de figures ne sont plus recouvertes.
+- « Tout traduire » et l'export PDF ne posent **rien** sur ces paragraphes (ni cache ni texte : l'original reste visible). La bulle explique « Formule… / Code… : gardé tel quel » au lieu d'une fausse traduction ; un passage choisi est traduit avec ses formules protégées.
+- Lecture des PDF : un **exposant/indice** (« mc² ») reste sur sa ligne au lieu d'ouvrir un nouveau paragraphe, ses chiffres sont écrits ², ₁… et la ligne garde sa vraie ligne de base ; deux fragments séparés de plus de 2,4 corps (cellules de tableau) forment des blocs distincts (3,5 avant).
+- Vérifié : aucun faux positif sur de la prose ordinaire (« bien-être », « 3-2 », « 24/7 », « and/or », « élève(s) », ponctuation française et espagnole…).
+
+`CACHE_VERSION` : `lectio-shell-v19`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

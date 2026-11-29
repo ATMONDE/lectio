@@ -12,7 +12,8 @@ import { freeCanvas, trackStep } from "./device.js";
 import { releasePage } from "./pdf-viewer.js";
 import { dom } from "./dom.js";
 import { state } from "./state.js";
-import { LANGUAGES, translateLongText, loadEngine, isEngineReady, friendlyTranslationError } from "./translate.js";
+import { translateParagraph } from "./protect.js";
+import { LANGUAGES, loadEngine, isEngineReady, friendlyTranslationError } from "./translate.js";
 import { buildPageModel, renderOcrTextLayer, recognizePage, recognizeRegions, findImageRegions } from "./text-layer.js";
 import { composeParagraph, paintParagraph, pageGeometry, ensureFonts } from "./full-doc-overlay.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
@@ -136,8 +137,9 @@ async function exportPage(doc, num, sourceLang, targetLang, writer) {
     const all = [];
     for (let i = 0; i < model.length; i += 1) {
       if (cancelled) return;
-      const text = known?.[i] ?? (await translateLongText(model[i].text, sourceLang, targetLang));
-      all.push(composeParagraph(pseudo, geometry, i, text));
+      // `null` : paragraphe laissé tel quel (formule, code, chiffres…).
+      const text = known ? known[i] : await translateParagraph(model[i], sourceLang, targetLang);
+      if (text != null) all.push(composeParagraph(pseudo, geometry, i, text));
     }
     all.forEach((ops) => {
       paintParagraph(ctx, ops);

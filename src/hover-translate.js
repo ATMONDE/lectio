@@ -4,7 +4,8 @@
 import { trackStep } from "./device.js";
 import { dom } from "./dom.js";
 import { state, HOVER_DEBOUNCE_MS, TRANSLATE_TIMEOUT_MS } from "./state.js";
-import { translateLongText, loadEngine, isEngineReady, isSuperseded, friendlyTranslationError, LANGUAGES } from "./translate.js";
+import { translateProtected, keepReason, isProtectedWord } from "./protect.js";
+import { loadEngine, isEngineReady, isSuperseded, friendlyTranslationError, LANGUAGES } from "./translate.js";
 import { addHighlight } from "./db.js";
 import { setEngineStatus, showStatusBar, hideStatusBar } from "./status-bar.js";
 import { withTimeout, clamp } from "./utils.js";
@@ -100,7 +101,30 @@ function translateSpan(span) {
   pin(spans);
   // Un mot se traduit dans le sens de sa phrase, pas isolément.
   const context = state.currentMode === "word" ? getWordContext(span) : null;
-  triggerTranslation(getTextForMode(span), span, state.currentMode, context);
+  triggerTranslation(getTextForMode(span), span, state.currentMode, context, keptMessage(span, context));
+}
+
+const KEPT_MESSAGES = {
+  formule: "Formule mathématique : elle se lit telle quelle, Lectio ne la traduit pas.",
+  code: "Code informatique : il reste tel quel, Lectio ne le traduit pas.",
+  chiffres: "Chiffres et données : rien à traduire.",
+  symboles: "Rien à traduire ici (nombres ou symboles).",
+};
+
+// Formule, code, adresse… touchés : on le dit, au lieu d'en livrer une
+// « traduction » qui les abîmerait.
+function keptMessage(span, context) {
+  if (state.currentMode === "word") {
+    const word = span.textContent || span.dataset.word;
+    return isProtectedWord(word, context?.sentence) ? "Formule, code ou adresse : gardé tel quel, Lectio ne le traduit pas." : null;
+  }
+  const paragraph = span.parentElement?._model?.[Number(span.dataset.p)];
+  const reason = paragraph && keepReason(paragraph);
+  if (!reason || reason === "image") return null; // texte d'une figure : demandé exprès, on le traduit
+  if (state.currentMode === "paragraph") return KEPT_MESSAGES[reason];
+  // Une phrase d'un tel paragraphe : seulement si elle-même n'a rien à traduire.
+  const text = getTextForMode(span);
+  return keepReason({ text }) ? KEPT_MESSAGES[keepReason({ text })] : null;
 }
 
 // ─── Sélection libre ───────────────────────────────────────────────────
@@ -282,7 +306,7 @@ function setBubbleLoading(message) {
   dom.bubbleActions.hidden = true;
 }
 
-export async function triggerTranslation(text, anchorEl, mode = state.currentMode, context = null) {
+export async function triggerTranslation(text, anchorEl, mode = state.currentMode, context = null, kept = null) {
   if (!text || !text.trim()) return;
   const id = (requestId += 1);
   const isCurrent = () => id === requestId;
@@ -301,6 +325,13 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
   dom.bubbleText.lang = targetLang;
   setBubbleLoading("Traduction");
   showBubble();
+
+  if (kept) {
+    dom.bubble.classList.remove("is-loading");
+    dom.bubbleText.textContent = kept;
+    positionBubble();
+    return;
+  }
 
   try {
     if (!isEngineReady(sourceLang, targetLang)) {
@@ -344,7 +375,7 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
       }
     } else {
       translated = await withTimeout(
-        trackStep("traduction d'un passage", translateLongText(text, sourceLang, targetLang, { channel: "gloss" })),
+        trackStep("traduction d'un passage", translateProtected(text, sourceLang, targetLang, { channel: "gloss" })),
         TRANSLATE_TIMEOUT_MS,
         timeoutMessage
       );

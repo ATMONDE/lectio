@@ -105,13 +105,16 @@ function describeFont(page, fontName, genericFamily = "") {
   }
   bold ||= /bold|black|heavy|semibold|demi/i.test(name);
   italic ||= /ital|oblique/i.test(name);
+  // Police de formules (LaTeX : CMMI, CMSY, CMEX… ; Word : Cambria Math ;
+  // Symbol, STIX…) : son texte est une formule, pas de la langue.
+  const math = /CMMI|CMSY|CMEX|CMBSY|MSAM|MSBM|EUFM|EUSM|EUEX|RSFS|LMMath|Math|Symbol|STIX|esint|wasy|MnSymbol|txsy|pxsy|txex|pxex|rtxmi|ntxmi|zplm/i.test(name);
   let kind = "sans";
   if (/mono|courier|consol|menlo/i.test(`${name} ${genericFamily}`)) kind = "mono";
   else if (/sans|arial|helvet|calibri|verdana|roboto|lato|inter|segoe|tahoma/i.test(name)) kind = "sans";
   else if (/times|georgia|garamond|cambria|roman|minion|palatino|book|serif|cmr|charter|caslon/i.test(name)) kind = "serif";
   else if (/sans/.test(genericFamily)) kind = "sans";
   else if (/serif/.test(genericFamily)) kind = "serif";
-  return { bold, italic, kind };
+  return { bold, italic, kind, math };
 }
 
 // Interligne le plus fréquent de la page (en multiples de la hauteur de
@@ -136,6 +139,12 @@ function typicalLineGap(runs) {
   return best;
 }
 
+const SUPERSCRIPTS = { 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹", "+": "⁺", "-": "⁻", "−": "⁻", "=": "⁼", "(": "⁽", ")": "⁾", n: "ⁿ" };
+const SUBSCRIPTS = { 0: "₀", 1: "₁", 2: "₂", 3: "₃", 4: "₄", 5: "₅", 6: "₆", 7: "₇", 8: "₈", 9: "₉", "+": "₊", "-": "₋", "−": "₋", "=": "₌", "(": "₍", ")": "₎", n: "ₙ" };
+function toScript(text, table) {
+  return [...text].map((c) => table[c] || c).join("");
+}
+
 // Regroupe les fragments de pdf.js en lignes visuelles puis en paragraphes.
 // Retourne un tableau de paragraphes, chacun étant un tableau de lignes
 // ({ runs, height }).
@@ -147,13 +156,29 @@ function groupIntoParagraphs(runs) {
 
   runs.forEach((run) => {
     const dy = prev ? run.baseline - prev.baseline : 0;
-    const sameLine = prev && Math.abs(dy) < Math.min(run.height, prev.height) * 0.5;
+    // Exposant ou indice (« mc² », « x₁ ») : plus petit, décalé en hauteur,
+    // mais collé au fragment précédent et dans la hauteur de la ligne — il
+    // en fait partie (sans quoi la formule serait coupée en deux paragraphes).
+    const small = prev && Math.min(run.height, prev.height) < Math.max(run.height, prev.height) * 0.85;
+    const touching = prev && run.left - (prev.left + prev.width) < Math.max(run.height, prev.height) * 0.6 && run.left > prev.left;
+    const overlaps =
+      prev && Math.min(run.baseline, prev.baseline) - Math.max(run.top, prev.top) > Math.min(run.height, prev.height) * 0.3;
+    const sameLine = prev && (Math.abs(dy) < Math.min(run.height, prev.height) * 0.5 || (small && touching && overlaps));
+
+    if (sameLine && small && touching && /^[0-9+\-−=()n]{1,4}$/u.test(run.str.trim())) {
+      // Chiffres en exposant / indice : écrits comme tels (« mc² », « x₁ »),
+      // pour que la formule reste juste partout, traduction comprise.
+      const raised = run.baseline < prev.baseline - Math.min(run.height, prev.height) * 0.2;
+      const lowered = run.baseline > prev.baseline + Math.min(run.height, prev.height) * 0.15;
+      if (raised && run.height < prev.height) run.str = toScript(run.str.trim(), SUPERSCRIPTS);
+      else if (lowered && run.height < prev.height) run.str = toScript(run.str.trim(), SUBSCRIPTS);
+    }
 
     if (sameLine) {
       const gap = run.left - (prev.left + prev.width);
       // Grand vide sur une même ligne (colonnes, cellules de tableau) ou
       // retour en arrière : c'est un autre bloc de texte.
-      if (gap > run.height * 3.5 || gap < -run.height * 2) {
+      if (gap > run.height * 2.4 || gap < -run.height * 2) {
         line = { runs: [run], height: run.height };
         paragraphs.push([line]);
       } else {
@@ -178,7 +203,9 @@ function buildParagraph(lines, lang) {
   let text = "";
   const tokens = [];
   const lineBoxes = [];
-  const votes = { bold: 0, italic: 0, serif: 0, sans: 0, mono: 0, total: 0 };
+  const votes = { bold: 0, italic: 0, serif: 0, sans: 0, mono: 0, math: 0, total: 0 };
+  // Passages en police de formules ou de code : gardés tels quels à la traduction.
+  const special = [];
 
   lines.forEach((line, lineIndex) => {
     let left = Infinity;
@@ -200,6 +227,8 @@ function buildParagraph(lines, lang) {
       if (run.font?.bold) votes.bold += weight;
       if (run.font?.italic) votes.italic += weight;
       votes[run.font?.kind || "sans"] += weight;
+      if (run.font?.math) votes.math += weight;
+      if (run.font?.math || run.font?.kind === "mono") special.push([runStart, runStart + run.str.length, run.font.math ? "math" : "mono"]);
 
       // Largeur de chaque mot : mesurée avec une police de même famille puis
       // ramenée à la largeur réelle du fragment (plus fidèle qu'un partage
@@ -230,7 +259,9 @@ function buildParagraph(lines, lang) {
       });
 
       left = Math.min(left, run.left);
-      top = Math.min(top, run.top);
+      // Le haut de la ligne suit son texte courant, pas un exposant qui
+      // dépasse (sinon la ligne de base calculée remonte d'autant).
+      if (run.height >= line.height * 0.85) top = Math.min(top, run.top);
       right = Math.max(right, run.left + run.width);
     });
 
@@ -256,6 +287,8 @@ function buildParagraph(lines, lang) {
     token.pos = Math.max(0, wordStart - sentence.textStart);
   });
 
+  // Les passages spéciaux sont repérés dans le texte débarrassé de ses blancs de tête.
+  const lead = text.length - text.trimStart().length;
   return {
     text: text.trim(),
     sentences,
@@ -265,6 +298,14 @@ function buildParagraph(lines, lang) {
     bold: votes.bold > votes.total / 2,
     italic: votes.italic > votes.total / 2,
     justified: isJustified(lineBoxes),
+    mathShare: votes.math / (votes.total || 1),
+    monoShare: votes.mono / (votes.total || 1),
+    // Code en ligne dans un paragraphe ordinaire ; un paragraphe tout en
+    // chasse fixe est jugé dans son ensemble (code, ou simple police machine).
+    special: special
+      .filter(([, , type]) => type === "math" || votes.mono < votes.total / 2)
+      .map(([a, b]) => [a - lead, b - lead])
+      .filter(([a, b]) => a >= 0 && b > a),
     tokens,
   };
 }
@@ -541,10 +582,15 @@ export function renderOcrTextLayer(ocrParagraphs, pageWidth, textLayerEl, lang, 
       }
     });
 
+    const words = paragraph.lines.flatMap((line) => line.words);
     model.push({
       text,
       sentences,
       lines: lineBoxes,
+      // Texte lu dans une image d'une page qui a aussi du texte (figure,
+      // capture) : traduit seulement si ce sont de vraies phrases bien lues.
+      fromImage: keep > 0,
+      confidence: words.reduce((sum, w) => sum + (w.confidence ?? 100), 0) / (words.length || 1),
       kind: "serif",
       bold: false,
       italic: false,
