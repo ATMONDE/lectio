@@ -18,6 +18,7 @@ import { isSafeMode, setSafeMode, lastIncident, sendCrashReport } from "./device
 import { showInstallCard, isInstalled } from "./install.js";
 import { closeSidePanel } from "./side-panel.js";
 import { GLOSS_SIZES, getGlossSize, setGlossSize } from "./hover-translate.js";
+import { glossarySectionHtml, bindGlossarySection } from "./glossary-ui.js";
 
 getSetting("ocrConfidenceThreshold", state.ocrConfidenceThreshold).then((value) => {
   state.ocrConfidenceThreshold = value;
@@ -129,6 +130,8 @@ export function renderSettingsPanel() {
       </div>
     </section>
 
+    ${glossarySectionHtml()}
+
     <section class="settings-section">
       <h3 class="settings-heading">Pages scannées</h3>
       <label class="settings-label" for="ocr-threshold-input">Exigence de la reconnaissance de texte</label>
@@ -177,6 +180,19 @@ export function renderSettingsPanel() {
   `;
   dom.sidePanelBody.append(...root.children);
   const $ = (selector) => dom.sidePanelBody.querySelector(selector);
+
+  // Glossaire : la section se redessine seule après chaque changement.
+  const bindGlossary = (section) =>
+    bindGlossarySection(section, () => {
+      const current = dom.sidePanelBody.querySelector("#glossary-section");
+      if (!current) return;
+      const tmp = document.createElement("div");
+      tmp.innerHTML = glossarySectionHtml();
+      const fresh = tmp.firstElementChild;
+      current.replaceWith(fresh);
+      bindGlossary(fresh);
+    });
+  bindGlossary($("#glossary-section"));
 
   // Apparence
   initSegmented($("#theme-group"), (theme) => setAppearance({ theme }));

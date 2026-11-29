@@ -267,6 +267,26 @@ Nouveau module **`src/protect.js`** :
 
 `CACHE_VERSION` : `lectio-shell-v21`.
 
+## Glossaire personnel et second retour sur le cours — le 29/11/2026
+
+**Glossaire** (`src/glossary.js`, `src/glossary-ui.js`) : « ce terme se traduit toujours ainsi », par paire de langues, stocké sur l'appareil (réglage `glossary`), importable / exportable en CSV (colonnes : source, cible, terme, traduction).
+- Application dans `protect.js` (`translateCore`), donc partout : bulle, « Tout traduire », export PDF. Deux méthodes : (1) la phrase est traduite normalement puis le mot choisi par le moteur pour le terme est remplacé par celui du glossaire — articles et accords restent naturels (« L'épaisseur de peau diminue… ») ; (2) si ce mot est introuvable ou ambigu, le terme est mis de côté comme une formule (repère numérique) puis remplacé. Élision française corrigée autour du terme (le/la → l', du → de l', de → d'…). Terme le plus long d'abord, casse indifférente, majuscule d'origine reportée.
+- Interface : bouton « Glossaire » dans la bulle (pré-remplit le terme et la traduction affichée), fenêtre « Fixer une traduction », section « Glossaire » des Réglages (liste de la paire en cours, modifier, retirer avec annulation, import / export CSV). Un terme du glossaire touché s'affiche aussitôt, avec la mention « ton glossaire ».
+- Un changement de glossaire refait les pages déjà traduites (`onGlossaryChange`) ; le moteur garde ses traductions en mémoire, c'est donc immédiat.
+
+**Mot dans sa phrase** (`word-in-context.js`) : avant le repérage par marqueur, on cherche la traduction habituelle du mot (même racine) dans la phrase traduite — « ornament » donnait « capacité » quand le moteur reformulait la phrase à repère. Le sens en contexte reste trouvé par repère quand la traduction habituelle est absente (« bank » → « rive »).
+
+**Second export du cours** — corrigé :
+- Parenthèse fermante écrite à part (« Einc(Ω » … « ) ») : un signe isolé collé à la fin d'une ligne la rejoint.
+- Puce d'une police de symboles (étoile Wingdings = caractère privé `\uF0AB`, que le moteur changeait en « « » ou « - ») : protégée et recopiée en image.
+- Police d'un paragraphe mêlant texte et formules : décidée sur le texte seul (il passait en serif italique à cause de Cambria Math).
+- Texte d'image : remplacé seulement si ce sont de vraies phrases (≥ 5 mots, ≥ 85 % de mots, aucun signe mathématique ni lettre isolée) — la fraction « stored energy / dissipated power » reste intacte.
+- Liste de définitions (« lᵢ … », « μ … ») : chaque ligne commençant par une variable est un bloc.
+- Texte écrit deux fois au même endroit (« EEmmeeaann ») dédoublonné ; texte tourné (mention verticale) laissé tel quel.
+- Cache : couleur dominante du papier au lieu de la moyenne (plus de rectangle bleuté près d'un trait) ; une ligne ne dépasse plus le bord de la page ; le centrage « sur la page » est réservé aux gros corps (titres).
+
+`CACHE_VERSION` : `lectio-shell-v22`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

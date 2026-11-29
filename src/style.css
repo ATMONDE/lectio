@@ -2423,6 +2423,72 @@ body[data-view="home"] .toasts {
   pointer-events: none;
 }
 
+/* ─── Glossaire ─────────────────────────────────────────────────────── */
+.text-input {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-m);
+  background: var(--page);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px; /* pas de zoom automatique sur iPhone */
+}
+.text-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.glossary-field {
+  margin-top: 16px;
+}
+.glossary-list {
+  display: flex;
+  flex-direction: column;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+.glossary-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--rule);
+}
+.glossary-edit {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 9px 2px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.glossary-src {
+  font-weight: 600;
+}
+.glossary-arrow {
+  color: var(--text-muted);
+}
+.glossary-tgt {
+  color: var(--accent);
+  font-family: var(--serif);
+  font-style: italic;
+}
+.glossary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
 .shortcuts {
   display: flex;
   flex-direction: column;

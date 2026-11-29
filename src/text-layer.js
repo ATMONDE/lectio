@@ -42,6 +42,9 @@ export function buildPageModel(textContent, viewport, lang, page) {
     .map((item) => {
       const transform = pdfjsLib.Util.transform(viewport.transform, item.transform);
       const height = Math.hypot(transform[2], transform[3]);
+      // Texte tourné (mention verticale en marge, étiquette d'axe) : on ne
+      // sait pas le recomposer — il reste tel quel.
+      if (Math.abs(transform[1]) > Math.abs(transform[0]) * 0.3 || transform[0] <= 0) return null;
       const family = textContent.styles?.[item.fontName]?.fontFamily || "sans-serif";
       return {
         str: item.str,
@@ -54,9 +57,27 @@ export function buildPageModel(textContent, viewport, lang, page) {
         font: fontOf(item.fontName),
       };
     })
-    .filter((run) => run.height > 0.5 && run.width > 0);
+    .filter((run) => run && run.height > 0.5 && run.width > 0);
 
-  return groupIntoParagraphs(runs).map((lines) => buildParagraph(lines, lang));
+  return groupIntoParagraphs(dedupe(runs)).map((lines) => buildParagraph(lines, lang));
+}
+
+// Certains PDF écrivent un même texte deux fois au même endroit (faux gras,
+// ombre, barre au-dessus d'une variable) : sans ce tri, « E » devient « EE ».
+function dedupe(runs) {
+  const kept = [];
+  const samePlace = (a, b) =>
+    Math.abs(a.left - b.left) < Math.max(0.8, b.height * 0.1) && Math.abs(a.baseline - b.baseline) < Math.max(0.8, b.height * 0.1);
+  for (const run of runs) {
+    const recent = kept.slice(-4);
+    // Même texte au même endroit, ou début d'un fragment plus long déjà gardé.
+    if (recent.some((other) => samePlace(other, run) && other.str.startsWith(run.str))) continue;
+    // Le fragment gardé n'était que le début de celui-ci : il le remplace.
+    const shorter = recent.find((other) => samePlace(other, run) && run.str.startsWith(other.str));
+    if (shorter) kept.splice(kept.indexOf(shorter), 1);
+    kept.push(run);
+  }
+  return kept;
 }
 
 export function renderNativeTextLayer(textContent, viewport, textLayerEl, lang, page) {
@@ -198,8 +219,11 @@ function groupIntoParagraphs(runs) {
       const lineLeft = line ? Math.min(...line.runs.map((r) => r.left)) : 0;
       const lineRight = line ? Math.max(...line.runs.map((r) => r.left + r.width)) : 0;
       const besides = line && (run.left > lineRight + run.height * 0.5 || run.left + run.width < lineLeft - run.height * 0.5);
+      // Liste de définitions (« lᵢ niveau de champ », « μ valeur moyenne ») :
+      // chaque ligne qui commence par une variable est un bloc à part.
+      const definition = line && run.font?.math && line.runs[0].font?.math;
       const isNewParagraph =
-        !prev || dy < 0 || besides || dy > Math.max(run.height, line.height) * paragraphBreak || ratio > 1.25 || ratio < 0.8;
+        !prev || dy < 0 || besides || definition || dy > Math.max(run.height, line.height) * paragraphBreak || ratio > 1.25 || ratio < 0.8;
       line = { runs: [run], height: run.height };
       if (isNewParagraph) paragraphs.push([line]);
       else paragraphs[paragraphs.length - 1].push(line);
@@ -207,6 +231,29 @@ function groupIntoParagraphs(runs) {
     prev = run;
   });
 
+  // Signe isolé (« ) », « , ») écrit à part mais collé à la fin d'une ligne :
+  // il la rejoint, sinon il resterait seul sur la page une fois la ligne
+  // traduite (« Einc(Ω » … « ) »).
+  for (let p = paragraphs.length - 1; p >= 0; p -= 1) {
+    const lines = paragraphs[p];
+    if (lines.length !== 1 || lines[0].runs.length !== 1) continue;
+    const lone = lines[0].runs[0];
+    if (lone.str.trim().length > 2 || /[\p{L}\p{N}]/u.test(lone.str)) continue;
+    let host = null;
+    paragraphs.forEach((other, q) => {
+      if (q === p || host) return;
+      other.forEach((line) => {
+        const last = line.runs[line.runs.length - 1];
+        const right = Math.max(...line.runs.map((r) => r.left + r.width));
+        const sameBand = Math.abs(last.baseline - lone.baseline) < line.height * 0.6;
+        if (sameBand && lone.left > right - line.height * 0.4 && lone.left < right + line.height * 0.9) host = line;
+      });
+    });
+    if (host) {
+      host.runs.push(lone);
+      paragraphs.splice(p, 1);
+    }
+  }
   return paragraphs;
 }
 
@@ -214,7 +261,7 @@ function buildParagraph(lines, lang) {
   let text = "";
   const tokens = [];
   const lineBoxes = [];
-  const votes = { bold: 0, italic: 0, serif: 0, sans: 0, mono: 0, math: 0, total: 0 };
+  const votes = { bold: 0, italic: 0, serif: 0, sans: 0, mono: 0, math: 0, prose: 0, total: 0 };
   // Passages en police de formules ou de code : gardés tels quels à la traduction.
   const special = [];
 
@@ -235,9 +282,14 @@ function buildParagraph(lines, lang) {
       text += run.str;
       const weight = run.str.length;
       votes.total += weight;
-      if (run.font?.bold) votes.bold += weight;
-      if (run.font?.italic) votes.italic += weight;
-      votes[run.font?.kind || "sans"] += weight;
+      // L'apparence du paragraphe se décide sur son texte, pas sur ses
+      // formules (police mathématique, souvent à empattements et italique).
+      if (!run.font?.math) {
+        votes.prose += weight;
+        if (run.font?.bold) votes.bold += weight;
+        if (run.font?.italic) votes.italic += weight;
+        votes[run.font?.kind || "sans"] += weight;
+      }
       if (run.font?.math) votes.math += weight;
       if (run.font?.math || run.font?.kind === "mono") special.push([runStart, runStart + run.str.length, run.font.math ? "math" : "mono"]);
 
@@ -306,8 +358,8 @@ function buildParagraph(lines, lang) {
     lines: lineBoxes,
     // Apparence dominante du paragraphe, pour que sa traduction lui ressemble.
     kind: votes.mono > votes.serif && votes.mono > votes.sans ? "mono" : votes.serif >= votes.sans ? "serif" : "sans",
-    bold: votes.bold > votes.total / 2,
-    italic: votes.italic > votes.total / 2,
+    bold: votes.bold > votes.prose / 2,
+    italic: votes.italic > votes.prose / 2,
     justified: isJustified(lineBoxes),
     // Boîte de chaque mot (repère du texte ci-dessus) : sert à recopier une
     // formule telle quelle, en image, dans la ligne traduite.

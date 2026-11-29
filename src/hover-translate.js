@@ -5,6 +5,8 @@ import { trackStep } from "./device.js";
 import { dom } from "./dom.js";
 import { state, HOVER_DEBOUNCE_MS, TRANSLATE_TIMEOUT_MS } from "./state.js";
 import { translateProtected, keepReason, isProtectedWord } from "./protect.js";
+import { lookupTerm } from "./glossary.js";
+import { openGlossaryDialog } from "./glossary-ui.js";
 import { loadEngine, isEngineReady, isSuperseded, friendlyTranslationError, LANGUAGES } from "./translate.js";
 import { addHighlight } from "./db.js";
 import { setEngineStatus, showStatusBar, hideStatusBar } from "./status-bar.js";
@@ -333,6 +335,22 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
     return;
   }
 
+  // Terme de ton glossaire : sa traduction fixée, tout de suite.
+  const fixed = lookupTerm(text, sourceLang, targetLang);
+  if (fixed) {
+    dom.bubble.classList.remove("is-loading");
+    dom.bubbleMeta.textContent = `${metaBase} · ton glossaire`;
+    dom.bubbleText.textContent = fixed;
+    state.lastTranslation = { sourceText: text, translatedText: fixed, sourceLang, targetLang, page: pageOf(anchorEl) };
+    dom.bubbleHighlightBtn.hidden = !state.currentDocumentId;
+    setKeepButton(false);
+    dom.bubbleSpeakBtn.hidden = !("speechSynthesis" in window);
+    glossFixBtn.hidden = false;
+    dom.bubbleActions.hidden = false;
+    positionBubble();
+    return;
+  }
+
   try {
     if (!isEngineReady(sourceLang, targetLang)) {
       setBubbleLoading("Premier usage : téléchargement du traducteur");
@@ -390,6 +408,8 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
       dom.bubbleHighlightBtn.hidden = !state.currentDocumentId;
       setKeepButton(false);
       dom.bubbleSpeakBtn.hidden = !("speechSynthesis" in window);
+      // Fixer la traduction d'un terme (pas d'un long passage).
+      glossFixBtn.hidden = text.trim().length > 60;
       dom.bubbleActions.hidden = false;
     }
     positionBubble();
@@ -428,6 +448,13 @@ function setKeepButton(kept) {
   dom.bubbleHighlightBtn.querySelector("use").setAttribute("href", kept ? "#i-bookmark-fill" : "#i-bookmark");
   dom.bubbleHighlightBtn.querySelector("span").textContent = kept ? "Dans le carnet" : "Garder";
 }
+
+const glossFixBtn = document.getElementById("gloss-fix-btn");
+glossFixBtn.addEventListener("click", () => {
+  const last = state.lastTranslation;
+  if (!last) return;
+  openGlossaryDialog({ src: last.sourceText, tgt: last.translatedText });
+});
 
 dom.bubbleHighlightBtn.addEventListener("click", async () => {
   if (!state.lastTranslation || !state.currentDocumentId) return;

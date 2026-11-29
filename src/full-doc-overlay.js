@@ -22,6 +22,7 @@ import { translateParagraph, keepReason, paragraphRanges, plainText, MARK_RE } f
 import { saveSetting, getSetting } from "./db.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
 import { toast } from "./toast.js";
+import { onGlossaryChange } from "./glossary.js";
 import { buildPageModel } from "./text-layer.js";
 import { budget, trackStep } from "./device.js";
 
@@ -177,6 +178,17 @@ function offerDownload() {
   });
 }
 
+// Glossaire modifié : les pages déjà traduites sont refaites (le moteur
+// garde ses traductions en mémoire, seul le terme changé est remplacé).
+onGlossaryChange(() => {
+  prefetched.clear();
+  state.pageState.forEach((pState, num) => {
+    pState.translated = null;
+    pState.overlayLangKey = null;
+    if (state.fullDocTranslationEnabled && pState.rendered) queueOverlay(num);
+  });
+});
+
 // ─── Revoir l'original ─────────────────────────────────────────────────
 // Appui long (doigt ou souris) sur un paragraphe traduit : sa traduction
 // s'efface tant qu'on appuie, l'original réapparaît dessous — pour vérifier
@@ -322,7 +334,14 @@ function isCentered(paragraph, page) {
   const line = lines[0];
   // Titre centré sur la page (diapositive), même si le texte de la page
   // n'occupe pas toute la largeur.
-  if (page.width && Math.abs(centers[0] - page.width / 2) < Math.max(tolerance, page.width * 0.01) && line.left > page.width * 0.08) return true;
+  // (Réservé aux gros corps : une étiquette ordinaire posée par hasard au
+  // milieu de la page reste alignée à gauche, sinon elle déborderait à gauche
+  // sur le cadre qui l'entoure.)
+  if (page.bodyHeight === undefined) {
+    page.bodyHeight = median(page.paragraphs.flatMap((p) => p.lines.map((l) => l.height)));
+  }
+  const big = line.height > page.bodyHeight * 1.25;
+  if (big && page.width && Math.abs(centers[0] - page.width / 2) < Math.max(tolerance, page.width * 0.01) && line.left > page.width * 0.08) return true;
   const margin = textWidth * 0.06;
   return (
     Math.abs(centers[0] - (page.left + page.right) / 2) < Math.max(tolerance, textWidth * 0.012) &&
@@ -450,6 +469,7 @@ function buildSlots(paragraph, page) {
       const pageRoom = page.width ? 2 * Math.min(slot.center - page.left, page.width - page.left - slot.center) : 0;
       const room = Math.max(2 * Math.min(slot.center - page.left, page.right - slot.center), pageRoom);
       slot.maxWidth = Math.max(slot.width, single ? room : Math.min(room, (colRight - colLeft) * 1.15));
+      if (page.width) slot.maxWidth = Math.max(slot.width, Math.min(slot.maxWidth, 2 * Math.min(slot.center, page.width - slot.center) - slot.height));
     });
   } else {
     // Un titre d'une ligne peut s'allonger jusqu'à la marge du texte ; la
@@ -457,7 +477,10 @@ function buildSlots(paragraph, page) {
     // (Ligne seule : jusqu'à la marge droite de la page, symétrique de la
     // gauche — les obstacles sont écartés juste après.)
     const pageEdge = page.width ? page.width - page.left : page.right;
-    slots[slots.length - 1].maxWidth = Math.max(last.width, (single ? Math.max(colRight, page.right, pageEdge) : colRight) - last.left);
+    let edge = single ? Math.max(colRight, page.right, pageEdge) : colRight;
+    // Jamais au-delà du bord de la page.
+    if (page.width) edge = Math.min(edge, Math.max(colRight, page.width - Math.min(page.left, last.height)));
+    slots[slots.length - 1].maxWidth = Math.max(last.width, edge - last.left);
   }
   // …sans jamais déborder sur ce qui suit à droite : autre bloc de texte
   // (colonne, étiquette) ou dessin (formule en image, schéma, cadre).
@@ -886,22 +909,33 @@ function paragraphLook(pState, paragraph) {
       const y = Math.max(0, Math.round(line.top * k));
       const h = Math.max(1, Math.min(canvas.height - y, Math.round(line.height * k)));
       const data = ctx.getImageData(x, y, 1, h).data;
-      let r = 0;
-      let g = 0;
-      let b = 0;
       let min = 255;
       let max = 0;
+      // Couleur la plus fréquente de la colonne (et non la moyenne) : un
+      // trait, une barre « | » ou un bout de lettre voisine ne teintent
+      // plus le cache.
+      const buckets = new Map();
       for (let i = 0; i < data.length; i += 4) {
-        r += data[i];
-        g += data[i + 1];
-        b += data[i + 2];
         const lum = (data[i] + data[i + 1] + data[i + 2]) / 3;
         min = Math.min(min, lum);
         max = Math.max(max, lum);
+        const key = (data[i] >> 3) * 1024 + (data[i + 1] >> 3) * 32 + (data[i + 2] >> 3);
+        const bucket = buckets.get(key) || { n: 0, r: 0, g: 0, b: 0 };
+        bucket.n += 1;
+        bucket.r += data[i];
+        bucket.g += data[i + 1];
+        bucket.b += data[i + 2];
+        buckets.set(key, bucket);
       }
-      const n = data.length / 4;
-      if (max - min > 14) uneven = true;
-      return [r / n, g / n, b / n];
+      let top = { n: 0, r: 255, g: 255, b: 255 };
+      buckets.forEach((bucket) => {
+        if (bucket.n > top.n) top = bucket;
+      });
+      const n = top.n || 1;
+      // « Inégal » (scan, photo) : seulement si la couleur dominante ne
+      // couvre pas l'essentiel de la colonne.
+      if (max - min > 14 && top.n < (data.length / 4) * 0.8) uneven = true;
+      return [top.r / n, top.g / n, top.b / n];
     });
 
     // Encre : les pixels de la première ligne les plus éloignés du papier.

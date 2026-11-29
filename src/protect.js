@@ -20,6 +20,7 @@
 // ordinaire du passage plutôt que de risquer un texte faux.
 
 import { translateLongText } from "./translate.js";
+import { glossaryMatches, glossaryReady } from "./glossary.js";
 
 // Opérateurs « forts » : leur présence signe une formule.
 const STRONG_OPS = "=<>≤≥≠≈≡≅≃∝∼±∓×÷∈∉∋⊂⊃⊆⊇∪∩∀∃→←↔⇒⇐⇔↦∧∨¬⊥∥";
@@ -47,6 +48,7 @@ const PATTERNS = [
   /\b[\w-]+\.(?:js|mjs|cjs|ts|tsx|jsx|py|ipynb|java|kt|c|cc|cpp|h|hpp|cs|rb|go|rs|php|swift|html?|css|scss|json|xml|ya?ml|toml|ini|sh|bat|ps1|sql|md|tex|bib|txt|csv|tsv|log|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|svg|webp|zip|tar|gz|exe|dll|so)\b/giu, // nom de fichier
   /(?:^|(?<=\s))(?:~|\.{1,2})?\/(?:[\w.-]+\/)*[\w.-]+/gu, // chemin /usr/bin/env, ./src/app
   /`[^`\n]{1,80}`/gu, // `code`
+  /[★☆✦✧✪✓✔✗✘➢➣➤►▶▸▹◆◇◈■□▪▫●○◦‣⁃\uE002-\uF8FF]+/gu, // symboles et puces dessinées (polices de symboles)
   /(?<![\p{L}\p{N}_$])(?:[A-Za-z_$][\w$]*\.)+[A-Za-z_$][\w$]*\s?\([^()\n]{0,60}\)/gu, // objet.methode(…)
 ];
 
@@ -265,7 +267,10 @@ export function keepReason(paragraph) {
     // dissipée », variables isolées) reste une image.
     const confident = (paragraph.confidence ?? 100) >= 70;
     const letters1 = (text.match(/(?<![\p{L}])\p{L}(?![\p{L}])/gu) || []).length;
-    if (!confident || longWords.length < 4 || mathMarks > 0 || letters1 >= 2) reason = "image";
+    // De vraies phrases : au moins cinq mots, presque rien d'autre que des mots.
+    const tokens = text.split(/\s+/u).filter(Boolean);
+    const wordy = tokens.filter((t) => /^[\p{L}'’-]{2,}[.,;:!?]?$/u.test(t)).length / (tokens.length || 1);
+    if (!confident || longWords.length < 5 || wordy < 0.85 || mathMarks > 0 || letters1 >= 1) reason = "image";
   }
   paragraph._keep = reason;
   return reason;
@@ -274,14 +279,21 @@ export function keepReason(paragraph) {
 // Repère de remplacement : un nombre de six chiffres absent du texte (avec
 // quatre chiffres, « in 7338 » passait pour une année et le moteur inventait
 // un mot autour — mesuré).
-function makeSlots(text, ranges) {
+// `ranges` : passages protégés (gardés à l'identique, numérotés dans
+// l'ordre) et termes du glossaire ({ a, b, value } : remplacés par leur
+// traduction fixée).
+function makeSlots(text, ranges, terms = []) {
+  const items = [
+    ...ranges.map(([a, b, number], index) => ({ a, b, index: number ?? index })),
+    ...terms.filter((t) => ranges.every(([a, b]) => t.b <= a || t.a >= b)),
+  ].sort((x, y) => x.a - y.a);
   const slots = [];
   let n = 730117;
   let masked = "";
   let cursor = 0;
-  for (const [a, b] of ranges) {
+  for (const { a, b, index, value } of items) {
     while (text.includes(String(n)) || masked.includes(String(n))) n += 3137;
-    slots.push({ mark: String(n), original: text.slice(a, b) });
+    slots.push({ mark: String(n), original: text.slice(a, b), index, value });
     masked += text.slice(cursor, a) + String(n);
     cursor = b;
     n += 3137;
@@ -320,7 +332,7 @@ function restore(translated, slots, markers = false) {
     const re = new RegExp(`(?<!\\p{N})${mark.split("").join("[\\s\\u00A0\\u202F.,]?")}(?!\\p{N})`, "u");
     const found = re.exec(out);
     if (!found) return null;
-    const value = markers ? `\uE000${slots.indexOf(slot)}\uE001` : original;
+    const value = slot.value ?? (markers ? `\uE000${slot.index}\uE001` : original);
     out = out.slice(0, found.index) + value + out.slice(found.index + found[0].length);
   }
   return out;
@@ -332,22 +344,43 @@ function restore(translated, slots, markers = false) {
  */
 // Puces et symboles de tête (★, •, ➢, –…) : le moteur les remplace par
 // « - » ; on les met de côté et on les remet tels quels.
-const LEAD_RE = /^[\s★☆✦✧✪✓✔✗✘➢➣➤►▶▸▹◆◇◈■□▪▫●○◦•‣⁃∙·\-–—*>]+(?=\p{L}|\p{N})/u;
+// (\uE002-\uF8FF : caractères « privés » des polices de symboles — l'étoile
+// de Wingdings est \uF0AB, que le moteur transformait en « « ».)
+const LEAD_RE = /^[\s★☆✦✧✪✓✔✗✘➢➣➤►▶▸▹◆◇◈■□▪▫●○◦•‣⁃∙·\-–—*>\uE002-\uF8FF]+(?=\p{L}|\p{N})/u;
 // Apostrophe typographique : « let’s define » donnait « Détermyons ».
 const CURLY_RE = /[’ʼ]/gu;
 
 export async function translateProtected(text, sourceLang, targetLang, options = {}) {
   let lead = (LEAD_RE.exec(text) || [""])[0];
-  // Une marque de formule doit garder son numéro : pas de mise de côté si
-  // un passage protégé commence dans la puce.
-  if (options.known?.some(([a]) => a < lead.length)) lead = "";
-  if (!lead && !CURLY_RE.test(text)) return translateCore(text, sourceLang, targetLang, options);
+  // Passages protégés connus (page) : chacun garde son numéro d'origine.
+  const numbered = options.known?.map(([a, b], index) => [a, b, index]);
+  let prefix = lead;
+  if (numbered && lead) {
+    // Un symbole de la puce est lui-même un passage protégé (étoile d'une
+    // police de symboles) : il est rendu par sa marque — la page y recopie
+    // le dessin d'origine. À cheval sur la puce et le texte : on ne touche à rien.
+    const inside = numbered.filter(([a]) => a < lead.length);
+    if (inside.some(([, b]) => b > lead.length)) {
+      lead = "";
+      prefix = "";
+    } else if (inside.length && options.markers) {
+      prefix = "";
+      let cursor = 0;
+      inside.forEach(([a, b, index]) => {
+        prefix += `${lead.slice(cursor, a)}\uE000${index}\uE001`;
+        cursor = b;
+      });
+      prefix += lead.slice(cursor);
+      if (!/\s$/u.test(prefix)) prefix += " ";
+    }
+  }
+  if (!lead && !CURLY_RE.test(text)) return translateCore(text, sourceLang, targetLang, { ...options, known: numbered });
   CURLY_RE.lastIndex = 0;
   const shift = lead.length;
   const body = text.slice(shift).replace(CURLY_RE, "'");
-  const known = options.known?.map(([a, b]) => [a - shift, b - shift]);
-  const out = await translateCore(body, sourceLang, targetLang, { ...options, known: options.known ? known : null });
-  return lead + out;
+  const known = numbered?.filter(([a]) => a >= shift).map(([a, b, index]) => [a - shift, b - shift, index]);
+  const out = await translateCore(body, sourceLang, targetLang, { ...options, known: numbered ? known : null });
+  return prefix + out;
 }
 
 // Fragment court en minuscule (« remember », « consider », étiquette de
@@ -361,13 +394,67 @@ async function translateShort(text, sourceLang, targetLang, options) {
   return out && /^\p{Lu}\p{Ll}/u.test(out) ? out[0].toLowerCase() + out.slice(1) : out;
 }
 
-async function translateCore(text, sourceLang, targetLang, { ranges: extra = [], known = null, markers = false, ...options } = {}) {
-  const ranges = known || protectedRanges(text, extra);
-  if (!ranges.length) return translateShort(text, sourceLang, targetLang, options);
-  if (!realWords(proseOf(text, ranges)).length) return text; // rien de traduisible
+// Glossaire, première méthode (la plus naturelle) : la phrase est traduite
+// normalement, puis le mot choisi par le moteur pour le terme est remplacé
+// par celui du glossaire — les articles et accords de la phrase restent
+// ceux d'une vraie phrase. Si le mot du moteur est introuvable (ou ambigu),
+// on passe à la seconde méthode : le terme mis de côté comme une formule.
+async function withGlossaryWords(text, ranges, terms, sourceLang, targetLang, markers, options) {
   const { masked, slots } = makeSlots(text, ranges);
   const translated = await translateShort(masked, sourceLang, targetLang, options);
-  return restore(translated || "", slots, markers) ?? translateShort(text, sourceLang, targetLang, options);
+  let out = ranges.length ? restore(translated || "", slots, markers) : translated;
+  if (!out) return null;
+  const seen = new Map();
+  terms.forEach((t) => {
+    const key = text.slice(t.a, t.b).toLocaleLowerCase();
+    seen.set(key, { value: t.value.replace(/^\p{Lu}/u, (c) => c.toLocaleLowerCase()), count: (seen.get(key)?.count || 0) + 1 });
+  });
+  for (const [source, { value, count }] of seen) {
+    const engine = (await translateLongText(source, sourceLang, targetLang, options))?.trim().replace(/[.!?]+$/u, "");
+    if (!engine) return null;
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])${engine.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/gu, "\\s+")}(?![\\p{L}\\p{N}])`, "giu");
+    const found = out.match(re) || [];
+    if (!found.length || found.length > count) return null;
+    out = out.replace(re, (m) => (/^\p{Lu}/u.test(m) ? value[0].toLocaleUpperCase() + value.slice(1) : value));
+  }
+  return fixElision(out, [...seen.values()].map((v) => v.value), targetLang);
+}
+
+// Élision française autour d'un terme du glossaire qui commence par une
+// voyelle : « le épaisseur » → « l'épaisseur », « du objet » → « de l'objet ».
+function fixElision(out, values, targetLang) {
+  if (targetLang !== "fr") return out;
+  for (const value of values) {
+    if (!/^[aeiouyhàâäéèêëîïôöûüœ]/iu.test(value)) continue;
+    const v = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/^./u, (c) => `[${c.toLocaleLowerCase()}${c.toLocaleUpperCase()}]`);
+    out = out
+      .replace(new RegExp(`(?<![\\p{L}])([Ll])[ea]\\s+(?=${v})`, "gu"), "$1'")
+      .replace(new RegExp(`(?<![\\p{L}])([Dd])u\\s+(?=${v})`, "gu"), "$1e l'")
+      .replace(new RegExp(`(?<![\\p{L}])([Aa])u\\s+(?=${v})`, "gu"), (_, a) => (a === "A" ? "À l'" : "à l'"))
+      .replace(new RegExp(`(?<![\\p{L}])([DdJjMmNnSsTt])e\\s+(?=${v})`, "gu"), "$1'")
+      .replace(new RegExp(`(?<![\\p{L}])([Qq])ue\\s+(?=${v})`, "gu"), "$1u'");
+  }
+  return out;
+}
+
+async function translateCore(text, sourceLang, targetLang, { ranges: extra = [], known = null, markers = false, ...options } = {}) {
+  const ranges = known || protectedRanges(text, extra);
+  await glossaryReady;
+  // Glossaire personnel : un terme seul se traduit directement ; dans une
+  // phrase, il est mis de côté puis remplacé par sa traduction fixée.
+  const terms = glossaryMatches(text, sourceLang, targetLang);
+  if (terms.length === 1 && !ranges.length && terms[0].a === 0 && terms[0].b === text.trim().length) return terms[0].value;
+  if (terms.length) {
+    const natural = await withGlossaryWords(text, ranges, terms, sourceLang, targetLang, markers, options);
+    if (natural != null) return natural;
+  }
+  if (!ranges.length && !terms.length) return translateShort(text, sourceLang, targetLang, options);
+  if (!realWords(proseOf(text, ranges)).length) return text; // rien de traduisible
+  const { masked, slots } = makeSlots(text, ranges, terms);
+  const translated = await translateShort(masked, sourceLang, targetLang, options);
+  const restored = restore(translated || "", slots, markers);
+  if (restored == null) return translateShort(text, sourceLang, targetLang, options);
+  return terms.length ? fixElision(restored, terms.map((t) => t.value), targetLang) : restored;
 }
 
 /**

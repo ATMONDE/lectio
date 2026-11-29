@@ -125,6 +125,32 @@ function locate(full, marked, targetLang) {
   return { start: a[from].start, end: a[to].end };
 }
 
+// La traduction seule du mot, retrouvée dans la phrase traduite : même mot
+// ou même racine (« étude » / « études », « ornement » / « ornements »).
+// Plusieurs occurrences : celle dont la place dans la phrase correspond le
+// mieux à celle du mot d'origine.
+function findDirect(full, alone, relativePosition, targetLang) {
+  const stops = stopSets[targetLang] || new Set();
+  const content = tokenize(alone || "").filter((t) => !stops.has(t.key) && t.key.length >= 3);
+  if (!content.length || content.length > 2) return null;
+  const key = content.reduce((a, b) => (b.key.length > a.key.length ? b : a)).key;
+  const tokens = tokenize(full);
+  const sameRoot = (k) => {
+    if (k === key) return true;
+    const shortest = Math.min(k.length, key.length);
+    if (shortest < 5) return false;
+    let common = 0;
+    while (common < shortest && k[common] === key[common]) common += 1;
+    return common >= Math.max(4, Math.ceil(shortest * 0.75));
+  };
+  const hits = tokens.filter((t) => sameRoot(t.key));
+  if (!hits.length) return null;
+  const best = hits.reduce((a, b) =>
+    Math.abs(b.start / full.length - relativePosition) < Math.abs(a.start / full.length - relativePosition) ? b : a
+  );
+  return { start: best.start, end: best.end };
+}
+
 const cache = new Map();
 
 /**
@@ -159,7 +185,16 @@ export async function translateWordInContext({ word, sentence, position, sourceL
   // phrase traduite : on donne son sens propre, à côté de la phrase.
   const isFunctionWord = stopSets[sourceLang]?.has(word.toLowerCase());
   let range = null;
+  let alone = null;
   if (!isFunctionWord) {
+    // Premier essai, le plus sûr : la traduction habituelle du mot figure-t-elle
+    // dans la phrase traduite (« ornament » → « ornement ») ? Si oui, c'est
+    // elle. Sinon (« bank » → « banque » absent d'une phrase sur la rivière),
+    // le sens est différent dans ce contexte : on le cherche par repère.
+    alone = await translateText(word, sourceLang, targetLang, options);
+    range = findDirect(sentenceTranslation, alone, index / Math.max(1, sentenceText.length), targetLang);
+  }
+  if (!isFunctionWord && !range) {
     const before = sentenceText.slice(0, index);
     const after = sentenceText.slice(index + word.length);
     range = locate(sentenceTranslation, await translateText(before + MARKER + after, sourceLang, targetLang, options), targetLang);
@@ -181,7 +216,7 @@ export async function translateWordInContext({ word, sentence, position, sourceL
     };
   } else {
     result = {
-      translation: await translateText(word, sourceLang, targetLang, options),
+      translation: alone ?? (await translateText(word, sourceLang, targetLang, options)),
       sentenceTranslation,
       range: null,
       inContext: false,
