@@ -16,7 +16,7 @@
 // et incrémenter CACHE_VERSION. Un fichier oublié ici n'est pas disponible
 // au premier lancement hors connexion (c'était le cas de tous les modules
 // issus de la modularisation jusqu'à la v3).
-const CACHE_VERSION = "lectio-shell-v16";
+const CACHE_VERSION = "lectio-shell-v17";
 
 const APP_SHELL = [
   "./",
@@ -116,6 +116,9 @@ self.addEventListener("fetch", (event) => {
   // Tout le reste (modèles de traduction, données OCR…) part directement
   // au réseau / à son propre cache.
   if (!isSameOrigin && !isFont) return;
+  // Modèles de traduction (servis via /models/) : gros fichiers gérés par
+  // leur propre cache dans translate.js — surtout pas en double ici.
+  if (isSameOrigin && url.pathname.startsWith("/models/")) return;
 
   event.respondWith(isSameOrigin ? networkFirst(request) : cacheFirst(request));
 });

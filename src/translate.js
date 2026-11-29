@@ -2,8 +2,9 @@
 //
 // Moteur : Bergamot, celui que Firefox utilise pour traduire sur l'appareil
 // (Mozilla, licence MPL-2.0, copie dans vendor/bergamot/), avec les modèles
-// officiels de Mozilla (src/translation-models.json, téléchargés depuis leur
-// CDN). Il remplace depuis le 27/11/2026 le moteur ONNX (transformers.js +
+// publics du projet Bergamot / Firefox Translations (src/translation-models.json),
+// servis par Lectio sous /models/ (réécriture Vercel vers leur stockage public :
+// le CDN de Mozilla refuse les navigateurs Chrome, Android compris). Il remplace depuis le 27/11/2026 le moteur ONNX (transformers.js +
 // OPUS-MT), qui occupait ≈ 1 Go dans Safari et faisait fermer l'onglet sur
 // iPhone. Mesuré dans WebKit : ≈ 400 Mo au pic pour un modèle, 10 fois plus
 // rapide — voir docs/handoff-technique.md.
@@ -25,7 +26,8 @@ export const LANGUAGES = {
   ru: { label: "Russe" },
 };
 
-const MODEL_CACHE = "lectio-models-v1"; // modèles gardés sur l'appareil (hors connexion)
+const MODEL_CACHE = "lectio-models-v2";
+const OLD_MODEL_CACHES = ["lectio-models-v1"]; // modèles gardés sur l'appareil (hors connexion)
 const MEMO_MAX = 6000;
 const JOB_TIMEOUT_MS = 90_000;
 
@@ -70,8 +72,14 @@ function hexToBase64(hex) {
   return btoa(String.fromCharCode(...hex.match(/../g).map((byte) => parseInt(byte, 16))));
 }
 
+let oldCachesCleared = false;
 async function openModelCache() {
   try {
+    if (!oldCachesCleared) {
+      oldCachesCleared = true;
+      // Anciens modèles (autre source) : place libérée sur l'appareil.
+      await Promise.all(OLD_MODEL_CACHES.map((name) => caches.delete(name).catch(() => {})));
+    }
     return await caches.open(MODEL_CACHE);
   } catch {
     return null; // Cache API indisponible : on téléchargera à chaque fois
@@ -79,7 +87,7 @@ async function openModelCache() {
 }
 
 // Télécharge (ou relit depuis l'appareil) un fichier de modèle, en vérifiant
-// son empreinte SHA-256 publiée par Mozilla. Le téléchargement est écrit
+// son empreinte SHA-256 publiée avec le modèle. Le téléchargement est écrit
 // DIRECTEMENT dans le cache de l'appareil, puis relu une seule fois : une
 // seule copie du fichier en mémoire (mesuré : plusieurs centaines de Mo de
 // moins au pic dans Safari qu'en assemblant le fichier morceau par morceau).

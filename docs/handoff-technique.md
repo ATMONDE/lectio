@@ -219,6 +219,18 @@ Réglages et intégration :
 
 `CACHE_VERSION` passe à `lectio-shell-v16`.
 
+## Android et Chrome : « Le traducteur n'a pas pu être téléchargé » — le 29/11/2026
+
+**Cause** : le CDN de Mozilla (`firefox-settings-attachments.cdn.mozilla.net`) répond **406** à tous les navigateurs Chrome — Chrome Android, Samsung Internet, Opera, mais aussi Chrome et Edge sur ordinateur — et n'accepte que Safari (donc tous les navigateurs d'iPhone) et Firefox. Vérifié requête par requête. C'est pour cela que l'iPhone marchait et pas Android.
+
+**Correction** : les modèles viennent maintenant du stockage public du projet Bergamot (`storage.googleapis.com/bergamot-models-sandbox/0.3.3`, celui de la démo officielle), qui ne filtre aucun navigateur. Comme ce stockage n'envoie pas d'en-têtes CORS, Lectio le sert **depuis son propre domaine** : `vercel.json` réécrit `/models/*` vers ce stockage. Conséquences :
+- `src/translation-models.json` : chemins `/models/<paire>/<fichier>` et empreintes SHA-256 de ce registre (vérifiées sur les fichiers décompressés : identiques), toujours contrôlées au téléchargement.
+- CSP : `connect-src` n'a plus besoin du CDN de Mozilla (`'self'` suffit).
+- Service worker : `/models/` n'est **pas** mis dans le cache du site (le traducteur a son propre cache, `lectio-models-v2` ; l'ancien `lectio-models-v1` est effacé).
+- Modèles plus légers : ≈ 17 Mo + lexique, **≈ 25 Mo par langue** au lieu de 35, et moins de mémoire (bon pour l'iPhone). Néerlandais et russe sont des modèles « dev » (qualité un peu inférieure).
+
+`CACHE_VERSION` passe à `lectio-shell-v17`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

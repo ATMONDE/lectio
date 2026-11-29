@@ -69,7 +69,7 @@ export function syncLangUi() {
     dom.engineState.textContent = "Téléchargement en cours…";
   } else {
     dom.engineState.textContent =
-      "Le traducteur se télécharge au premier usage (environ 35 Mo par langue, une seule fois), puis fonctionne hors connexion.";
+      "Le traducteur se télécharge au premier usage (environ 25 Mo par langue, une seule fois), puis fonctionne hors connexion.";
   }
 }
 
