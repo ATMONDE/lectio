@@ -407,7 +407,7 @@ async function withGlossaryWords(text, ranges, terms, sourceLang, targetLang, ma
   const seen = new Map();
   terms.forEach((t) => {
     const key = text.slice(t.a, t.b).toLocaleLowerCase();
-    seen.set(key, { value: t.value.replace(/^\p{Lu}/u, (c) => c.toLocaleLowerCase()), count: (seen.get(key)?.count || 0) + 1 });
+    seen.set(key, { value: t.value.replace(/^\p{Lu}/u, (c) => c.toLocaleLowerCase()), gender: t.gender, count: (seen.get(key)?.count || 0) + 1 });
   });
   for (const [source, { value, count }] of seen) {
     const engine = (await translateLongText(source, sourceLang, targetLang, options))?.trim().replace(/[.!?]+$/u, "");
@@ -417,15 +417,68 @@ async function withGlossaryWords(text, ranges, terms, sourceLang, targetLang, ma
     if (!found.length || found.length > count) return null;
     out = out.replace(re, (m) => (/^\p{Lu}/u.test(m) ? value[0].toLocaleUpperCase() + value.slice(1) : value));
   }
-  return fixElision(out, [...seen.values()].map((v) => v.value), targetLang);
+  return fixElision(out, [...seen.values()], targetLang);
+}
+
+// Genre indiqué dans le glossaire (« la chambre ») : les articles placés
+// juste devant le terme sont accordés — « le chambre » → « la chambre »,
+// « du chambre » → « de la chambre », « au » → « à la », « un » → « une »,
+// « ce » → « cette », et inversement.
+function fixGender(out, value, gender) {
+  const v = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/^./u, (ch) => `[${ch.toLocaleLowerCase()}${ch.toLocaleUpperCase()}]`);
+  const vowel = /^[aeiouyhàâäéèêëîïôöûüœ]/iu.test(value);
+  const cased = (model, text) => (/^\p{Lu}/u.test(model) ? text[0].toLocaleUpperCase() + text.slice(1) : text);
+  const swap = (pattern, replacement) => {
+    out = out.replace(new RegExp(`(?<![\\p{L}])(${pattern})\\s+(?=${v})`, "giu"), (m, word) => `${cased(word, replacement)} `);
+  };
+  if (gender === "f") {
+    if (!vowel) {
+      swap("le", "la");
+      swap("du", "de la");
+      swap("au", "à la");
+    }
+    swap("un", "une");
+    swap("ce|cet", "cette");
+  } else {
+    if (!vowel) {
+      // (« de la » et « à la » d'abord : sinon « à la » deviendrait « à le ».)
+      swap("de la", "du");
+      swap("à la", "au");
+      swap("la", "le");
+      swap("cette", "ce");
+    } else swap("cette", "cet");
+    swap("une", "un");
+  }
+  return out;
+}
+
+// Genre probable d'un nom français d'après sa terminaison (premier mot du
+// terme) — sert seulement à choisir « le » ou « la » quand il faut défaire
+// une élision.
+function feminineFr(value) {
+  const word = value.trim().split(/[\s'’-]/u)[0].toLocaleLowerCase();
+  if (/(age|isme|ème|ège|scope|phone|gramme|mètre|ôme|aire|oire)$/u.test(word)) return false;
+  return /(tion|sion|xion|té|ure|ance|ence|ette|esse|ie|ée|ude|ade|aison|euse|ice|ille|elle|enne|ise|ine|ique|e)$/u.test(word);
 }
 
 // Élision française autour d'un terme du glossaire qui commence par une
 // voyelle : « le épaisseur » → « l'épaisseur », « du objet » → « de l'objet ».
-function fixElision(out, values, targetLang) {
+function fixElision(out, items, targetLang) {
   if (targetLang !== "fr") return out;
-  for (const value of values) {
-    if (!/^[aeiouyhàâäéèêëîïôöûüœ]/iu.test(value)) continue;
+  for (const { value, gender } of items) {
+    if (gender) out = fixGender(out, value, gender);
+    if (!/^[aeiouyhàâäéèêëîïôöûüœ]/iu.test(value)) {
+      // Cas inverse : le mot du moteur commençait par une voyelle
+      // (« l'ornement »), celui du glossaire par une consonne (« parure ») :
+      // « l'parure » → « la parure ». Le genre est déduit de la terminaison.
+      const c = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/^./u, (ch) => `[${ch.toLocaleLowerCase()}${ch.toLocaleUpperCase()}]`);
+      const article = (gender ? gender === "f" : feminineFr(value)) ? "a" : "e";
+      out = out
+        .replace(new RegExp(`(?<![\\p{L}])([Ll])['’](?=${c})`, "gu"), `$1${article} `)
+        .replace(new RegExp(`(?<![\\p{L}])([DdJjMmNnSsTt])['’](?=${c})`, "gu"), "$1e ")
+        .replace(new RegExp(`(?<![\\p{L}])([Qq])u['’](?=${c})`, "gu"), "$1ue ");
+      continue;
+    }
     const v = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/^./u, (c) => `[${c.toLocaleLowerCase()}${c.toLocaleUpperCase()}]`);
     out = out
       .replace(new RegExp(`(?<![\\p{L}])([Ll])[ea]\\s+(?=${v})`, "gu"), "$1'")
@@ -454,7 +507,7 @@ async function translateCore(text, sourceLang, targetLang, { ranges: extra = [],
   const translated = await translateShort(masked, sourceLang, targetLang, options);
   const restored = restore(translated || "", slots, markers);
   if (restored == null) return translateShort(text, sourceLang, targetLang, options);
-  return terms.length ? fixElision(restored, terms.map((t) => t.value), targetLang) : restored;
+  return terms.length ? fixElision(restored, terms, targetLang) : restored;
 }
 
 /**

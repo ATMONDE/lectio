@@ -287,6 +287,8 @@ Nouveau module **`src/protect.js`** :
 
 `CACHE_VERSION` : `lectio-shell-v22`.
 
+**Glossaire, accords** : la traduction fixée peut être écrite avec son article (« la chambre », « le savoir-faire », « l'épaisseur de peau ») — `termForm()` en tire le genre et retire l'article ; `fixGender()` accorde alors les articles placés juste devant le terme (le/la, du/de la, au/à la, un/une, ce/cette). Sans article indiqué, seules les élisions sont corrigées, dans les deux sens (« le épaisseur » → « l'épaisseur », « l'parure » → « la parure », genre déduit de la terminaison). `CACHE_VERSION` : `lectio-shell-v23`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

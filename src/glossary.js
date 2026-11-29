@@ -42,6 +42,25 @@ export function glossaryRevision() {
 const clean = (text) => String(text || "").replace(/\s+/gu, " ").trim();
 const fold = (text) => clean(text).toLocaleLowerCase();
 
+// Article écrit devant la traduction (« la chambre », « le savoir-faire »,
+// « l'épaisseur », « une antenne ») : il donne le genre du terme, pour
+// accorder les articles autour de lui ; il n'est pas répété dans la phrase.
+const ARTICLES = {
+  fr: [
+    [/^(?:le|un)\s+/iu, "m"],
+    [/^(?:la|une)\s+/iu, "f"],
+    [/^l['’]\s*/iu, null],
+  ],
+};
+
+/** Traduction fixée, sans son article, et genre connu ("m", "f") ou null. */
+export function termForm(tgt, to) {
+  for (const [re, gender] of ARTICLES[to] || []) {
+    if (re.test(tgt) && tgt.replace(re, "").trim()) return { value: tgt.replace(re, "").trim(), gender };
+  }
+  return { value: tgt, gender: null };
+}
+
 export function glossaryFor(from, to) {
   return entries.filter((e) => e.from === from && e.to === to);
 }
@@ -73,7 +92,7 @@ export function lookupTerm(text, from, to) {
   const key = fold(text).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
   if (!key) return null;
   const hit = glossaryFor(from, to).find((e) => fold(e.src) === key);
-  return hit ? hit.tgt : null;
+  return hit ? termForm(hit.tgt, to).value : null;
 }
 
 function escapeRegExp(text) {
@@ -100,8 +119,9 @@ export function glossaryMatches(text, from, to) {
       const b = a + m[0].length;
       if (!free(a, b)) continue;
       const capital = /^\p{Lu}/u.test(m[0]) && !/^\p{Lu}/u.test(term.src);
-      const value = capital ? term.tgt[0].toLocaleUpperCase() + term.tgt.slice(1) : term.tgt;
-      taken.push({ a, b, value });
+      const form = termForm(term.tgt, to);
+      const value = capital ? form.value[0].toLocaleUpperCase() + form.value.slice(1) : form.value;
+      taken.push({ a, b, value, gender: form.gender });
     }
   }
   return taken.sort((x, y) => x.a - y.a);
