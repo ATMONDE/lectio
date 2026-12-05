@@ -1,0 +1,31 @@
+# Met Lectio en ligne sur Vercel à chaque changement de la branche main.
+# La clé Vercel est dans les secrets du dépôt (VERCEL_TOKEN) ; elle n'est jamais écrite ici.
+name: Mise en ligne
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mise-en-ligne
+  cancel-in-progress: true
+
+jobs:
+  vercel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERCEL_ORG_ID: team_98VkYxuQpch1FBL1W7DIUMqT
+      VERCEL_PROJECT_ID: prj_An0ZAHPWJ2R9UF8o432eszDWRYmR
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Mettre en ligne
+        run: npx --yes vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN"
