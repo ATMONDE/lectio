@@ -643,7 +643,7 @@ Implémenté dans `src/db.js` (nouveau) et `src/main.js` (import, `renderPage()`
 
 ## Passe de design — application de la vraie maquette, le 09/09/2026
 
-Jusqu'ici l'app fonctionnait avec une mise en forme générique (placeholder), sans lien avec les maquettes réelles du projet (`Lectio - App Shell.dc.html` et `Lectio - MVP Design.dc.html`, faites avec Claude Design). Repris dans `src/style.css` :
+Jusqu'ici l'app fonctionnait avec une mise en forme générique (placeholder), sans lien avec les maquettes réelles du projet (`Lectio - App Shell.dc.html` et `Lectio - MVP Design.dc.html`). Repris dans `src/style.css` :
 
 - **Typographie** : Lora (serif) pour les titres et le contenu de lecture, Karla (sans-serif) pour l'interface — chargées via Google Fonts.
 - **Couleurs** : palette bordeaux/prune en `oklch(... 340)` (teinte 340), directement recopiée depuis les maquettes plutôt que réinventée. Accent principal `oklch(40% 0.15 340)`.
