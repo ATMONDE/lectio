@@ -12,7 +12,7 @@ GARANTIE, sans même la garantie implicite de QUALITÉ MARCHANDE ou
 d'ADÉQUATION À UN USAGE PARTICULIER. Voir la licence pour plus de détails :
 [`LICENSE`](LICENSE) ou <https://www.gnu.org/licenses/>.
 
-Code source : <https://github.com/Djouldediallodalein/lectio>
+Code source : <https://github.com/ATMONDE/lectio>
 
 ## Historique des licences
 
