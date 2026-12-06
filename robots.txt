@@ -1,0 +1,5 @@
+# Consignes aux moteurs de recherche : tout Lectio est public.
+User-agent: *
+Allow: /
+
+Sitemap: https://lectio.atmonde.com/sitemap.xml
