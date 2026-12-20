@@ -751,6 +751,8 @@ function finishLayer(textLayerEl, model) {
   const first = textLayerEl.querySelector(".text-block");
   if (first) first.tabIndex = 0;
   bindTextLayer(textLayerEl);
+  // Prévient les modules qui décorent la page (passages gardés du carnet).
+  textLayerEl.dispatchEvent(new CustomEvent("lectio:textlayer", { bubbles: true }));
 }
 
 // Un seul jeu d'écouteurs par page (délégation) plutôt que quatre par mot.

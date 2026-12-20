@@ -1272,6 +1272,30 @@ main {
   -webkit-user-select: text;
   touch-action: auto;
 }
+/* Passage gardé dans le carnet : un trait fin sous les mots, à sa place
+   dans la page. (Masqué sous la traduction complète : il soulignerait des
+   mots d'une autre langue.) */
+.text-block.is-kept {
+  /* Sous la ligne de base (la boîte d'un mot s'arrête à la ligne de base). */
+  box-shadow: 0 3px 0 -1px color-mix(in oklch, var(--accent) 60%, transparent);
+}
+.text-block.is-kept:not(.is-kept-end)::before {
+  content: "";
+  position: absolute;
+  bottom: -3px;
+  left: calc(100% - 1px);
+  width: calc(var(--gap, 0px) + 2px);
+  height: 2px;
+  background: color-mix(in oklch, var(--accent) 60%, transparent);
+}
+body.fulldoc-on .text-block.is-kept,
+body.fulldoc-on .text-block.is-kept::before {
+  box-shadow: none;
+  background: none;
+}
+.specimen-end {
+  white-space: nowrap;
+}
 .text-block-uncertain {
   border-bottom: 2px dotted var(--accent);
 }

@@ -297,6 +297,12 @@ Nouveau module **`src/protect.js`** :
 
 `CACHE_VERSION` : `lectio-shell-v24`.
 
+**Audit visuel (accueil, lecteur, tiroirs ; clair et sombre ; ordinateur et téléphone)** — corrigé : le bouton « Glossaire » poussait le bouton de taille « Aa » hors de la bulle (« Copier » et « Écouter » sont désormais des icônes seules, avec leur libellé pour les lecteurs d'écran) ; sur l'accueil, le point final du spécimen passait seul à la ligne.
+
+**Passages gardés visibles dans la page** (`src/kept-marks.js`) : chaque passage du carnet est souligné à sa place (un trait fin sous la ligne de base). Repérage par le texte, espaces et traits d'union ignorés (une césure n'empêche rien) ; un mot gardé est souligné partout sur sa page. Mis à jour à chaque dessin de page (évènement `lectio:textlayer`) et à chaque changement du carnet (`lectio:highlights-changed`) ; masqué pendant « Tout traduire » (`body.fulldoc-on`).
+
+`CACHE_VERSION` : `lectio-shell-v25`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

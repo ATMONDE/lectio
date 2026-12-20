@@ -468,6 +468,7 @@ dom.bubbleHighlightBtn.addEventListener("click", async () => {
       note: "",
       createdAt: Date.now(),
     });
+    document.dispatchEvent(new CustomEvent("lectio:highlights-changed"));
   } catch (err) {
     console.error("Impossible d'enregistrer dans le carnet :", err);
     setKeepButton(false);

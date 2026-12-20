@@ -49,6 +49,7 @@ dom.translateDocBtn.addEventListener("click", () => {
 export function setFullDocTranslation(enabled) {
   state.fullDocTranslationEnabled = enabled;
   dom.translateDocBtn.setAttribute("aria-pressed", String(enabled));
+  document.body.classList.toggle("fulldoc-on", Boolean(enabled));
   dom.translateDocBtn.title = enabled
     ? "Revenir au texte d'origine (T)"
     : "Recouvrir chaque paragraphe de sa traduction (T)";

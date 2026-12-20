@@ -67,11 +67,13 @@ export async function renderHighlightsPanel() {
     });
     item.querySelector('[data-action="delete"]').addEventListener("click", async () => {
       await deleteHighlight(highlight.id);
+      document.dispatchEvent(new CustomEvent("lectio:highlights-changed"));
       // Suppression réversible : pas de boîte de confirmation pour un geste aussi courant.
       toast("Passage retiré du carnet", {
         action: "Annuler",
         onAction: async () => {
           await addHighlight(highlight);
+          document.dispatchEvent(new CustomEvent("lectio:highlights-changed"));
           if (!dom.sidePanel.hidden) renderHighlightsPanel();
         },
       });
