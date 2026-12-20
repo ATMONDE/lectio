@@ -61,6 +61,12 @@ export function openExportDialog() {
   exportDialog.showModal();
 }
 
+// Vérifier le vocabulaire avant de créer le PDF.
+document.getElementById("export-terms-btn").addEventListener("click", async () => {
+  exportDialog.close("cancel");
+  (await import("./key-terms.js")).openKeyTerms();
+});
+
 // Taper un numéro de page choisit « De la page … à … ».
 [fromInput, toInput].forEach((input) =>
   input.addEventListener("focus", () => {

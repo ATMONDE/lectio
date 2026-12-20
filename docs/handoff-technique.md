@@ -289,6 +289,14 @@ Nouveau module **`src/protect.js`** :
 
 **Glossaire, accords** : la traduction fixée peut être écrite avec son article (« la chambre », « le savoir-faire », « l'épaisseur de peau ») — `termForm()` en tire le genre et retire l'article ; `fixGender()` accorde alors les articles placés juste devant le terme (le/la, du/de la, au/à la, un/une, ce/cette). Sans article indiqué, seules les élisions sont corrigées, dans les deux sens (« le épaisseur » → « l'épaisseur », « l'parure » → « la parure », genre déduit de la terminaison). `CACHE_VERSION` : `lectio-shell-v23`.
 
+## Apprendre avec Lectio : révision et termes clés — le 20/12/2026
+
+**Révision** (`src/review.js`) : les passages du carnet (tous documents) deviennent des cartes à retourner, revues à intervalles croissants (méthode de Leitner : boîtes 0 à 5 → 0, 1, 3, 7, 16, 35 jours). « Je savais » monte la carte d'une boîte ; « À revoir » la ramène à la première et la représente dans la séance. Les champs `box`, `due`, `reviewedAt` sont enregistrés sur le passage lui-même (`highlights`, pas de changement de schéma). Séances de 20 cartes, les plus en retard d'abord ; écoute du passage ; clavier : Espace pour retourner, 1 / 2 (ou ← →) pour répondre. Entrées : bouton « Réviser (n) » du carnet, et « Réviser · n cartes » sur l'étagère de l'accueil dès qu'un carnet n'est pas vide.
+
+**Termes clés du document** (`src/key-terms.js`) : lit le texte du document (80 premières pages au plus ; pages scannées déjà lues), compte les mots pleins et les groupes de deux mots qui se suivent sans ponctuation, garde les groupes « soudés » (fréquence du groupe / √(fréquences des deux mots) ≥ 0,6 : « skin depth », pas « studies serve ») et les mots qui ne sont pas déjà portés par un groupe, puis affiche les 24 premiers avec la traduction du moteur. « Corriger » ouvre la fenêtre du glossaire pré-remplie ; la ligne passe alors en « glossaire » (retirable). Entrées : Réglages › Glossaire › « Termes clés du document », et lien « Vérifier d'abord les termes clés » dans la fenêtre d'export. Sur un texte technique d'essai, la liste fait ressortir d'un coup « mode stirrer → agtirateur en mode », « skin depth → profondeur cutanée », « enclosure → pièce jointe ».
+
+`CACHE_VERSION` : `lectio-shell-v24`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

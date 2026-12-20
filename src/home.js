@@ -1,5 +1,6 @@
 // Le pupitre (écran d'accueil) : le spécimen manipulable, l'étagère des
 // documents, l'ouverture d'un PDF (bouton, glisser-déposer, « Ouvrir avec »).
+import { openReview, countDue } from "./review.js";
 import { dom } from "./dom.js";
 import { toast } from "./toast.js";
 import { state } from "./state.js";
@@ -118,6 +119,7 @@ export async function renderShelf() {
 
   dom.shelfSection.hidden = docs.length === 0;
   dom.shelfCount.textContent = docs.length > 1 ? `${docs.length} documents` : "";
+  refreshReviewChip();
 
   // Ne reconstruit (et ne ré-anime) l'étagère que si elle a changé.
   const signature = docs.map((d) => `${d.id}:${d.lastPage}:${d.cover ? 1 : 0}`).join("|");
@@ -214,3 +216,15 @@ export function playHomeIntro() {
   rise(dom.home.querySelectorAll("[data-rise]"), { delay: stagger(0.08) });
   animate(dom.home.querySelectorAll(".principle"), { opacity: [0, 1], y: [14, 0] }, { duration: 0.5, delay: stagger(0.08, { startDelay: 0.45 }) });
 }
+
+// Bouton « Réviser » de l'accueil : visible dès qu'il y a des passages dans
+// un carnet, avec le nombre de cartes à revoir aujourd'hui.
+const reviewHomeBtn = document.getElementById("review-home-btn");
+async function refreshReviewChip() {
+  const { due, total } = await countDue();
+  reviewHomeBtn.hidden = total === 0;
+  document.getElementById("review-home-label").textContent = due ? `Réviser · ${due} carte${due > 1 ? "s" : ""}` : "Réviser";
+  reviewHomeBtn.classList.toggle("btn-primary", due > 0);
+  reviewHomeBtn.classList.toggle("btn-outline", due === 0);
+}
+reviewHomeBtn.addEventListener("click", () => openReview({ after: refreshReviewChip }));

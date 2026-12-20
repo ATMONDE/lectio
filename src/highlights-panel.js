@@ -5,6 +5,7 @@ import { state } from "./state.js";
 import { listHighlights, deleteHighlight, addHighlight } from "./db.js";
 import { escapeHtml, icon, downloadTextFile } from "./utils.js";
 import { toast } from "./toast.js";
+import { openReview, countDue } from "./review.js";
 // Dépendances circulaires volontaires (utilisées seulement dans des fonctions).
 import { goToPage } from "./pdf-viewer.js";
 import { closeSidePanel } from "./side-panel.js";
@@ -28,11 +29,24 @@ export async function renderHighlightsPanel() {
   toolbar.className = "panel-toolbar";
   toolbar.innerHTML = `
     <span>${highlights.length} passage${highlights.length > 1 ? "s" : ""} gardé${highlights.length > 1 ? "s" : ""}</span>
-    <button type="button" class="btn btn-outline btn-small" title="Fichier CSV, importable dans Anki ou un tableur">
-      ${icon("download")} Exporter
-    </button>
+    <span class="panel-toolbar-actions">
+      <button type="button" class="btn btn-primary btn-small" data-action="review" title="Revoir tes passages en cartes à retourner">
+        ${icon("cards")} <span>Réviser</span>
+      </button>
+      <button type="button" class="btn btn-outline btn-small" data-action="export" title="Fichier CSV, importable dans Anki ou un tableur">
+        ${icon("download")} Exporter
+      </button>
+    </span>
   `;
-  toolbar.querySelector("button").addEventListener("click", () => exportHighlights(highlights));
+  toolbar.querySelector('[data-action="export"]').addEventListener("click", () => exportHighlights(highlights));
+  const reviewBtn = toolbar.querySelector('[data-action="review"]');
+  reviewBtn.addEventListener("click", () => {
+    closeSidePanel();
+    openReview();
+  });
+  countDue().then(({ due }) => {
+    if (due) reviewBtn.querySelector("span").textContent = `Réviser (${due})`;
+  });
   dom.sidePanelBody.appendChild(toolbar);
 
   highlights.forEach((highlight) => {

@@ -26,6 +26,8 @@ Pensé pour la lecture d'articles, de cours et de documents dans une langue étr
 - 100 % côté client : aucun serveur, aucune clé API. Le moteur tourne dans un **Web Worker** (l'interface ne se fige plus), avec repli automatique
 - OCR automatique des pages scannées **et du texte contenu dans les images** d'une page (figures, captures), correction des mots incertains d'un double-clic
 - Sur téléphone : toucher un mot sans viser, balayer pour tourner la page, bulle de traduction agrandissable
+- **Révision** : les passages du carnet en cartes à retourner, revues à intervalles croissants (ce que tu sais revient de plus en plus tard)
+- **Termes clés du document** : le vocabulaire qui revient le plus et sa traduction, à vérifier et corriger d'un geste avant de tout traduire
 - **Le carnet** : passages gardés avec leur traduction, note personnelle, export CSV (Anki, tableur)
 - **Personnalisation** : thèmes Papier / Sépia / Nuit / Auto, cinq encres (couleur d'accent), pages du PDF teintées selon le thème
 - Raccourcis clavier (`?` pour la liste), navigation au clavier dans le texte, « réduire les animations » respecté

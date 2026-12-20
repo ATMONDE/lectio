@@ -1,5 +1,6 @@
 // Glossaire : fenêtre « Fixer une traduction » et section des réglages.
 import { dom } from "./dom.js";
+import { state } from "./state.js";
 import { LANGUAGES } from "./translate.js";
 import { escapeHtml, icon } from "./utils.js";
 import { toast } from "./toast.js";
@@ -75,6 +76,7 @@ export function glossarySectionHtml() {
       ${pairLabel ? `<p class="settings-label">${pairLabel} · ${list.length} terme${list.length > 1 ? "s" : ""}</p>` : ""}
       ${items ? `<ul class="glossary-list">${items}</ul>` : `<p class="settings-hint glossary-empty">Aucun terme pour cette paire. Astuce : dans la bulle, le bouton « Glossaire » fixe la traduction affichée en un geste.</p>`}
       <div class="glossary-actions">
+        <button type="button" id="glossary-terms-btn" class="btn btn-primary btn-small" ${state.pdfDoc && from !== to ? "" : "disabled"}>${icon("search")} Termes clés du document</button>
         <button type="button" id="glossary-add-btn" class="btn btn-outline btn-small">${icon("plus")} Ajouter un terme</button>
         <button type="button" id="glossary-import-btn" class="btn btn-quiet btn-small">Importer (CSV)</button>
         <button type="button" id="glossary-export-btn" class="btn btn-quiet btn-small" ${total ? "" : "disabled"}>Exporter (CSV)</button>
@@ -86,6 +88,12 @@ export function glossarySectionHtml() {
 export function bindGlossarySection(root, rerender) {
   const $ = (sel) => root.querySelector(sel);
   $("#glossary-add-btn").addEventListener("click", () => openGlossaryDialog({ onSave: rerender }));
+  // Chargé à la demande : évite une dépendance circulaire entre les deux modules.
+  $("#glossary-terms-btn").addEventListener("click", async () => {
+    const [{ openKeyTerms }, { closeSidePanel }] = await Promise.all([import("./key-terms.js"), import("./side-panel.js")]);
+    closeSidePanel();
+    openKeyTerms();
+  });
   root.querySelectorAll(".glossary-edit").forEach((btn) =>
     btn.addEventListener("click", () => {
       const entry = allGlossary().find((e) => e.id === btn.dataset.id);

@@ -56,6 +56,7 @@
     <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></symbol>
     <symbol id="i-lexicon" viewBox="0 0 24 24"><path d="M5 5.5A1.5 1.5 0 0 1 6.5 4H18v13H6.5A1.5 1.5 0 0 0 5 18.5Z"/><path d="M5 18.5A1.5 1.5 0 0 0 6.5 20H18v-3"/><path d="m9 13.5 2.5-6 2.5 6M9.9 11.6h3.2"/></symbol>
+    <symbol id="i-cards" viewBox="0 0 24 24"><rect x="7" y="7" width="13" height="13" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/><path d="M11 13.5h5M11 16.5h3"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
   </svg>
 
@@ -201,6 +202,9 @@
         <header class="section-head">
           <h2 id="shelf-title" class="section-title">Ton étagère</h2>
           <span id="shelf-count" class="section-count"></span>
+          <button id="review-home-btn" class="btn btn-outline btn-small review-chip" type="button" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-cards" /></svg><span id="review-home-label">Réviser</span>
+          </button>
         </header>
         <ul id="shelf" class="shelf"></ul>
       </section>
@@ -418,12 +422,60 @@
             <input id="export-to" type="number" inputmode="numeric" min="1" value="1" aria-label="Dernière page" /></span>
         </label>
       </fieldset>
-      <p class="export-note">Tout se fait sur ton appareil : le document n'est envoyé nulle part.</p>
+      <p class="export-note">Tout se fait sur ton appareil : le document n'est envoyé nulle part.
+        <button type="button" id="export-terms-btn" class="link-btn">Vérifier d'abord les termes clés</button></p>
       <div class="dialog-actions">
         <button class="btn btn-outline" value="cancel" type="submit">Annuler</button>
         <button id="export-go" class="btn btn-primary" value="go" type="submit">Créer le PDF</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Révision : les passages du carnet en cartes à retourner -->
+  <dialog id="review-dialog" class="dialog review-dialog" aria-labelledby="review-title">
+    <header class="review-head">
+      <h2 id="review-title">Révision</h2>
+      <span id="review-progress" class="review-progress"></span>
+      <form method="dialog"><button class="btn btn-icon" type="submit" aria-label="Fermer la révision"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg></button></form>
+    </header>
+    <div class="review-track" aria-hidden="true"><div id="review-bar"></div></div>
+    <div id="review-stage" class="review-stage">
+      <article id="review-card" class="review-card" tabindex="-1">
+        <p id="review-origin" class="review-origin"></p>
+        <p id="review-front" class="review-front"></p>
+        <button id="review-speak" class="mini-btn review-speak" type="button" aria-label="Écouter le passage" title="Écouter"><svg class="icon" aria-hidden="true"><use href="#i-speak" /></svg></button>
+        <div class="review-answer">
+          <p id="review-back" class="review-back"></p>
+          <p id="review-note" class="review-note" hidden></p>
+        </div>
+      </article>
+      <button id="review-reveal" class="btn btn-primary review-main-btn" type="button">Voir la traduction</button>
+      <div id="review-answers" class="review-answers" hidden>
+        <button class="btn btn-outline review-main-btn" type="button" data-answer="again">À revoir</button>
+        <button class="btn btn-primary review-main-btn" type="button" data-answer="good">Je savais</button>
+      </div>
+      <p class="review-hint">Essaie de traduire dans ta tête, puis retourne la carte. Ce que tu sais revient de plus en plus tard.</p>
+    </div>
+    <div id="review-done" class="review-done" hidden>
+      <div class="export-ready-mark" aria-hidden="true"><svg class="icon"><use href="#i-check" /></svg></div>
+      <p id="review-done-text"></p>
+      <div class="review-answers">
+        <button id="review-more" class="btn btn-outline review-main-btn" type="button">Réviser quand même</button>
+        <form method="dialog"><button class="btn btn-primary review-main-btn" type="submit">Terminer</button></form>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Termes clés : le vocabulaire du document et sa traduction, à vérifier -->
+  <dialog id="terms-dialog" class="dialog terms-dialog" aria-labelledby="terms-title">
+    <header class="review-head">
+      <h2 id="terms-title">Termes clés du document</h2>
+      <form method="dialog"><button class="btn btn-icon" type="submit" aria-label="Fermer"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg></button></form>
+    </header>
+    <p id="terms-summary" class="terms-summary"></p>
+    <p class="export-note">Le vocabulaire qui revient le plus, et comment Lectio le traduit. Corrige ce qui ne convient pas à ton domaine : ta correction s'appliquera partout dans le document.</p>
+    <p id="terms-status" class="terms-status" role="status"></p>
+    <ul id="terms-list" class="terms-list"></ul>
   </dialog>
 
   <dialog id="glossary-dialog" class="dialog export-dialog" aria-labelledby="glossary-title">

@@ -136,6 +136,13 @@ export async function listHighlights(documentId) {
   return all.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 }
 
+/** Tous les passages gardés, tous documents confondus (révision). */
+export async function listAllHighlights() {
+  const db = await openDb();
+  const tx = db.transaction(STORE_HIGHLIGHTS, "readonly");
+  return reqToPromise(tx.objectStore(STORE_HIGHLIGHTS).getAll());
+}
+
 export async function deleteHighlight(id) {
   const db = await openDb();
   const tx = db.transaction(STORE_HIGHLIGHTS, "readwrite");
