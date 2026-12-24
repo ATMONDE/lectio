@@ -4,6 +4,7 @@ import { scrollMode } from "./fx.js";
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { icon } from "./utils.js";
+import { createHitNav } from "./hit-nav.js";
 // Dépendances circulaires volontaires (utilisées seulement dans des fonctions).
 import { goToPage } from "./pdf-viewer.js";
 import { closeSidePanel } from "./side-panel.js";
@@ -210,15 +211,19 @@ async function runSearch(rawQuery, status, results) {
   const doc = state.pdfDoc;
   results.textContent = "";
   status.textContent = "Recherche…";
+  const hits = [];
   const { count, pages, complete } = await findInDocument(doc, query, {
     alive: () => run === searchRun && doc === state.pdfDoc, // sinon, une autre recherche a pris la main
-    onHit: ({ num, text, start, end }) =>
+    onHit: (hit) => {
+      const at = hits.push(hit) - 1;
       results.appendChild(
-        hitButton(num, text, start, end, () => {
+        hitButton(hit.num, hit.text, hit.start, hit.end, () => {
           closeSidePanel();
-          revealOnPage(num, { text, start, end });
+          pageHits.start(hits, at);
         })
-      ),
+      );
+      pageHits.grow(hits);
+    },
     onProgress: (num) => (status.textContent = `Recherche… page ${num} sur ${doc.numPages}`),
   });
   if (!complete) return;
@@ -250,11 +255,26 @@ export function hitButton(num, text, start, end, onClick) {
   return button;
 }
 
+// ─── D'un résultat à l'autre ───────────────────────────────────────────
+
+export const pageHits = createHitNav(document.body, { show: revealOnPage, onClose: clearFound });
+let reveal = 0; // seul le dernier résultat demandé s'affiche
+
+function clearFound() {
+  reveal += 1;
+  dom.pagesScroll.querySelectorAll(".is-found").forEach((span) => span.classList.remove("is-found"));
+  dom.pagesScroll.querySelectorAll(".is-shown").forEach((line) => line.classList.remove("is-peeking", "is-shown"));
+}
+
 // Va à la page et fait briller le passage trouvé, une fois la page affichée.
-async function revealOnPage(num, hit) {
-  await goToPage(num);
+// Il reste marqué jusqu'au suivant, ou jusqu'à la fermeture de la barre.
+async function revealOnPage({ num, ...hit }) {
+  clearFound();
+  const mine = reveal;
+  if (num !== state.currentPage) await goToPage(num);
   const started = Date.now();
   const tryHighlight = () => {
+    if (mine !== reveal) return;
     const wrapper = state.pageState.get(num)?.wrapper;
     let text = "";
     const words = [...(wrapper?.querySelectorAll(".text-layer .text-block") || [])].map((span) => {
@@ -272,13 +292,14 @@ async function revealOnPage(num, hit) {
     const covers = [...new Set(spans.map((span) => span.dataset.p))].flatMap((p) => [
       ...wrapper.querySelectorAll(`.overlay-line[data-p="${p}"]`),
     ]);
-    covers.forEach((line) => line.classList.add("is-peeking"));
+    covers.forEach((line) => line.classList.add("is-peeking", "is-shown"));
     spans.forEach((span) => span.classList.add("is-found"));
     spans[0].scrollIntoView({ block: "center", behavior: scrollMode() });
-    setTimeout(() => {
-      spans.forEach((span) => span.classList.remove("is-found"));
-      covers.forEach((line) => line.classList.remove("is-peeking"));
-    }, 2600);
+    if (covers.length) {
+      setTimeout(() => {
+        if (mine === reveal) clearFound();
+      }, 2600);
+    }
   };
   tryHighlight();
 }

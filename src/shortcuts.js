@@ -7,6 +7,7 @@ import { hideBubble, hideSelectionButton, setMode } from "./hover-translate.js";
 import { closeSidePanel, isSidePanelOpen, toggleSidePanel, openSidePanel } from "./side-panel.js";
 import { setFullDocTranslation } from "./full-doc-overlay.js";
 import { closeLangPopover } from "./lang.js";
+import { pageHits } from "./search-panel.js";
 import { openLiseuse } from "./liseuse.js";
 
 const MODES = { 1: "word", 2: "sentence", 3: "paragraph", 4: "selection" };
@@ -21,6 +22,7 @@ document.addEventListener("keydown", (event) => {
     if (closeLangPopover()) return;
     if (!dom.bubble.hidden) return hideBubble();
     if (isSidePanelOpen()) return closeSidePanel();
+    if (pageHits.close()) return;
     hideSelectionButton();
     return;
   }
@@ -32,6 +34,7 @@ document.addEventListener("keydown", (event) => {
     openSidePanel("search");
     return;
   }
+  if (!document.querySelector("dialog[open]") && pageHits.key(event)) return;
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.target.closest?.("input, textarea, select, [contenteditable]")) return;
   if (document.querySelector("dialog[open]")) return;

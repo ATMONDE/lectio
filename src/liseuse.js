@@ -23,6 +23,7 @@ import { freeCanvas, constrained, trackStep } from "./device.js";
 import { getSetting, saveSetting } from "./db.js";
 import { goToPage, releasePage, updateMeta } from "./pdf-viewer.js";
 import { destinationPage, findInDocument, matchesIn, hitButton, locate, fold, MAX_RESULTS } from "./search-panel.js";
+import { createHitNav } from "./hit-nav.js";
 import { hideBubble, triggerTranslation, KEPT_WORD } from "./hover-translate.js";
 import { initSegmented } from "./segmented.js";
 import { toast } from "./toast.js";
@@ -93,19 +94,21 @@ export function openLiseuse() {
 }
 
 const toasts = document.getElementById("toasts");
-// Échap ferme d'abord la bulle, puis la liseuse.
+// Échap ferme d'abord la bulle, la recherche, ses résultats, puis la liseuse.
+function closeNearest() {
+  if (!dom.bubble.hidden) hideBubble();
+  else if (!toc.hidden) showToc(false);
+  else return hitNav.close();
+  return true;
+}
 view.addEventListener("cancel", (event) => {
-  if (event.target !== view || (dom.bubble.hidden && toc.hidden)) return;
-  event.preventDefault();
-  if (dom.bubble.hidden) showToc(false);
-  else hideBubble();
+  if (event.target === view && closeNearest()) event.preventDefault();
 });
 view.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || (dom.bubble.hidden && toc.hidden)) return;
+  if (hitNav.key(event)) return event.stopPropagation();
+  if (event.key !== "Escape" || !closeNearest()) return;
   event.preventDefault();
   event.stopPropagation();
-  if (dom.bubble.hidden) showToc(false);
-  else hideBubble();
 });
 view.addEventListener("close", (closing) => {
   if (closing.target !== view) return;
@@ -615,6 +618,7 @@ function showToc(open, { focus = true } = {}) {
 }
 
 function clearFound() {
+  hitRun += 1;
   CSS.highlights?.delete("lis-found");
   scroller.querySelectorAll(".lis-spot").forEach((spot) => spot.remove());
 }
@@ -639,7 +643,13 @@ function inFigures(sheet, hit) {
 
 // Dans un tableau ou une figure : le mot est marqué sur l'image d'origine.
 async function showSpot(own, run, { figure: block, words }) {
-  block.flipped = mode !== "original"; // même si sa traduction arrive ensuite
+  if (mode !== "original" && !block.flipped) {
+    block.flipped = true; // même si sa traduction arrive ensuite
+    refold = () => {
+      block.flipped = false;
+      fillFigure(block);
+    };
+  }
   fillFigure(block);
   const cut = block.el.querySelector(".lis-cut");
   // Les mots voisins d'une même ligne ne font qu'une marque.
@@ -659,7 +669,7 @@ async function showSpot(own, run, { figure: block, words }) {
   });
   await cut.querySelector("img").decode().catch(() => {}); // sa hauteur doit être connue
   const spot = cut.querySelector(".lis-spot");
-  if (own !== session || run !== searchRun || !spot) return;
+  if (own !== session || run !== hitRun || !spot) return;
   const seen = spot.getBoundingClientRect();
   scroller.scrollTop += seen.top - scroller.getBoundingClientRect().top - scroller.clientHeight * 0.3;
   // Tableau plus large que l'écran : il défile jusqu'au mot.
@@ -673,6 +683,7 @@ function resetSearch() {
   searchStatus.textContent = "";
   hitList.textContent = "";
   tocList.hidden = false;
+  hitNav.close();
   clearFound();
 }
 
@@ -713,8 +724,10 @@ async function search() {
   hitList.textContent = "";
   searchStatus.textContent = "";
   tocList.hidden = query.length >= 2;
+  hitNav.close();
   clearFound();
   if (!own || query.length < 2) return;
+  const hits = [];
   const { count, complete } = await findInDocument(own.doc, query, {
     alive: () => own === session && run === searchRun,
     extra: (num, needle) =>
@@ -724,24 +737,34 @@ async function search() {
         const text = plainText(block.translation, block.paragraph);
         return matchesIn(fold(text), needle).map(([start, end]) => ({ num, text, start, end, block }));
       }),
-    onHit: (hit) => hitList.appendChild(hitButton(hit.num, hit.text, hit.start, hit.end, () => showHit(own, hit))),
+    onHit: (hit) => {
+      const at = hits.push(hit) - 1;
+      hitList.appendChild(hitButton(hit.num, hit.text, hit.start, hit.end, () => hitNav.start(hits, at)));
+      hitNav.grow(hits);
+    },
   });
   if (complete) searchStatus.textContent = count ? `${count}${count >= MAX_RESULTS ? "+" : ""} résultat${count > 1 ? "s" : ""}` : "Aucun résultat";
 }
 
+const hitNav = createHitNav(view, { show: (hit) => showHit(session, hit), onClose: clearFound });
+let hitRun = 0; // seul le dernier résultat demandé s'affiche
+let refold = null; // referme ce que le résultat précédent avait déplié
+
 // Va au passage trouvé et surligne le mot. La page peut ne pas être prête :
 // on y va tout de suite, le mot se place dès qu'elle l'est.
 async function showHit(own, hit) {
-  const run = searchRun;
   showToc(false);
-  const sheet = own.pages.get(hit.num);
-  if (own !== session || !sheet) return;
+  const sheet = own?.pages.get(hit.num);
+  if (!sheet) return;
   clearFound();
+  refold?.();
+  refold = null;
+  const run = hitRun;
   own.mark = null;
   scroller.scrollTop = sheet.section.offsetTop;
   prepare(hit.num);
   for (let i = 0; i < 200 && sheet.state !== "ready"; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
-  if (own !== session || run !== searchRun || sheet.state !== "ready") return;
+  if (own !== session || run !== hitRun || sheet.state !== "ready") return;
 
   const texts = sheet.blocks.filter((block) => block.type === "text");
   // Le passage dont les mots autour ressemblent le plus au résultat touché.
@@ -759,8 +782,11 @@ async function showHit(own, hit) {
     if (!block) return showSpot(own, run, best);
   }
   const side = hit.block ? ".lis-translated" : ".lis-original";
-  if (!hit.block && mode === "translated" && own.from !== own.to) block.el.classList.add("shows-both");
-  if (hit.block && mode === "original") block.el.classList.add("shows-both");
+  const hiddenSide = hit.block ? mode === "original" : mode === "translated" && own.from !== own.to;
+  if (hiddenSide && !block.el.classList.contains("shows-both")) {
+    block.el.classList.add("shows-both");
+    refold = () => block.el.classList.remove("shows-both");
+  }
 
   // Le mot, à sa place : le n-ième du paragraphe.
   const whole = hit.block ? plainText(block.translation, block.paragraph) : block.paragraph.text;

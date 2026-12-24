@@ -34,6 +34,7 @@ Polices (`src/fonts.css`, servies par Lectio) : **Newsreader** pour ce qui se li
 - **Le bureau** (`.desk`) : le dernier document ouvert comme un livre, et un mot du carnet à retourner.
 - **La marge vivante** (`.margin-notes`, `src/kept-marks.js`) : les passages gardés, traduits, à la hauteur de leur ligne.
 - **La bulle**, **la réglette**, **la liseuse**.
+- **La barre des résultats** (`.hit-nav`, `src/hit-nav.js`) : d'un mot trouvé au suivant.
 - Réglages : `row(icône, nom, commande, infobulle)` et `tile(...)` dans `src/settings-panel.js`.
 
 ## Ajouter une icône

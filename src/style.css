@@ -2653,6 +2653,39 @@ body[data-view="home"] .toasts {
   line-height: 0;
   vertical-align: top;
 }
+/* D'un résultat au suivant. */
+.hit-nav {
+  position: fixed;
+  top: calc(var(--topbar-h) + env(safe-area-inset-top) + 10px);
+  left: 0;
+  right: 0;
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  width: max-content;
+  margin-inline: auto;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  animation: lis-in 0.2s var(--ease-out);
+}
+.hit-nav[hidden] {
+  display: none;
+}
+.hit-nav .btn-icon {
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 999px;
+}
+.hit-nav-count {
+  min-width: 7ch;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  text-align: center;
+  white-space: nowrap;
+}
 /* Mot trouvé par la recherche, dans l'image d'un tableau. */
 .lis-spot {
   position: absolute;

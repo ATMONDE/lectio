@@ -1,6 +1,7 @@
 // Lecteur PDF : ouverture d'un document, navigation, rendu des pages
 // (page par page ou défilement continu), zoom.
 import { dom } from "./dom.js";
+import { pageHits } from "./search-panel.js";
 import { state, ZOOM_MIN, ZOOM_MAX } from "./state.js";
 import { saveDocument, saveDocumentFile, getDocument, getDocumentFile, listDocuments } from "./db.js";
 import { clamp, debounce } from "./utils.js";
@@ -405,6 +406,7 @@ function saveMeta() {
 
 async function closeCurrentDocument() {
   const previous = state.pdfDoc;
+  pageHits.close();
   teardownObservers();
   state.pdfDoc = null;
   state.pageState = new Map();

@@ -448,6 +448,15 @@ Un mot demande plusieurs calculs à la suite sur le canal « gloss ». Les derni
 
 `CACHE_VERSION` : `lectio-shell-v41`.
 
+## D'un résultat au suivant — le 24/12/2026
+
+- `src/hit-nav.js` : barre « ‹ 3 / 12 › ✕ », une dans la page (`pageHits`), une dans la liseuse (`hitNav`). F3 ou Ctrl+G : suivant ; avec Maj : précédent ; Échap ferme. La liste est partagée avec la recherche, qui peut encore l'allonger.
+- Le mot reste marqué jusqu'au suivant (`clearFound`) ; pendant « Tout traduire », 2,6 s seulement, puis la traduction revient. Un zoom redessine la page et ôte la marque.
+- Seul le dernier résultat demandé s'affiche (`reveal`, `hitRun`) ; la liseuse referme ce que le précédent avait déplié (`refold`).
+- Test : `nav.js`.
+
+`CACHE_VERSION` : `lectio-shell-v42`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :
