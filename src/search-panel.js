@@ -1,5 +1,6 @@
 // Rechercher dans le document, et parcourir son sommaire (la table des
 // matières intégrée au PDF, quand il en a une).
+import { destinationPage } from "./links.js";
 import { scrollMode } from "./fx.js";
 import { dom } from "./dom.js";
 import { state } from "./state.js";
@@ -373,16 +374,4 @@ function outlineList(doc, items, depth) {
     list.appendChild(li);
   });
   return list;
-}
-
-export async function destinationPage(doc, dest) {
-  try {
-    const explicit = typeof dest === "string" ? await doc.getDestination(dest) : dest;
-    if (!Array.isArray(explicit)) return null;
-    const ref = explicit[0];
-    if (typeof ref === "number") return ref + 1;
-    return (await doc.getPageIndex(ref)) + 1;
-  } catch {
-    return null;
-  }
 }

@@ -23,7 +23,8 @@ import { onGlossaryChange } from "./glossary.js";
 import { freeCanvas, constrained, trackStep } from "./device.js";
 import { getSetting, saveSetting } from "./db.js";
 import { goToPage, releasePage, updateMeta } from "./pdf-viewer.js";
-import { destinationPage, findInDocument, matchesIn, hitButton, locate, fold, MAX_RESULTS } from "./search-panel.js";
+import { destinationPage } from "./links.js";
+import { findInDocument, matchesIn, hitButton, locate, fold, MAX_RESULTS } from "./search-panel.js";
 import { createHitNav } from "./hit-nav.js";
 import { searchByMeaning } from "./cross-search.js";
 import { hideBubble, triggerTranslation, KEPT_WORD } from "./hover-translate.js";
@@ -392,6 +393,12 @@ function renderSheet(own, sheet) {
     translated.className = "lis-translated";
     translated.lang = own.to;
     if (block.paragraph.italic) el.classList.add("is-italic");
+    if (block.look === "body" && block.paragraph.marker) {
+      el.classList.add("is-item");
+      // Retrait à la largeur de la puce ou du numéro, espace compris.
+      const wide = [...block.paragraph.marker.text].reduce((sum, char) => sum + (/[\p{L}\p{N}]/u.test(char) ? 0.5 : /[.,)(\]]/u.test(char) ? 0.26 : 0.4), 0.25);
+      el.style.setProperty("--hang", `${Math.min(3, wide).toFixed(2)}em`);
+    }
     el.append(original, translated);
     block.el = el;
     el._block = block;

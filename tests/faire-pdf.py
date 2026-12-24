@@ -133,4 +133,20 @@ y -= 20
 y = put("The <i>quality factor</i> of the chamber depends on the <b>wall losses</b> and on the antenna. This value is never negative, and <i>it must be measured</i> before each test.", 60, y, 475) - 10
 put("We waited..... and then the door opened. The angle is 45\u00b0 and the temperature is 20 \u00b0C.", 60, y, 475)
 c.save()
+# Liens et signets
+c = canvas.Canvas(os.path.join(out, "liens.pdf"), pagesize=A4)
+c.setFont("Times-Bold", 16); c.drawString(60, 780, "Contents"); c.setFont("Times-Roman", 12)
+for i, (t, key) in enumerate([("The water cycle", "a"), ("The four seasons", "b")]):
+    y = 740 - 22 * i; c.drawString(60, y, t); c.drawRightString(500, y, str(i + 2)); c.linkRect("", key, (58, y - 4, 502, y + 12), Border="[0 0 0]")
+c.drawString(60, 640, "Read the documentation before you start."); w = c.stringWidth("Read the ", "Times-Roman", 12)
+c.linkURL("https://example.org/doc%20one?a=(1)", (60 + w, 636, 60 + w + c.stringWidth("documentation", "Times-Roman", 12), 652), relative=0)
+c.drawString(60, 610, "Our address is https://www.example.com/help today.")
+c.setFillColor(colors.HexColor("#1f4e79")); c.rect(60, 500, 80, 60, fill=1); c.setFillColor(colors.black)
+c.linkURL("mailto:someone@example.org", (60, 500, 140, 560), relative=0)
+c.showPage()
+for key, t, body in [("a", "The water cycle", "Water rises from the sea and falls as rain."), ("b", "The four seasons", "Winter is cold and summer is warm.")]:
+    c.bookmarkPage(key); c.addOutlineEntry(t, key, 0); c.setFont("Times-Bold", 16); c.drawString(60, 780, t); c.setFont("Times-Roman", 12); c.drawString(60, 750, body)
+    if key == "a": c.bookmarkPage("a1"); c.addOutlineEntry("Rain and snow", "a1", 1)
+    c.showPage()
+c.save()
 print("PDF d'essai dans", out)

@@ -13,6 +13,7 @@ import { recallScan, rememberScan } from "./memory.js";
 // fonctions, jamais pendant le chargement du graphe de modules.
 import { hideBubble, hideSelectionButton } from "./hover-translate.js";
 import { hideStatusBar } from "./status-bar.js";
+import { markLinks } from "./links.js";
 import { renderNativeTextLayer, renderOcrTextLayer, runOcr, findImageRegions, recognizeRegions } from "./text-layer.js";
 import { showStatusBar } from "./status-bar.js";
 import { isSkipped } from "./ocr.js";
@@ -1066,11 +1067,15 @@ async function renderPageIntoWrapper(num, wrapper) {
         : [];
     }
 
+    // (Sans attendre : un lien n'est jamais ce qui retient une page.)
+    const linked = markLinks({ doc, page, num, viewport, layer: textLayerEl, isStale: () => doc !== state.pdfDoc || !textLayerEl.isConnected }).catch((err) =>
+      console.warn("Liens de la page non lus :", err)
+    );
     pState.rendered = true;
     pState.renderToken = null;
     if (state.fullDocTranslationEnabled) queueOverlay(num);
     if (imagesPending && budget.autoImageText) readImagesOfPage({ doc, page, num, pState, pdfCanvas, textLayerEl, cssWidth, scale, lang });
-    else releasePage(page);
+    else linked.then(() => releasePage(page));
   } catch (err) {
     if (isStale()) return;
     console.error(`Erreur de rendu de la page ${num} :`, err);

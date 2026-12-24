@@ -14,7 +14,8 @@ import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { drawPage, modelOfPage } from "./page-model.js";
 import { findEmphasis } from "./emphasis.js";
-import { translateParagraphs } from "./protect.js";
+import { linksOf, destinationPage } from "./links.js";
+import { translateParagraph, translateParagraphs, plainText } from "./protect.js";
 import { LANGUAGES, loadEngine, friendlyTranslationError } from "./translate.js";
 import { composeParagraph, evenSizes, paintParagraph, pageGeometry, ensureFonts } from "./full-doc-overlay.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
@@ -95,6 +96,7 @@ const exportTranslatedPdf = (options) =>
     format: "PDF",
     start: () => new PdfWriter(),
     page: (doc, num, from, to, writer, more) => exportPage(doc, num, from, to, writer, more),
+    outline: true,
     finish: (writer, title) => writer.finish(title),
     type: "application/pdf",
     ready: "Ton PDF est prêt",
@@ -149,6 +151,7 @@ async function exportDocument({ bilingual = false, from = 1, to = null } = {}, m
       return;
     }
 
+    if (maker.outline) writer.outline = await translatedOutline(doc, from, last, sourceLang, targetLang).catch((err) => console.warn("Sommaire non repris :", err)) || [];
     const title = state.currentDocMeta?.title || "document";
     const label = LANGUAGES[targetLang].label;
     const suffix = bilingual ? `bilingue ${LANGUAGES[sourceLang].label.toLowerCase()}-${label.toLowerCase()}` : label.toLowerCase();
@@ -165,6 +168,30 @@ async function exportDocument({ bilingual = false, from = 1, to = null } = {}, m
     exporting = false;
     dom.exportBtn.disabled = false;
   }
+}
+
+// Sommaire (signets) du document, traduit, limité aux pages exportées.
+async function translatedOutline(doc, from, to, sourceLang, targetLang) {
+  let left = 400; // un sommaire démesuré ne doit pas retenir le fichier
+  const walk = async (items, depth) => {
+    const list = [];
+    for (const item of items || []) {
+      if (left <= 0 || cancelled) break;
+      left -= 1;
+      const page = await destinationPage(doc, item.dest);
+      const items = depth < 4 ? await walk(item.items, depth + 1) : [];
+      if (!page || page < from || page > to) {
+        list.push(...items);
+        continue;
+      }
+      const text = (item.title || "").replace(/\s+/gu, " ").trim();
+      const paragraph = { text };
+      const translated = /\p{L}{2}/u.test(text) ? await translateParagraph(paragraph, sourceLang, targetLang) : null;
+      list.push({ title: translated ? plainText(translated, paragraph) : text || "—", page, items });
+    }
+    return list;
+  };
+  return walk(await doc.getOutline(), 0);
 }
 
 export function formatSize(bytes) {
@@ -250,6 +277,7 @@ async function exportPage(doc, num, sourceLang, targetLang, writer, { bilingual 
   const live = state.pageState.get(num);
   const model = await modelOfPage({ doc, page, num, canvas, viewport, scale, lang: sourceLang });
 
+  const links = await linksOf(doc, page, native);
   const textOps = [];
   if (model.length) {
     await ensureFonts(model);
@@ -279,7 +307,7 @@ async function exportPage(doc, num, sourceLang, targetLang, writer, { bilingual 
 
   const jpeg = await jpegOf(canvas);
   if (original) {
-    writer.addPage({ widthPt: native.width, heightPt: native.height, widthPx: canvas.width, heightPx: canvas.height, jpeg: original, scale, textOps: [] });
+    writer.addPage({ widthPt: native.width, heightPt: native.height, widthPx: canvas.width, heightPx: canvas.height, jpeg: original, scale, textOps: [], links });
   }
   writer.addPage({
     widthPt: native.width,
@@ -289,6 +317,8 @@ async function exportPage(doc, num, sourceLang, targetLang, writer, { bilingual 
     jpeg,
     scale,
     textOps,
+    links,
+    num,
   });
   freeCanvas(canvas); // rend la mémoire tout de suite
   releasePage(page);
@@ -337,6 +367,15 @@ function unicodeMap() {
   return `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Lectio-Unicode def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <ffff>\nendcodespacerange\n${ranges}endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend`;
 }
 
+// Adresse déjà encodée ou non : jamais encodée deux fois.
+function decodeSafe(url) {
+  try {
+    return decodeURI(url);
+  } catch {
+    return url;
+  }
+}
+
 function pdfHexString(text) {
   let hex = "";
   for (const char of text) {
@@ -355,6 +394,9 @@ class PdfWriter {
     this.length = 0;
     this.offsets = []; // offsets[n] = position de l'objet n
     this.pageRefs = [];
+    this.pageOf = new Map(); // page d'origine → sa page (traduite) dans ce fichier
+    this.links = []; // écrits à la fin, quand toutes les pages sont connues
+    this.outline = [];
     this.nextId = 8; // 1 = catalogue, 2 = arbre des pages, 3 à 7 = polices
     this.write("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n", true);
   }
@@ -379,7 +421,7 @@ class PdfWriter {
     this.write("endobj\n");
   }
 
-  addPage({ widthPt, heightPt, widthPx, heightPx, jpeg, scale, textOps }) {
+  addPage({ widthPt, heightPt, widthPx, heightPx, jpeg, scale, textOps, links = [], num: source }) {
     const imageId = this.nextId;
     const contentId = this.nextId + 1;
     const pageId = this.nextId + 2;
@@ -408,16 +450,54 @@ class PdfWriter {
     const contentBytes = encoder.encode(content);
     this.object(contentId, `<< /Length ${contentBytes.length} >>`, contentBytes);
 
+    const annots = links.flatMap((link) =>
+      link.boxes.map((box) => {
+        const id = this.nextId++;
+        this.links.push({ id, link, rect: [box.left, heightPt - box.bottom, box.right, heightPt - box.top].map(num).join(" ") });
+        return `${id} 0 R`;
+      })
+    );
     this.object(
       pageId,
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(widthPt)} ${num(heightPt)}] /Resources << /XObject << /Im0 ${imageId} 0 R >> /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentId} 0 R >>`
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(widthPt)} ${num(heightPt)}] /Resources << /XObject << /Im0 ${imageId} 0 R >> /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentId} 0 R${annots.length ? ` /Annots [${annots.join(" ")}]` : ""} >>`
     );
+    if (source) this.pageOf.set(source, `${pageId} 0 R`);
     this.pageRefs.push(`${pageId} 0 R`);
   }
 
+  writeLinks() {
+    this.links.forEach(({ id, link, rect }) => {
+      const page = link.page && this.pageOf.get(link.page);
+      // Page hors de l'extrait exporté : le lien reste, sans effet.
+      const action = link.url ? ` /A << /S /URI /URI ${pdfHexString(encodeURI(decodeSafe(link.url)))} >>` : page ? ` /Dest [${page} /Fit]` : "";
+      this.object(id, `<< /Type /Annot /Subtype /Link /Rect [${rect}] /Border [0 0 0]${action} >>`);
+    });
+  }
+
+  /** Signets ; retourne le numéro de l'objet racine, ou null. */
+  writeOutline() {
+    if (!this.outline.length) return null;
+    const root = this.nextId++;
+    const write = (items, parent) => {
+      const ids = items.map(() => this.nextId++);
+      items.forEach((item, i) => {
+        const inner = item.items.length ? write(item.items, ids[i]) : null;
+        const near = `${i ? ` /Prev ${ids[i - 1]} 0 R` : ""}${i < ids.length - 1 ? ` /Next ${ids[i + 1]} 0 R` : ""}`;
+        const below = inner ? ` /First ${inner[0]} 0 R /Last ${inner.at(-1)} 0 R /Count -${item.items.length}` : "";
+        this.object(ids[i], `<< /Title ${pdfTitle(item.title)} /Parent ${parent} 0 R${near}${below} /Dest [${this.pageOf.get(item.page)} /Fit] >>`);
+      });
+      return ids;
+    };
+    const ids = write(this.outline, root);
+    this.object(root, `<< /Type /Outlines /First ${ids[0]} 0 R /Last ${ids.at(-1)} 0 R /Count ${ids.length} >>`);
+    return root;
+  }
+
   finish(title) {
+    this.writeLinks();
+    const outline = this.writeOutline();
     const infoId = this.nextId;
-    this.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    this.object(1, `<< /Type /Catalog /Pages 2 0 R${outline ? ` /Outlines ${outline} 0 R /PageMode /UseOutlines` : ""} >>`);
     this.object(2, `<< /Type /Pages /Kids [${this.pageRefs.join(" ")}] /Count ${this.pageRefs.length} >>`);
     this.object(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
     // Police du texte invisible hors alphabet latin : jamais dessinée, elle

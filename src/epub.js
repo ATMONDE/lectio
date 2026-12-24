@@ -28,6 +28,7 @@ h1 { font-size: 1.6em; line-height: 1.2; margin: 1.6em 0 0.8em; }
 h2 { font-size: 1.2em; margin: 1.4em 0 0.5em; }
 p { margin: 0 0 0.8em; }
 p.small { font-size: 0.86em; }
+p.item { margin-left: 1.4em; text-indent: -1.1em; }
 p.o { color: #555; font-size: 0.9em; margin-bottom: 0.25em; }
 h1.o, h2.o { color: #555; font-weight: normal; margin-bottom: 0.1em; }
 h1.o + h1, h2.o + h2 { margin-top: 0; }
@@ -187,7 +188,8 @@ export class EpubWriter {
       else {
         this.close();
         if (this.bilingual) current.html += `<p class="o" lang="${this.from}">${await this.inline(markedOriginal(block.paragraph), block)}</p>`;
-        current.html += `<p${block.look === "small" ? ' class="small"' : ""}>${take()}${block.paragraph.italic ? `<em>${translated}</em>` : translated}`;
+        const kind = block.look === "small" ? "small" : block.paragraph.marker ? "item" : "";
+        current.html += `<p${kind && ` class="${kind}"`}>${take()}${block.paragraph.italic ? `<em>${translated}</em>` : translated}`;
       }
       this.open = null;
       const unfinished = block === blocks[blocks.length - 1] && !block.paragraph.italic && !/[.!?…:;»"”)]\s*$/u.test(block.paragraph.text);

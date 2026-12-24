@@ -14,6 +14,7 @@ import { pausableTimeout, clamp, announce } from "./utils.js";
 import { animate, spring, scrollMode } from "./fx.js";
 import { toast } from "./toast.js";
 import { initSegmented } from "./segmented.js";
+import { linkOf, labelOf, follow } from "./links.js";
 import { getTextForMode, getSpansForMode, getWordContext } from "./text-layer.js";
 import { translateWordInContext } from "./word-in-context.js";
 
@@ -341,6 +342,13 @@ function setBubbleLoading(message) {
 
 export async function triggerTranslation(text, anchorEl, mode = state.currentMode, context = null, kept = null) {
   if (!text || !text.trim()) return;
+  const link = linkOf(anchorEl);
+  glossLink.hidden = !link;
+  glossLink.onclick = link && (() => {
+    hideBubble();
+    follow(link);
+  });
+  if (link) glossLink.querySelector("span").textContent = labelOf(link);
   const id = (requestId += 1);
   const isCurrent = () => id === requestId;
   const sourceLang = dom.sourceLangSelect.value;
@@ -488,6 +496,7 @@ function setKeepButton(kept) {
   dom.bubbleHighlightBtn.querySelector("span").textContent = kept ? "Dans le carnet" : "Garder";
 }
 
+const glossLink = document.getElementById("gloss-link");
 const glossFixBtn = document.getElementById("gloss-fix-btn");
 glossFixBtn.addEventListener("click", () => {
   const last = state.lastTranslation;

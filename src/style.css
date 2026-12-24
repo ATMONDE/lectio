@@ -1661,6 +1661,53 @@ body[data-view="home"] .status-pill {
   font-size: 14px;
   color: var(--danger);
 }
+.gloss-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 36px;
+  margin-top: 10px;
+  padding: 0 14px 0 10px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: none;
+  color: var(--accent-strong);
+  font: 600 13.5px/1 var(--sans);
+  cursor: pointer;
+}
+.gloss-link[hidden] {
+  display: none;
+}
+.gloss-link span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .gloss-link {
+    min-height: 44px;
+  }
+}
+/* Mot qui porte un lien : un simple trait, comme dans un livre annoté. */
+.text-block[data-link] {
+  box-shadow: 0 1.5px 0 -0.5px color-mix(in oklch, var(--accent) 45%, transparent);
+}
+body.fulldoc-on .text-block[data-link] {
+  box-shadow: none;
+}
+.page-link {
+  position: absolute;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .page-link:hover {
+    background: var(--lit);
+  }
+}
 .gloss-actions {
   display: flex;
   gap: 2px;
@@ -2601,6 +2648,15 @@ body[data-view="home"] .toasts {
   font-size: 1.14em;
   font-weight: 600;
   line-height: 1.35;
+}
+/* Élément de liste : la puce en retrait, les éléments rapprochés. */
+.lis-text.is-item {
+  margin-bottom: 0.4em;
+  padding-left: calc(var(--hang, 0.7em) + 0.3em);
+  text-indent: calc(-1 * var(--hang, 0.7em));
+}
+.lis-text.is-item:not(:has(+ .is-item)) {
+  margin-bottom: 0.95em;
 }
 .lis-text.is-small {
   font-size: 0.86em;
