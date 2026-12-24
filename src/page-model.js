@@ -4,7 +4,9 @@
 // manuelles comprises) ou lors d'une visite précédente est réutilisé.
 import { state } from "./state.js";
 import { recallScan, rememberScan } from "./memory.js";
-import { buildPageModel, renderOcrTextLayer, recognizePage, recognizeRegions, findImageRegions } from "./text-layer.js";
+import { buildPageModel } from "./paragraph-model.js";
+import { renderOcrTextLayer } from "./text-layer.js";
+import { recognizePage, recognizeRegions, findImageRegions } from "./scan-text.js";
 
 export async function drawPage(page, scale) {
   const viewport = page.getViewport({ scale });

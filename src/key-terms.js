@@ -6,7 +6,9 @@
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { LANGUAGES, loadEngine, mapWords, friendlyTranslationError } from "./translate.js";
-import { translateProtected, isProtectedWord, protectedRanges, termSpan } from "./protect.js";
+import { translateProtected } from "./protect.js";
+import { isProtectedWord, protectedRanges } from "./keep.js";
+import { termSpan } from "./terms.js";
 import { lookupTerm, removeTerm, setTerm, allGlossary, glossaryReady } from "./glossary.js";
 import { openGlossaryDialog } from "./glossary-ui.js";
 import { escapeHtml, icon } from "./utils.js";

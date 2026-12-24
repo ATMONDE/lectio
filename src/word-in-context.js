@@ -16,7 +16,8 @@
 //      remaniée), on donne le sens le plus courant du mot, en le disant.
 // Méthode mesurée sur le vrai modèle — voir docs/handoff-technique.md.
 import { translateText, mapWords, isSuperseded } from "./translate.js";
-import { translateProtected, hasOrphan } from "./protect.js";
+import { translateProtected } from "./protect.js";
+import { hasOrphan } from "./terms.js";
 import { glossaryRevision } from "./glossary.js";
 
 const MARKER = "XXXX";

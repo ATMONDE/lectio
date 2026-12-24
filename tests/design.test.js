@@ -15,6 +15,16 @@ const ok = (name, pass, info = "") => console.log(pass ? "PASS" : "FAIL", name, 
   ok("chaque feuille est chargée, et gardée hors connexion", !missing.length, missing.join(" "));
   const modules = fs.readdirSync(path.join(ROOT, "src")).filter((name) => name.endsWith(".js") && !worker.includes(`"./src/${name}"`));
   ok("chaque module est gardé hors connexion", !modules.length, modules.join(" "));
+  // Un module que personne n'importe ne fait rien, sans erreur visible.
+  const reached = new Set();
+  const visit = (name) => {
+    if (reached.has(name)) return;
+    reached.add(name);
+    for (const [, next] of read(`src/${name}`).matchAll(/(?:from |import |import\()"\.\/([\w-]+\.js)"/g)) visit(next);
+  };
+  ["main.js", "theme-boot.js"].forEach(visit);
+  const lost = fs.readdirSync(path.join(ROOT, "src")).filter((name) => name.endsWith(".js") && !reached.has(name));
+  ok("chaque module est relié à l'application", !lost.length, lost.join(" "));
   const tokens = read("src/design/tokens.css");
   ok("couleurs de la charte", /--nuit: #0b1221/.test(tokens) && /--onde: #3b5bff/.test(tokens));
   const desk = /--desk: (#\w+)/.exec(tokens)[1];

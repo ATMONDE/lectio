@@ -1,9 +1,11 @@
 // Ce qu'il y a sur une page, dans l'ordre de lecture : textes (titres,
 // paragraphes, notes) et découpes (formules, code, tableaux, figures).
 // Partagé par la liseuse et l'export EPUB.
-import { keepReason, paragraphRanges, translateParagraph } from "./protect.js";
-import { findImageRegions } from "./text-layer.js";
-import { pageGeometry, ensureFonts, composeParagraph, paintParagraph } from "./full-doc-overlay.js";
+import { keepReason } from "./keep.js";
+import { paragraphRanges, translateParagraph } from "./protect.js";
+import { findImageRegions } from "./scan-text.js";
+import { pageGeometry, ensureFonts, composeParagraph } from "./overlay-compose.js";
+import { paintParagraph } from "./formula-chips.js";
 import { styledSource } from "./emphasis.js";
 import { freeCanvas } from "./device.js";
 

@@ -1,6 +1,6 @@
 // Photos d'une page de livre, d'une affiche, d'un polycopié : réunies en un
 // PDF, sur l'appareil, que Lectio lit ensuite comme un document scanné.
-import { PdfWriter } from "./export-pdf.js";
+import { PdfWriter } from "./pdf-writer.js";
 import { budget, freeCanvas } from "./device.js";
 
 export const isPhoto = (file) => /^image\/(?!svg)/u.test(file.type) || /\.(?:jpe?g|png|webp|heic|heif|avif)$/iu.test(file.name);

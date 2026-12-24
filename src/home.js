@@ -8,7 +8,8 @@ import { listDocuments, listAllHighlights } from "./db.js";
 import { escapeHtml, icon, timeAgo } from "./utils.js";
 import { animate, spring, stagger, rise, prefersReducedMotion } from "./fx.js";
 // Dépendances circulaires volontaires (utilisées seulement dans des fonctions).
-import { openFiles, openPdfFile, openDocumentFromLibrary } from "./pdf-viewer.js";
+import { openFiles } from "./open-files.js";
+import { openPdfFile, openDocumentFromLibrary } from "./pdf-viewer.js";
 import { coverHtml, progressLabel, confirmAndDeleteDocument } from "./library-panel.js";
 
 // ─── Bascule pupitre ↔ lecteur ─────────────────────────────────────────

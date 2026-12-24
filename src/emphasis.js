@@ -4,7 +4,7 @@
 // le passage reste dans le style du paragraphe.
 import { isEngineReady, mapWords } from "./translate.js";
 import { recallTranslation, rememberTranslation } from "./memory.js";
-import { termSpan } from "./protect.js";
+import { termSpan } from "./terms.js";
 
 // Marques invisibles devant un mot dont le style s'écarte de celui du
 // paragraphe (posées au moment de composer la page, jamais dans la traduction).

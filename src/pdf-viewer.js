@@ -8,163 +8,31 @@ import { clamp, debounce } from "./utils.js";
 import { animate, spring, scrollMode } from "./fx.js";
 import { toast } from "./toast.js";
 import { recallScan, rememberScan } from "./memory.js";
-// Dépendances circulaires volontaires et sans risque (voir "Modularisation"
-// dans docs/handoff-technique.md) : utilisées seulement depuis des
-// fonctions, jamais pendant le chargement du graphe de modules.
 import { hideBubble, hideSelectionButton } from "./hover-translate.js";
 import { hideStatusBar } from "./status-bar.js";
 import { markLinks } from "./links.js";
-import { renderNativeTextLayer, renderOcrTextLayer, runOcr, findImageRegions, recognizeRegions } from "./text-layer.js";
-import { showStatusBar } from "./status-bar.js";
-import { isSkipped } from "./ocr.js";
+import { renderNativeTextLayer, renderOcrTextLayer } from "./text-layer.js";
 import { buildThumbnails, highlightActiveThumbnail, releaseThumbnails } from "./thumbnails.js";
-import { queueOverlay, invalidateTranslation, setFullDocTranslation } from "./full-doc-overlay.js";
+import { queueOverlay, setFullDocTranslation } from "./full-doc-overlay.js";
 import { showHome, showReader } from "./home.js";
 import { syncViewControlButtons } from "./view-controls.js";
 import { warmEngine, adoptDocumentLanguage } from "./lang.js";
-import { budget, beginStep, trackStep, freeCanvas, isIOS } from "./device.js";
-
-// pdf.js et son worker sont servis depuis notre propre origine (vendor/).
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker.min.js", import.meta.url).href;
-
-// Ouvre un PDF avec les options de sécurité voulues.
-// isEvalSupported: false — pdf.js 3.x compile sinon certaines polices avec
-// `new Function`, ce qui permettait à un PDF piégé d'exécuter du JavaScript
-// dans la page (CVE-2024-4367). C'est la parade recommandée par Mozilla, et
-// elle rend aussi pdf.js compatible avec une CSP sans 'unsafe-eval'.
-// Le worker de pdf.js (1 Mo) et le découpage en phrases se préparent pendant
-// que l'accueil est affiché : le premier document s'ouvre ≈ 0,15 s plus tôt.
-let warmWorker = null;
-setTimeout(() => {
-  if (state.pdfDoc) return;
-  warmWorker = new pdfjsLib.PDFWorker();
-  if ("Segmenter" in Intl) [...new Intl.Segmenter("en", { granularity: "sentence" }).segment("One. Two.")];
-}, 900);
-
-function loadPdf(data) {
-  const worker = warmWorker?.destroyed ? null : warmWorker;
-  warmWorker = null; // un worker par document : il s'éteint avec lui
-  const task = pdfjsLib.getDocument({
-      data,
-      ...(worker ? { worker } : {}),
-      isEvalSupported: false,
-      enableXfa: false,
-      // Safari (iPhone/iPad) : le décodage d'images de pdf.js via
-      // OffscreenCanvas y a connu des fuites et des plantages ; on garde le
-      // chemin classique, éprouvé.
-      isOffscreenCanvasSupported: !isIOS,
-    });
-  // PDF protégé : le mot de passe est demandé, donné à pdf.js sur l'appareil,
-  // et jamais gardé.
-  let locked = false;
-  let cancelled = false;
-  task.onPassword = async (answer, reason) => {
-    locked = true;
-    const password = await askPassword(reason === pdfjsLib.PasswordResponses.INCORRECT_PASSWORD);
-    if (password === null) {
-      cancelled = true;
-      task.destroy();
-    } else answer(password);
-  };
-  return trackStep("analyse du fichier PDF", task.promise).then(
-    (pdfDoc) => {
-      if (locked) lockedDocs.add(pdfDoc);
-      return pdfDoc;
-    },
-    (err) => {
-      if (cancelled) throw Object.assign(new Error("Ouverture annulée"), { cancelled: true });
-      throw err;
-    }
-  );
-}
-
-document.getElementById("password-cancel").addEventListener("click", () => document.getElementById("password-dialog").close("cancel"));
-const lockedDocs = new WeakSet();
-const passwordDialog = document.getElementById("password-dialog");
-const passwordInput = document.getElementById("password-input");
-function askPassword(wrong) {
-  passwordInput.value = "";
-  passwordDialog.classList.toggle("is-wrong", wrong);
-  passwordInput.setAttribute("aria-invalid", String(wrong));
-  passwordDialog.returnValue = "cancel";
-  passwordDialog.showModal();
-  passwordInput.focus();
-  return new Promise((resolve) => {
-    passwordDialog.addEventListener(
-      "close",
-      () => {
-        const value = passwordInput.value;
-        passwordInput.value = "";
-        resolve(passwordDialog.returnValue === "ok" ? value : null);
-      },
-      { once: true }
-    );
-  });
-}
+import { budget, trackStep, freeCanvas, isIOS } from "./device.js";
+import { runOcr } from "./scan-text.js";
+import { isPdfFile } from "./open-files.js";
+import { loadPdf, lockedDocs } from "./pdf-file.js";
+import { isPageWanted, ocrJob, readImagesOfPage } from "./page-images.js";
+import { tintCanvas } from "./page-tint.js";
 
 // Largeur idéale : la page occupe la largeur disponible, sans dépasser
 // 1.5× sa taille native (au-delà, une page A4 devient inconfortable à lire).
 const FIT_SCALE_CAP = 1.5;
 // Plafond de pixels par page : au-delà, un téléphone manque de mémoire.
-const MAX_CANVAS_PIXELS = budget.pagePixels; // voir device.js
-
-// ─── Ouverture ─────────────────────────────────────────────────────────
-
-dom.fileInput.addEventListener("change", async (event) => {
-  const files = [...event.target.files];
-  event.target.value = ""; // permet de rouvrir le même fichier ensuite
-  await openFiles(files);
-});
+const MAX_CANVAS_PIXELS = budget.pagePixels;
 
 // Deux documents ouverts coup sur coup : c'est le DERNIER demandé qui
 // s'affiche, même si le premier, plus gros, finit de se charger après lui.
 let openRequest = 0;
-
-const isPdfFile = (file) => file.type === "application/pdf" || /\.pdf$/i.test(file.name);
-
-/** Un PDF, ou des photos : elles sont alors réunies en un document. */
-export async function openFiles(files) {
-  const list = [...files];
-  if (!list.length) return;
-  const pdf = list.find(isPdfFile);
-  const { isPhoto, photosToPdf } = await import("./photos.js");
-  const photos = list.filter(isPhoto).slice(0, 60);
-  if (!pdf && !photos.length) return openOther(list[0]);
-  if (pdf) return openPdfFile(pdf);
-  let file;
-  try {
-    file = await photosToPdf(photos, (i, total) => showStatusBar(total > 1 ? `Photo ${i + 1} sur ${total}…` : "Préparation de la photo…", (i / total) * 100));
-  } catch (err) {
-    console.error("Photo illisible :", err);
-    toast("Cette photo n'a pas pu être lue. Essaie en JPEG ou PNG.", { isError: true });
-    return;
-  } finally {
-    hideStatusBar();
-  }
-  await openPdfFile(file);
-}
-
-// Word, EPUB, HTML, texte : composé en PDF sur l'appareil, puis ouvert.
-async function openOther(file) {
-  const { isConvertible, convertToPdf } = await import("./convert.js");
-  if (!isConvertible(file)) {
-    const old = /\.(?:doc|rtf|odt|pages)$/iu.test(file.name);
-    toast(old ? "Enregistre d'abord ce document en .docx ou en PDF." : "Lectio ouvre les PDF, Word, EPUB, textes et photos.", { isError: true });
-    return;
-  }
-  let pdf;
-  try {
-    showStatusBar("Mise en page…", 0);
-    pdf = await convertToPdf(file, (done) => showStatusBar("Mise en page…", done * 100));
-  } catch (err) {
-    console.error("Conversion impossible :", err);
-    toast(err.friendly ? err.message : "Ce document n'a pas pu être ouvert.", { isError: true });
-    return;
-  } finally {
-    hideStatusBar();
-  }
-  await openPdfFile(pdf);
-}
 
 export async function openPdfFile(file) {
   if (!isPdfFile(file)) {
@@ -282,106 +150,6 @@ async function showDocument(pdfDoc, meta, startPage, request) {
     saveDocument({ ...meta, ...current, cover: meta.cover, lastOpenedAt }).catch((err) => console.error("Sauvegarde du document dans la bibliothèque impossible :", err));
   }
 }
-
-// Reconnaissances de texte en cours ou faites, par document : partagées entre
-// les rendus successifs d'une même page. Un échec ou un abandon (`null`) est
-// oublié, pour être retenté au prochain affichage.
-const ocrJobsByDoc = new WeakMap();
-function ocrJob(doc, key, start) {
-  if (!ocrJobsByDoc.has(doc)) ocrJobsByDoc.set(doc, new Map());
-  const jobs = ocrJobsByDoc.get(doc);
-  if (!jobs.has(key)) {
-    const job = start().then(
-      (result) => {
-        if (result === null) jobs.delete(key);
-        return result;
-      },
-      (err) => {
-        jobs.delete(key);
-        throw err;
-      }
-    );
-    jobs.set(key, job);
-  }
-  return jobs.get(key);
-}
-
-// Une page mérite-t-elle encore sa reconnaissance de texte ? Non si le
-// document a changé, ou si on l'a dépassée (défilement rapide d'un livre
-// scanné) : la page affichée n'attend plus derrière toutes les autres.
-function isPageWanted(doc, num) {
-  if (doc !== state.pdfDoc) return false;
-  if (state.readingMode === "paged") return state.currentPage === num;
-  const wrapper = state.pageState.get(num)?.wrapper;
-  if (!wrapper?.isConnected) return false;
-  const rect = wrapper.getBoundingClientRect();
-  return rect.bottom > -window.innerHeight && rect.top < window.innerHeight * 2;
-}
-
-// Lit, en arrière-plan, le texte contenu dans les images d'une page qui a
-// par ailleurs du texte natif. Le résultat est gardé pour la page.
-async function readImagesOfPage(args) {
-  try {
-    await readImagesOfPageInner(args);
-  } finally {
-    releasePage(args.page);
-  }
-}
-
-async function readImagesOfPageInner({ doc, page, num, pState, pdfCanvas, textLayerEl, cssWidth, scale, lang }) {
-  const stillThere = () => doc === state.pdfDoc && pState.canvas === pdfCanvas && textLayerEl.isConnected;
-  const docId = state.currentDocumentId;
-  try {
-    const known = await recallScan(docId, num, "images", lang);
-    if (doc !== state.pdfDoc) return;
-    if (known) {
-      pState.imageOcr = known;
-      if (known.length && stillThere()) addImageText();
-      return;
-    }
-    const regions = await findImageRegions(page, pState.paragraphs, scale);
-    if (!regions.length) {
-      pState.imageOcr = [];
-      rememberScan(docId, num, "images", lang, []);
-      return;
-    }
-    const message = `Lecture du texte des images — page ${num}…`;
-    const shown = dom.engineStatus.hidden ? showStatusBar(message, 30) : null;
-    const found = await ocrJob(doc, `images:${num}:${lang}`, () =>
-      trackStep(`lecture du texte des images de la page ${num}`, recognizeRegions(page, regions, lang, { isWanted: () => isPageWanted(doc, num) })).catch((err) => {
-        if (isSkipped(err)) return null;
-        throw err;
-      })
-    );
-    hideStatusBar(shown);
-    if (doc !== state.pdfDoc || found === null) return; // abandonnée : retentée au prochain affichage
-    pState.imageOcr = found;
-    rememberScan(docId, num, "images", lang, found);
-    if (found.length && stillThere()) addImageText();
-  } catch (err) {
-    console.warn(`Images de la page ${num} non lues :`, err);
-    pState.imageOcr = [];
-  }
-
-  function addImageText() {
-    renderOcrTextLayer(pState.imageOcr, cssWidth, textLayerEl, lang, pState.paragraphs, pState.nativeCount);
-    // De nouveaux paragraphes : la traduction complète de la page est à refaire
-    // (celle du texte déjà traduit revient aussitôt, elle est en mémoire).
-    invalidateTranslation(num);
-  }
-}
-
-// Mot reconnu corrigé à la main : la correction est gardée sur l'appareil,
-// et la traduction de la page est à refaire avec le bon mot.
-document.addEventListener("lectio:ocr-corrected", (event) => {
-  const num = Number(event.target.closest(".page-wrapper")?.dataset.pageNum);
-  const pState = state.pageState.get(num);
-  if (!pState) return;
-  const lang = dom.sourceLangSelect.value;
-  if (pState.ocr?.length) rememberScan(state.currentDocumentId, num, "page", lang, pState.ocr);
-  else if (pState.imageOcr?.length) rememberScan(state.currentDocumentId, num, "images", lang, pState.imageOcr);
-  invalidateTranslation(num);
-});
 
 export async function openDocumentFromLibrary(id) {
   const request = (openRequest += 1);
@@ -795,47 +563,6 @@ window.addEventListener(
   { passive: true }
 );
 
-// Téléphone : balayer la page pour la tourner (lecture page par page). Pas
-// en sélection libre (le doigt sert à sélectionner), ni si la page est
-// agrandie (le doigt sert à la déplacer).
-let swipe = null;
-dom.pagesScroll.addEventListener(
-  "touchstart",
-  (event) => {
-    swipe = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY, t: Date.now() } : null;
-  },
-  { passive: true }
-);
-dom.pagesScroll.addEventListener(
-  "touchend",
-  (event) => {
-    if (!swipe || !state.pdfDoc || state.readingMode !== "paged" || state.currentMode === "selection") return;
-    const touch = event.changedTouches[0];
-    const dx = touch.clientX - swipe.x;
-    const dy = touch.clientY - swipe.y;
-    const quick = Date.now() - swipe.t < 600;
-    swipe = null;
-    const zoomed = (window.visualViewport?.scale || 1) > 1.05 || dom.pagesScroll.scrollWidth > dom.pagesScroll.clientWidth + 4;
-    if (!quick || zoomed || Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
-    goToPage(state.currentPage + (dx < 0 ? 1 : -1));
-  },
-  { passive: true }
-);
-
-// La barre du haut s'efface quand on descend dans le document et revient
-// dès qu'on remonte (effet visible sur téléphone uniquement, voir styles/).
-let lastScrollY = 0;
-window.addEventListener(
-  "scroll",
-  () => {
-    const y = window.scrollY;
-    if (Math.abs(y - lastScrollY) < 8) return;
-    document.body.classList.toggle("topbar-away", y > lastScrollY && y > 120);
-    lastScrollY = y;
-  },
-  { passive: true }
-);
-
 // Langue source changée pendant la lecture : les pages scannées sont relues
 // dans la nouvelle langue (accents, lettres propres à la langue) et les
 // phrases redécoupées selon ses règles. Les traductions déjà faites restent
@@ -929,51 +656,6 @@ function setupScrollModeObserver() {
     { root: null, rootMargin: `${budget.keepAroundPx}px 0px`, threshold: 0 }
   );
   dom.pagesScroll.querySelectorAll(".page-wrapper").forEach((wrapper) => state.renderObserver.observe(wrapper));
-}
-
-// Teinte des pages (thèmes sépia et nuit) sur appareil modeste : appliquée
-// une fois, directement sur les pixels de la page, au lieu d'un filtre CSS
-// qui obligerait le navigateur à garder une seconde copie de chaque page.
-function tintCanvas(canvas) {
-  const root = document.documentElement;
-  if (root.dataset.lite !== "on" || root.dataset.tint !== "on") return;
-  const theme = root.dataset.theme;
-  if (theme !== "night" && theme !== "sepia") return;
-  const ctx = canvas.getContext("2d");
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  if (theme === "night") nightTint(canvas, ctx);
-  else {
-    ctx.globalCompositeOperation = "multiply";
-    ctx.fillStyle = "#f2e5c8";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-  }
-  ctx.restore();
-}
-
-// Le même rendu que le filtre CSS « invert(0.88) hue-rotate(180deg) » :
-// inverser, réduire (× 193/255), relever le noir (+ 31) — un gris clair reste
-// ainsi plus clair que le papier. Puis chaque couleur reprend sa teinte
-// d'origine. Par bandes, pour ne jamais garder une seconde page en mémoire.
-function nightTint(canvas, ctx) {
-  const { width } = canvas;
-  const band = document.createElement("canvas");
-  band.width = width;
-  band.height = Math.min(256, canvas.height);
-  const copy = band.getContext("2d");
-  copy.globalCompositeOperation = "copy";
-  for (let y = 0; y < canvas.height; y += band.height) {
-    const height = Math.min(band.height, canvas.height - y);
-    copy.drawImage(canvas, 0, y, width, height, 0, 0, width, height);
-    for (const [operation, color] of [["difference", "#fff"], ["multiply", "#c1c1c1"], ["lighter", "#1f1f1f"]]) {
-      ctx.globalCompositeOperation = operation;
-      ctx.fillStyle = color;
-      ctx.fillRect(0, y, width, height);
-    }
-    ctx.globalCompositeOperation = "color";
-    ctx.drawImage(band, 0, 0, width, height, 0, y, width, height);
-  }
-  freeCanvas(band);
 }
 
 // Changement de thème : sur appareil modeste, la teinte fait partie de

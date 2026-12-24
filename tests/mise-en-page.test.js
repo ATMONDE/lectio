@@ -94,7 +94,7 @@ const ok = (name, pass, info = "") => console.log(pass ? "PASS" : "FAIL", name, 
 
   // Bulle : l'appel de note reste à la phrase d'avant
   const second = await page.evaluate(async () => {
-    const { splitIntoSentencesWithOffsets } = await import("/src/text-layer.js");
+    const { splitIntoSentencesWithOffsets } = await import("/src/sentences.js");
     const text = "Heat is lost in three ways.¹ Most of it leaves by radiation.";
     const [a, b] = splitIntoSentencesWithOffsets(text, "en");
     return b.text === text.slice(b.textStart, b.end) && b.text.startsWith("Most") && a.end === b.start;

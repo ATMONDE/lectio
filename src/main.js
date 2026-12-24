@@ -6,22 +6,23 @@ import { scrollMode } from "./fx.js";
 import "./appearance.js";
 import "./lang.js";
 import "./pwa-update.js";
-import "./pdf-viewer.js";
-import "./text-layer.js";
+
 import "./hover-translate.js";
-import "./full-doc-overlay.js";
+import "./peek.js";
+import "./page-gestures.js";
+
 import "./thumbnails.js";
 import "./view-controls.js";
 import "./side-panel.js";
 import "./kept-marks.js";
 import "./tips.js";
-import "./liseuse.js";
+
 import "./library-panel.js";
 import "./highlights-panel.js";
 import "./settings-panel.js";
 import "./status-bar.js";
 import "./shortcuts.js";
-import "./export-pdf.js";
+
 import "./install.js";
 
 import { dom } from "./dom.js";

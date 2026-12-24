@@ -4,10 +4,11 @@
 import { trackStep } from "./device.js";
 import { dom } from "./dom.js";
 import { state, HOVER_DEBOUNCE_MS, TRANSLATE_TIMEOUT_MS } from "./state.js";
-import { translateProtected, keepReason, isProtectedWord } from "./protect.js";
+import { translateProtected } from "./protect.js";
+import { keepReason, isProtectedWord } from "./keep.js";
 import { lookupTerm } from "./glossary.js";
 import { openGlossaryDialog } from "./glossary-ui.js";
-import { loadEngine, isSuperseded, friendlyTranslationError, LANGUAGES } from "./translate.js";
+import { loadEngine, isSuperseded, friendlyTranslationError } from "./translate.js";
 import { addHighlight } from "./db.js";
 import { setEngineStatus, showStatusBar, hideStatusBar } from "./status-bar.js";
 import { pausableTimeout, clamp, announce } from "./utils.js";

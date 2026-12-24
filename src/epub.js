@@ -6,7 +6,7 @@ import { translateParagraphs, plainText } from "./protect.js";
 import { drawPage, modelOfPage } from "./page-model.js";
 import { layoutOf, translateOnPage, cropBlob, markedOriginal, median } from "./layout.js";
 import { findEmphasis, styledPart, styledTranslation, styleOf } from "./emphasis.js";
-import { formulaChips, splitMarked, chipOf } from "./full-doc-overlay.js";
+import { formulaChips, splitMarked, chipOf } from "./formula-chips.js";
 import { releasePage } from "./pdf-viewer.js";
 import { freeCanvas } from "./device.js";
 import { writeZip } from "./zip.js";

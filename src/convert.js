@@ -6,7 +6,7 @@
 //   { type: "text", kind, runs: [{ text, bold, italic, code, url }], marker, level, align }
 //   { type: "table", rows: [[runs, …], …] }   { type: "image", blob, width? }
 //   { type: "rule" }   { type: "break" }
-import { PdfWriter } from "./export-pdf.js";
+import { PdfWriter } from "./pdf-writer.js";
 import { decode } from "./photos.js";
 import { freeCanvas } from "./device.js";
 

@@ -9,43 +9,34 @@
 // traduites, elles aussi, par le même moteur que « Tout traduire ».
 //
 // Les pages se préparent une à une, en avance sur la lecture.
-import { scrollMode } from "./fx.js";
 import { state } from "./state.js";
 import { dom } from "./dom.js";
-import { LANGUAGES, loadEngine, friendlyTranslationError } from "./translate.js";
-import { translateParagraph, translateParagraphs, isProtectedWord, plainText } from "./protect.js";
+import { loadEngine, friendlyTranslationError } from "./translate.js";
+import { translateParagraph, translateParagraphs, plainText } from "./protect.js";
 import { drawPage, modelOfPage } from "./page-model.js";
-import { splitIntoSentencesWithOffsets } from "./text-layer.js";
 import { findEmphasis, styledPart, styledTranslation, styleOf } from "./emphasis.js";
-import { formulaChips, splitMarked, chipOf } from "./full-doc-overlay.js";
 import { layoutOf, translateOnPage, cropBlob, markedOriginal, median } from "./layout.js";
 import { onGlossaryChange } from "./glossary.js";
 import { freeCanvas, constrained, trackStep } from "./device.js";
 import { getSetting, saveSetting } from "./db.js";
 import { goToPage, releasePage, updateMeta } from "./pdf-viewer.js";
-import { destinationPage } from "./links.js";
-import { findInDocument, matchesIn, hitButton, locate, fold, MAX_RESULTS } from "./search-panel.js";
-import { createHitNav } from "./hit-nav.js";
-import { searchByMeaning } from "./cross-search.js";
 import { hideBubble, triggerTranslation, KEPT_WORD } from "./hover-translate.js";
 import { initSegmented } from "./segmented.js";
 import { toast } from "./toast.js";
-
-const view = document.getElementById("liseuse");
-const scroller = document.getElementById("liseuse-body");
-const pageLabel = document.getElementById("liseuse-page");
-const statusEl = document.getElementById("liseuse-status");
-const listenBtn = document.getElementById("liseuse-listen");
-const modeGroup = document.getElementById("liseuse-mode");
-const openBtns = document.querySelectorAll("[data-open-liseuse]");
+import { isProtectedWord } from "./keep.js";
+import { splitIntoSentencesWithOffsets } from "./sentences.js";
+import { formulaChips, splitMarked, chipOf } from "./formula-chips.js";
+import { view, scroller, modeGroup, pageLabel, statusEl, openBtns } from "./liseuse-dom.js";
+import { loadOutline, toc, showToc, hitNav, clearFound } from "./liseuse-search.js";
+import { stopListening } from "./liseuse-listen.js";
 
 const SIZES = [15, 17, 19, 21, 24, 28];
 const RENDER_WIDTH = constrained ? 1600 : 2000; // net même agrandi sur un écran dense
 const AHEAD_PX = 1600; // pages préparées avant d'arriver à l'écran
 
-let mode = "translated"; // "translated" | "original" | "both"
+export let mode = "translated"; // "translated" | "original" | "both"
 let sizeIndex = 2;
-let session = null; // { doc, from, to, pages: Map(num → fiche), chain, observer }
+export let session = null; // { doc, from, to, pages: Map(num → fiche), chain, observer }
 
 getSetting("liseuse", null).then((saved) => {
   if (!saved) return;
@@ -139,7 +130,7 @@ function releaseUrls(sheet) {
 
 const wantsTranslation = () => mode !== "original" && session.from !== session.to;
 
-function prepare(num) {
+export function prepare(num) {
   const own = session;
   const sheet = own?.pages.get(num);
   if (!sheet) return;
@@ -416,7 +407,7 @@ function fillText(own, block) {
   if (!pending) writeMarked(target, styledTranslation(block.translation, block.paragraph), block);
 }
 
-function fillFigure(block) {
+export function fillFigure(block) {
   const img = block.el?.querySelector("img");
   if (!img) return;
   const translated = (mode !== "original") !== Boolean(block.flipped) && block.translatedUrl;
@@ -454,7 +445,7 @@ scroller.addEventListener("keydown", (event) => {
   }
 });
 // Texte d'une ligne d'un seul tenant, même quand le gras le coupe en balises.
-function textIn(el) {
+export function textIn(el) {
   const nodes = [];
   let text = "";
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -608,7 +599,7 @@ document.getElementById("liseuse-smaller").addEventListener("click", () => chang
 document.getElementById("liseuse-larger").addEventListener("click", () => changeSize(1));
 
 // Le passage en haut de l'écran y reste quand la mise en page change.
-function anchorBlock() {
+export function anchorBlock() {
   const top = scroller.getBoundingClientRect().top;
   const el = [...scroller.querySelectorAll(".lis-text, .lis-figure")].find((node) => node.getBoundingClientRect().bottom > top + 8);
   return el ? { el, offset: el.getBoundingClientRect().top - top } : null;
@@ -650,243 +641,6 @@ function resumeAt(own, sheet) {
   scroller.addEventListener(type, () => session && (session.mark = null), { passive: true })
 );
 
-// ─── Chercher et sommaire ──────────────────────────────────────────────
-const tocBtn = document.getElementById("liseuse-toc");
-const toc = document.getElementById("liseuse-outline");
-const tocList = document.getElementById("liseuse-toc-list");
-const searchInput = document.getElementById("liseuse-search");
-const searchStatus = document.getElementById("liseuse-search-status");
-const hitList = document.getElementById("liseuse-hits");
-let searchRun = 0;
-let searchTimer = null;
-
-function showToc(open, { focus = true } = {}) {
-  if (toc.hidden === !open) return;
-  toc.hidden = !open;
-  tocBtn.setAttribute("aria-expanded", String(open));
-  // Au doigt, le clavier ne s'ouvre pas tout seul par-dessus le sommaire.
-  if (open && (!tocList.childElementCount || window.matchMedia("(pointer: fine)").matches)) {
-    searchInput.focus({ preventScroll: true });
-    searchInput.select();
-  } else if (!open && focus && toc.contains(document.activeElement)) scroller.focus({ preventScroll: true });
-}
-
-function clearFound() {
-  hitRun += 1;
-  CSS.highlights?.delete("lis-found");
-  scroller.querySelectorAll(".lis-spot").forEach((spot) => spot.remove());
-}
-
-function inFigures(sheet, hit) {
-  let best = null;
-  for (const block of sheet.blocks) {
-    if (block.type !== "figure" || !block.words.length) continue;
-    let text = "";
-    const words = block.words.map((word) => {
-      const start = text.length;
-      text += `${word.text} `;
-      return { ...word, start, end: text.length - 1 };
-    });
-    const found = locate(text, hit);
-    if (found && (!best || found.score > best.score)) {
-      best = { score: found.score, figure: block, words: words.filter((word) => word.start < found.end && word.end > found.start) };
-    }
-  }
-  return best;
-}
-
-// Dans un tableau ou une figure : le mot est marqué sur l'image d'origine.
-async function showSpot(own, run, { figure: block, words }) {
-  if (mode !== "original" && !block.flipped) {
-    block.flipped = true; // même si sa traduction arrive ensuite
-    refold = () => {
-      block.flipped = false;
-      fillFigure(block);
-    };
-  }
-  fillFigure(block);
-  const cut = block.el.querySelector(".lis-cut");
-  // Les mots voisins d'une même ligne ne font qu'une marque.
-  const marks = [];
-  words.forEach((word) => {
-    const last = marks.at(-1);
-    const gap = last ? word.left - last.left - last.width : 1;
-    if (last && Math.abs(word.top - last.top) < last.height / 2 && gap >= 0 && gap * block.box.width < last.height * block.box.height) {
-      last.width = word.left + word.width - last.left;
-    } else marks.push({ ...word });
-  });
-  marks.forEach((word) => {
-    const spot = document.createElement("span");
-    spot.className = "lis-spot";
-    for (const side of ["left", "top", "width", "height"]) spot.style[side] = `${word[side] * 100}%`;
-    cut.appendChild(spot);
-  });
-  await cut.querySelector("img").decode().catch(() => {}); // sa hauteur doit être connue
-  const spot = cut.querySelector(".lis-spot");
-  if (own !== session || run !== hitRun || !spot) return;
-  const seen = spot.getBoundingClientRect();
-  scroller.scrollTop += seen.top - scroller.getBoundingClientRect().top - scroller.clientHeight * 0.3;
-  // Tableau plus large que l'écran : il défile jusqu'au mot.
-  block.el.scrollLeft += seen.left + seen.width / 2 - (block.el.getBoundingClientRect().left + block.el.clientWidth / 2);
-}
-
-function resetSearch() {
-  searchRun += 1;
-  clearTimeout(searchTimer);
-  searchInput.value = "";
-  searchStatus.textContent = "";
-  hitList.textContent = "";
-  tocList.hidden = false;
-  hitNav.close();
-  clearFound();
-}
-
-async function loadOutline(own) {
-  resetSearch();
-  showToc(false, { focus: false });
-  tocList.textContent = "";
-  const outline = (await own.doc.getOutline().catch(() => null)) || [];
-  if (own !== session || !outline.length) return;
-  const add = (items, depth) =>
-    items.forEach((item) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "outline-item";
-      button.style.setProperty("--depth", String(depth));
-      button.textContent = item.title || "—";
-      button.addEventListener("click", async () => {
-        const num = await destinationPage(own.doc, item.dest);
-        showToc(false);
-        const sheet = own === session && own.pages.get(num);
-        if (!sheet) return;
-        own.mark = null;
-        prepare(num);
-        scroller.scrollTop = sheet.section.offsetTop;
-      });
-      tocList.appendChild(button);
-      if (item.items?.length && depth < 3) add(item.items, depth + 1);
-    });
-  add(outline, 0);
-}
-
-// Cherche dans l'original de tout le document, et dans la traduction des
-// pages déjà préparées : on cherche dans la langue qu'on est en train de lire.
-async function search() {
-  const own = session;
-  const query = searchInput.value.trim();
-  const run = (searchRun += 1);
-  hitList.textContent = "";
-  searchStatus.textContent = "";
-  tocList.hidden = query.length >= 2;
-  hitNav.close();
-  clearFound();
-  if (!own || query.length < 2) return;
-  const alive = () => own === session && run === searchRun;
-  const hits = [];
-  const { count, complete } = await findInDocument(own.doc, query, {
-    alive,
-    extra: (num, needle) =>
-      (own.pages.get(num)?.blocks || []).flatMap((block) => {
-        if (block.type !== "text" || block.translation == null || own.from === own.to) return [];
-        if (fold(block.paragraph.text).folded.includes(needle)) return []; // déjà trouvé dans l'original
-        const text = plainText(block.translation, block.paragraph);
-        return matchesIn(fold(text), needle).map(([start, end]) => ({ num, text, start, end, block }));
-      }),
-    onHit: (hit) => {
-      const at = hits.push(hit) - 1;
-      hitList.appendChild(hitButton(hit.num, hit.text, hit.start, hit.end, () => hitNav.start(hits, at)));
-      hitNav.grow(hits);
-    },
-  });
-  if (!complete) return;
-  if (count) searchStatus.textContent = `${count}${count >= MAX_RESULTS ? "+" : ""} résultat${count > 1 ? "s" : ""}`;
-  else searchByMeaning(own.doc, query, { alive, status: searchStatus, results: hitList, open: (list, at) => hitNav.start(list, at) });
-}
-
-const hitNav = createHitNav(view, { show: (hit) => showHit(session, hit), onClose: clearFound });
-let hitRun = 0; // seul le dernier résultat demandé s'affiche
-let refold = null; // referme ce que le résultat précédent avait déplié
-
-// Va au passage trouvé et surligne le mot. La page peut ne pas être prête :
-// on y va tout de suite, le mot se place dès qu'elle l'est.
-async function showHit(own, hit) {
-  showToc(false);
-  const sheet = own?.pages.get(hit.num);
-  if (!sheet) return;
-  clearFound();
-  refold?.();
-  refold = null;
-  const run = hitRun;
-  own.mark = null;
-  scroller.scrollTop = sheet.section.offsetTop;
-  prepare(hit.num);
-  for (let i = 0; i < 200 && sheet.state !== "ready"; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
-  if (own !== session || run !== hitRun || sheet.state !== "ready") return;
-
-  const texts = sheet.blocks.filter((block) => block.type === "text");
-  // Le passage dont les mots autour ressemblent le plus au résultat touché.
-  let block = hit.block && texts.includes(hit.block) ? hit.block : null;
-  let start = hit.start;
-  if (!block) {
-    let best = inFigures(sheet, hit);
-    texts.forEach((candidate) => {
-      const found = locate(candidate.paragraph.text, hit);
-      if (found && (!best || found.score >= best.score)) best = { ...found, text: candidate };
-    });
-    if (!best) return;
-    block = best.text;
-    start = best.start;
-    if (!block) return showSpot(own, run, best);
-  }
-  const side = hit.block ? ".lis-translated" : ".lis-original";
-  const hiddenSide = hit.block ? mode === "original" : mode === "translated" && own.from !== own.to;
-  if (hiddenSide && !block.el.classList.contains("shows-both")) {
-    block.el.classList.add("shows-both");
-    refold = () => block.el.classList.remove("shows-both");
-  }
-
-  // Le mot, à sa place : le n-ième du paragraphe.
-  const whole = hit.block ? plainText(block.translation, block.paragraph) : block.paragraph.text;
-  const needle = fold(hit.text.slice(hit.start, hit.end)).folded;
-  const rank = matchesIn(fold(whole.slice(0, start)), needle).length;
-  let range = null;
-  const line = textIn(block.el.querySelector(side));
-  const found = matchesIn(fold(line.text), needle);
-  if (found.length) range = line.range(...found[Math.min(rank, found.length - 1)]);
-  if (range && window.Highlight && CSS.highlights) CSS.highlights.set("lis-found", new Highlight(range));
-  const box = (range || block.el).getBoundingClientRect();
-  scroller.scrollTop += box.top - scroller.getBoundingClientRect().top - scroller.clientHeight * 0.3;
-}
-
-searchInput.form.addEventListener("submit", (event) => event.preventDefault());
-searchInput.addEventListener("input", () => {
-  clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => {
-    searchTimer = null;
-    search();
-  }, 180);
-});
-searchInput.addEventListener("keydown", async (event) => {
-  if (event.key !== "Enter") return;
-  // Entrée tapée avant la fin de l'attente : on cherche d'abord ce mot-ci.
-  if (searchTimer) {
-    clearTimeout(searchTimer);
-    searchTimer = null;
-    await search();
-  }
-  hitList.querySelector("button")?.click();
-});
-tocBtn.addEventListener("click", () => showToc(toc.hidden));
-scroller.addEventListener("pointerdown", () => showToc(false));
-view.addEventListener("keydown", (event) => {
-  const find = (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "f";
-  if (!find && (event.key !== "/" || event.target.closest("input[type=search], textarea"))) return;
-  event.preventDefault();
-  event.stopPropagation();
-  showToc(true);
-  searchInput.focus({ preventScroll: true });
-});
-
 function updatePosition() {
   if (!session) return;
   const middle = scroller.scrollTop + scroller.clientHeight * 0.35;
@@ -913,7 +667,7 @@ scroller.addEventListener(
   { passive: true }
 );
 
-function showStatus(message, isError = false) {
+export function showStatus(message, isError = false) {
   statusEl.textContent = message;
   statusEl.classList.toggle("is-error", isError);
   statusEl.hidden = false;
@@ -937,94 +691,6 @@ onGlossaryChange(() => {
     if (sheet.state === "ready") prepare(sheet.num);
   });
 });
-
-// ─── Lecture à voix haute ──────────────────────────────────────────────
-// Phrase par phrase, dans la langue affichée, en suivant le texte des yeux.
-// Les voix sont celles de l'appareil : rien n'est envoyé.
-
-const SPEECH_LANG = { en: "en-US", fr: "fr-FR", es: "es-ES", de: "de-DE", it: "it-IT", nl: "nl-NL", ru: "ru-RU" };
-let speaking = null; // { stop }
-listenBtn.hidden = !("speechSynthesis" in window);
-
-function stopListening() {
-  if (!speaking) return;
-  speaking.stopped = true;
-  speaking = null;
-  window.speechSynthesis.cancel();
-  scroller.querySelectorAll(".is-spoken").forEach((el) => el.classList.remove("is-spoken"));
-  listenBtn.setAttribute("aria-pressed", "false");
-  listenBtn.querySelector("use").setAttribute("href", "#i-speak");
-}
-
-function speak(text, lang) {
-  return new Promise((resolve, reject) => {
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = SPEECH_LANG[lang] || lang;
-    const voice = window.speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith(lang));
-    if (voice) utterance.voice = voice;
-    utterance.onend = resolve;
-    utterance.onerror = (event) => (event.error === "canceled" || event.error === "interrupted" ? resolve() : reject(Object.assign(new Error(event.error), { voiceless: /unavailable/.test(event.error) })));
-    window.speechSynthesis.speak(utterance);
-  });
-}
-
-// Morceaux courts : certains navigateurs coupent une lecture trop longue.
-function speechParts(text) {
-  const sentences = text.match(/[^.!?…]+[.!?…]*\s*/gu) || [text];
-  const parts = [];
-  sentences.forEach((sentence) => {
-    const last = parts[parts.length - 1];
-    if (last && last.length + sentence.length < 180) parts[parts.length - 1] += sentence;
-    else parts.push(sentence);
-  });
-  return parts.map((part) => part.trim()).filter((part) => /[\p{L}\p{N}]/u.test(part));
-}
-
-async function startListening() {
-  const own = session;
-  const run = { stopped: false };
-  speaking = run;
-  listenBtn.setAttribute("aria-pressed", "true");
-  listenBtn.querySelector("use").setAttribute("href", "#i-stop");
-  const useTranslation = mode !== "original" && own.from !== own.to;
-  const lang = useTranslation ? own.to : own.from;
-  const alive = () => !run.stopped && own === session;
-  let first = anchorBlock()?.el;
-  try {
-    for (let num = own.page || 1; num <= own.doc.numPages; num += 1) {
-      const sheet = own.pages.get(num);
-      prepare(num);
-      if (num < own.doc.numPages) prepare(num + 1);
-      while (alive() && !(sheet.state === "ready" && (!useTranslation || sheet.translated))) await new Promise((r) => setTimeout(r, 150));
-      for (const block of sheet.blocks) {
-        if (!alive()) return;
-        if (first && block.el !== first) continue;
-        first = null;
-        if (block.type !== "text") continue;
-        const text = useTranslation ? block.translation : block.paragraph.text;
-        block.el.classList.add("is-spoken");
-        const rect = block.el.getBoundingClientRect();
-        const frame = scroller.getBoundingClientRect();
-        if (rect.top < frame.top + 20 || rect.bottom > frame.bottom - 90) {
-          scroller.scrollBy({ top: rect.top - frame.top - frame.height * 0.25, behavior: scrollMode() });
-        }
-        for (const part of speechParts(plainText(text || "", block.paragraph))) {
-          if (!alive()) return;
-          await speak(part, lang);
-        }
-        block.el.classList.remove("is-spoken");
-      }
-      first = null;
-    }
-    if (alive()) stopListening();
-  } catch (err) {
-    if (!alive()) return;
-    console.warn("Lecture à voix haute interrompue :", err);
-    stopListening();
-    showStatus(err.voiceless ? `Aucune voix ${LANGUAGES[lang]?.label.toLowerCase() || ""} disponible sur cet appareil.` : "La lecture s'est arrêtée. Réessaie.", true);
-  }
-}
-listenBtn.addEventListener("click", () => (speaking ? stopListening() : startListening()));
 
 document.getElementById("liseuse-close").addEventListener("click", () => view.close());
 openBtns.forEach((btn) =>
