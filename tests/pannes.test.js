@@ -1,6 +1,6 @@
 // Pannes : chaque message dit la vraie cause ; reprise après un plantage ;
 // lecture à voix haute (voix simulée) ; noms des boutons.
-const { chromium } = require("playwright");
+const { chromium, devices } = require("playwright");
 const { serve, PDF } = require("./serveur");
 const ok = (name, pass, info = "") => console.log(pass ? "PASS" : "FAIL", name, info);
 (async () => {
@@ -48,6 +48,23 @@ const ok = (name, pass, info = "") => console.log(pass ? "PASS" : "FAIL", name, 
   });
   const full = await page.evaluate(async () => (await import("/src/translate.js")).translateText("The chamber is large.", "en", "fr").catch((e) => `ERREUR ${e.message}`));
   ok("appareil plein : la traduction marche quand même", /chambre/i.test(full), full);
+
+  // Téléphone : un seul traducteur en mémoire à la fois
+  const phone = await (await browser.newContext({ serviceWorkers: "block", ...devices["Pixel 7"] })).newPage();
+  phone.on("pageerror", (e) => errors.push(e.message));
+  await phone.goto(site.url);
+  const pairs = await phone.evaluate(async () => {
+    const m = await import("/src/translate.js");
+    const ready = () => ["en-fr", "fr-en"].filter((p) => m.isEngineReady(...p.split("-"))).join();
+    const out = [];
+    for (const [a, z, text] of [["en", "fr", "The wall is thick."], ["fr", "en", "Le mur est épais."], ["en", "fr", "The wall is old."]]) {
+      const said = await m.translateText(text, a, z, { onEngineNeeded: () => m.loadEngine(a, z) });
+      out.push(`${ready()} ${said}`);
+    }
+    return out;
+  });
+  ok("téléphone : un seul traducteur à la fois", /^en-fr .*épais/.test(pairs[0]) && /^fr-en .*thick/.test(pairs[1]) && /^en-fr .*vieu|^en-fr .*ancien/.test(pairs[2]), pairs.join(" | "));
+  await phone.context().close();
 
   // Onglet tué par le système pendant une opération lourde
   await page.evaluate(() => {

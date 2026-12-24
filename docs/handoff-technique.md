@@ -493,6 +493,13 @@ Un mot demande plusieurs calculs à la suite sur le canal « gloss ». Les derni
 
 `CACHE_VERSION` : `lectio-shell-v46`.
 
+## Un seul traducteur en mémoire sur téléphone — le 24/12/2026
+
+- Le moteur gardait tous les modèles chargés : mesuré dans Chromium (Pixel 7 simulé), 430 Mo avec un sens, 541 avec deux, 701 avec trois. Sur les appareils `constrained`, `loadEngine` décharge le moteur avant de charger une autre paire.
+- Vitesse mesurée sur 109 pages, processeur ralenti 4 fois : ouverture 1,3 s, page suivante 140 à 195 ms, saut à la page 80 en 0,3 s. Les longs calculs vus au profileur sont dans des workers, pas sur l'écran.
+
+`CACHE_VERSION` : `lectio-shell-v47`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

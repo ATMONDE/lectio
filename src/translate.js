@@ -375,6 +375,10 @@ export async function loadEngine(sourceLang, targetLang, onProgress) {
   if (route.every((key) => readyPairs.has(key))) return;
 
   const entries = await registry();
+  // Téléphone : un seul traducteur à la fois. Chaque langue de plus gardait
+  // sinon 110 à 160 Mo ; relire un modèle déjà téléchargé prend moins d'une
+  // seconde. (Sans effet si le moteur travaille.)
+  if (constrained && [...readyPairs].some((key) => !route.includes(key))) releaseTranslator();
   const files = route.flatMap((key) => Object.values(entries[key.replace("-", "")] || {}));
   progress = { total: files.reduce((sum, file) => sum + (file.size || 0), 0) || 1, loaded: new Map(), onProgress };
   try {
