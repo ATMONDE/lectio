@@ -473,7 +473,7 @@ function paperRight(pState, [r, g, b], left, top, height, maxWidth) {
       for (let y = 0; y < h; y += 1) {
         const i = (y * w + x) * 4;
         if (Math.abs(data[i] - r) + Math.abs(data[i + 1] - g) + Math.abs(data[i + 2] - b) > 60) {
-          return Math.max(0, x / k - height * 0.35);
+          return Math.max(0, x / k - height * 0.45);
         }
       }
     }
@@ -487,6 +487,7 @@ function paperRight(pState, [r, g, b], left, top, height, maxWidth) {
 // fin de la dernière ligne, puis l'espace libre sous le paragraphe.
 function buildSlots(paragraph, page) {
   const lines = paragraph.lines;
+  const self = paragraph.self || paragraph;
   const colLeft = Math.min(...lines.map((l) => l.left));
   const colRight = Math.max(...lines.map((l) => l.left + l.width));
   const single = lines.length === 1;
@@ -524,8 +525,13 @@ function buildSlots(paragraph, page) {
     const end = slot.left + slot.width;
     if (slot.maxWidth <= slot.width + 1) return;
     let limit = slot.left + slot.maxWidth;
+    // Titre d'un sommaire : il peut avancer sur ses points de conduite.
+    if (paragraph.leaderRight) {
+      slot.maxWidth = Math.max(slot.width, paragraph.leaderRight - slot.left - slot.height);
+      return;
+    }
     page.paragraphs.forEach((other) => {
-      if (other === paragraph) return;
+      if (other === self) return;
       other.lines.forEach((line) => {
         const sameBand = line.top < slot.top + slot.height * 1.2 && line.top + line.height > slot.top - slot.height * 0.2;
         if (sameBand && line.left >= end - 1) limit = Math.min(limit, line.left - slot.height * 0.4);
@@ -533,7 +539,8 @@ function buildSlots(paragraph, page) {
     });
     const lookRight = page.pState && state.overlayAutoColor ? paragraphLook(page.pState, paragraph) : null;
     if (lookRight?.rgb && limit > end) {
-      limit = end + paperRight(page.pState, lookRight.rgb[0], end + 1, slot.top - slot.height * 0.1, slot.height * 1.25, limit - end - 1);
+      // (À mi-hauteur : les jambages de la ligne du dessus ne sont pas des obstacles.)
+      limit = end + paperRight(page.pState, lookRight.rgb[0], end + 1, slot.top + slot.height * 0.22, slot.height * 0.9, limit - end - 1);
     }
     if (slot.center == null) slot.maxWidth = Math.max(slot.width, limit - slot.left);
   });
@@ -542,7 +549,7 @@ function buildSlots(paragraph, page) {
   const lastBottom = last.top + last.height;
   let nextTop = page.height ? page.height - last.height * 2 : lastBottom;
   page.paragraphs.forEach((other) => {
-    if (other === paragraph) return;
+    if (other === self) return;
     other.lines.forEach((line) => {
       const overlaps = line.left < colRight && line.left + line.width > colLeft;
       if (overlaps && line.top > last.top + last.height * 0.5) nextTop = Math.min(nextTop, line.top);
@@ -629,7 +636,8 @@ function coverBox(line, loose) {
   return { padTop, height: line.height + padTop + padBottom };
 }
 
-function drawPending(pState, paragraph, index) {
+function drawPending(pState, original, index) {
+  const paragraph = hung(original);
   paragraph.lines.forEach((line) => {
     const { padTop, height } = coverBox(line, paragraph.scanned && !paragraph.exact);
     const el = document.createElement("div");
@@ -643,14 +651,39 @@ function drawPending(pState, paragraph, index) {
   });
 }
 
+// Élément de liste : la puce (ou le numéro) d'origine reste en place, seul le
+// texte qui la suit est recouvert et recomposé.
+function hung(paragraph) {
+  if (!paragraph.marker) return paragraph;
+  paragraph._hung ||= {
+    ...paragraph,
+    self: paragraph,
+    lines: paragraph.lines.map((line, i) => (i ? line : { ...line, left: paragraph.marker.left, width: line.left + line.width - paragraph.marker.left })),
+  };
+  return paragraph._hung;
+}
+function withoutMarker(text, paragraph) {
+  const { marker } = paragraph;
+  if (!marker) return null;
+  const start = text.trimStart();
+  if (start.startsWith(marker.text)) return start.slice(marker.text.length).trimStart();
+  const mark = /^\uE000\d+\uE001\s*/u.exec(start);
+  return mark && plainText(mark[0], paragraph).trim() === marker.text ? start.slice(mark[0].length) : null;
+}
+
 /**
  * Compose la traduction d'un paragraphe : la liste des lignes à dessiner
  * (cache + texte), en coordonnées de la page. Sert à l'affichage (éléments
  * HTML) comme à l'export PDF (dessin sur un canvas) — même rendu partout.
  */
 export function composeParagraph(pState, page, index, text) {
-  const paragraph = pState.paragraphs[index];
+  let paragraph = pState.paragraphs[index];
   if (!paragraph?.lines.length) return [];
+  const body = withoutMarker(text || "", paragraph);
+  if (body) {
+    paragraph = hung(paragraph);
+    text = body;
+  }
   // Formules, code… : recopiés en image depuis la page quand c'est possible,
   // sinon remis en texte.
   const chips = formulaChips(pState, paragraph);

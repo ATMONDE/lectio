@@ -500,6 +500,21 @@ Un mot demande plusieurs calculs à la suite sur le canal « gloss ». Les derni
 
 `CACHE_VERSION` : `lectio-shell-v47`.
 
+## Mises en page variées — le 24/12/2026
+
+Essai sur des pages fabriquées (`varie.pdf`, test `mise-en-page`). Corrigé :
+
+- Sommaire : les points de conduite sont du dessin (`splitLeaders`, `src/text-layer.js`). Le titre se traduit seul et peut avancer dessus (`leaderRight`) ; le numéro de page reste en place, et disparaît de la liseuse (`folio`).
+- Listes : la puce ou le numéro détaché du texte reste celui de la page (`marker`, `hung`), le texte s'aligne après. Listes serrées et bibliographies : un bloc par élément (`listKind`).
+- Bibliographie laissée telle quelle (`isReference`, raison « référence ») ; la liseuse la montre en texte.
+- Appel de note : mis entre parenthèses avant le point pour le moteur, puis remis en exposant. « 300 °C », « 45° » protégés. Dates avec un mois en lettres traduites.
+- Nom propre seul : une parenthèse inventée par le moteur est retirée. Espace insécable française avant « : ; ! ? ».
+- Un jambage de la ligne du dessus n'est plus pris pour un obstacle (`paperRight`).
+
+Reste : le gras en début de paragraphe (« Warning. ») n'est pas repris ; une étiquette de schéma traduite peut couper un trait.
+
+`CACHE_VERSION` : `lectio-shell-v48`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

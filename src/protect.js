@@ -47,6 +47,8 @@ const PATTERNS = [
   /(?<![\p{L}\p{N}])[a-z]{2,}(?:[A-Z][a-z0-9]+)+(?![\p{L}\p{N}])/gu, // identifiantEnCamelCase
   /\b[\w-]+\.(?:js|mjs|cjs|ts|tsx|jsx|py|ipynb|java|kt|c|cc|cpp|h|hpp|cs|rb|go|rs|php|swift|html?|css|scss|json|xml|ya?ml|toml|ini|sh|bat|ps1|sql|md|tex|bib|txt|csv|tsv|log|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|svg|webp|zip|tar|gz|exe|dll|so)\b/giu, // nom de fichier
   /(?:^|(?<=\s))(?:~|\.{1,2})?\/(?:[\w.-]+\/)*[\w.-]+/gu, // chemin /usr/bin/env, ./src/app
+  /[+−-]?\d+(?:[.,]\d+)?\s?°(?:\s?[CFK](?!\p{L}))?/gu, // température, angle (« 300 °C » donnait « 300 oC »)
+  /(?<=\p{L}{3}[.,;:!?)"”»]?)[¹²³⁰⁴-⁹]+(?![\p{L}\p{N}⁺⁻])/gu, // appel de note
   /`[^`\n]{1,80}`/gu, // `code`
   /[★☆✦✧✪✓✔✗✘➢➣➤►▶▸▹◆◇◈■□▪▫●○◦‣⁃\uE002-\uF8FF]+/gu, // symboles et puces dessinées (polices de symboles)
   /(?<![\p{L}\p{N}_$])(?:[A-Za-z_$][\w$]*\.)+[A-Za-z_$][\w$]*\s?\([^()\n]{0,60}\)/gu, // objet.methode(…)
@@ -237,9 +239,28 @@ function looksLikeCode(text, mono) {
   return signals >= 3 || (signals >= 2 && symbols / letters > 0.12);
 }
 
+// Mois des langues de Lectio : « 12 May 1980 » se traduit.
+const MONTHS = new Set(
+  ["en", "fr", "es", "de", "it", "nl", "ru"].flatMap((lang) => {
+    const name = new Intl.DateTimeFormat(lang, { day: "numeric", month: "long", timeZone: "UTC" });
+    return Array.from({ length: 12 }, (_, m) => name.formatToParts(new Date(Date.UTC(2024, m, 5))).find((part) => part.type === "month")?.value.toLocaleLowerCase());
+  })
+);
+
+// Entrée de bibliographie : auteurs, titre et revue restent dans leur langue,
+// comme dans un article traduit (le moteur mélangeait « [1] J. Smith »).
+function isReference(text) {
+  if (text.length > 600 || !/(?<!\d)(?:1[89]|20)\d{2}(?!\d)/u.test(text)) return false;
+  const numbered = /^\[\d{1,3}\]\s*\S/u.test(text);
+  const authors = /^(?:\[\d{1,3}\]\s*|\d{1,3}\.\s+)?(?:\p{Lu}\.[\s-]?){1,3}\p{Lu}[\p{L}'’-]+(?:,|\s+(?:and|et|und|y|e|en|&)\s)|^(?:\[\d{1,3}\]\s*|\d{1,3}\.\s+)?\p{Lu}[\p{L}'’-]+,?\s(?:\p{Lu}\.[\s-]?){1,3}/u.test(text);
+  const source = /\b(?:vol|pp|no|eds?|doi|proc|trans)\b\.?|arXiv|Press|Journal|Proceedings|Conference|Springer|Elsevier|Wiley|IEEE|University|[“"«]|\(\d{4}[a-z]?\)/iu.test(text);
+  return (numbered || authors) && source;
+}
+
 /**
  * Faut-il traduire ce paragraphe ? Retourne `null` (oui) ou la raison de le
- * laisser tel quel : "formule", "code", "chiffres", "symboles", "image".
+ * laisser tel quel : "formule", "code", "chiffres", "symboles", "image",
+ * "référence".
  * Résultat mémorisé sur le paragraphe.
  */
 export function keepReason(paragraph) {
@@ -259,7 +280,8 @@ export function keepReason(paragraph) {
   else if ((paragraph.mathShare || 0) > 0.5 && longWords.length <= 1) reason = "formule";
   else if (mathMarks >= 1 && longWords.length <= 1 && !/[.!?…]$/u.test(text.trim())) reason = "formule";
   else if (looksLikeCode(text, paragraph.kind === "mono" || (paragraph.monoShare || 0) > 0.6)) reason = "code";
-  else if (digits > letters && longWords.length <= 3) reason = "chiffres";
+  else if (isReference(text)) reason = "référence";
+  else if (digits > letters && longWords.length <= 3 && !longWords.some((w) => MONTHS.has(w.toLocaleLowerCase()))) reason = "chiffres";
   else if (paragraph.fromImage) {
     // Texte lu dans une figure : on ne le remplace que s'il s'agit de vraies
     // phrases bien lues — pas des étiquettes d'axe ou des lettres éparses.
@@ -321,8 +343,16 @@ function makeSlots(text, ranges, terms = [], sourceLang = "", targetLang = "") {
     const named = object && NAMED_TARGETS.has(targetLang);
     // Ailleurs (« Several authors [4–7] have… »), une simple parenthèse.
     const aside = citation && !object && /(?:^|[^([])\s*$/u.test(before) && /\S/u.test(before);
-    slots.push({ mark: String(n), original, index, value, named, aside });
-    masked += before + (named ? `${NAME} ${n}` : aside ? `(${n})` : n);
+    // Appel de note : une parenthèse avant la ponctuation (« ways (n). Most »),
+    // pour que la phrase finisse au bon endroit ; l'exposant est remis ensuite.
+    const note = value === undefined && /^[¹²³⁰⁴-⁹]+$/u.test(original) && /\p{L}{3}[.,;:!?)"”»]?$/u.test(text.slice(0, a));
+    // Écrits dans la police de la traduction plutôt que recopiés en image.
+    const typed = note || /^[+−-]?[\d.,]+\s?°(?:\s?[CFK])?$/u.test(original);
+    slots.push({ mark: String(n), original, index, value, named, aside, note, typed });
+    if (note) {
+      const stop = /[.,;:!?]$/u.exec(before)?.[0] || "";
+      masked += `${before.slice(0, before.length - stop.length)} (${n})${stop}`;
+    } else masked += before + (named ? `${NAME} ${n}` : aside ? `(${n})` : n);
     cursor = b;
     n += 3137;
   }
@@ -359,10 +389,10 @@ function restore(translated, slots, markers = false) {
   for (const slot of slots) {
     const { mark, original } = slot;
     // Le moteur peut écrire « 7 301 » ou « 7.301 » : on tolère un séparateur.
-    const re = new RegExp(`${slot.aside ? "\\(?" : ""}(?<!\\p{N})${slot.named ? `(?:${NAME}\\s+)?` : ""}${mark.split("").join("[\\s\\u00A0\\u202F.,]?")}(?!\\p{N})${slot.aside ? "\\)?" : ""}`, "u");
+    const re = new RegExp(`${slot.note ? "\\s*\\(?" : slot.aside ? "\\(?" : ""}(?<!\\p{N})${slot.named ? `(?:${NAME}\\s+)?` : ""}${mark.split("").join("[\\s\\u00A0\\u202F.,]?")}(?!\\p{N})${slot.aside || slot.note ? "\\)?" : ""}`, "u");
     const found = re.exec(out);
     if (!found) return null;
-    const value = slot.value ?? (markers ? `\uE000${slot.index}\uE001` : original);
+    const value = slot.value ?? (markers && !slot.typed ? `\uE000${slot.index}\uE001` : original);
     out = out.slice(0, found.index) + value + out.slice(found.index + found[0].length);
   }
   // Un nom prêté s'est détaché de son nombre : traduction refusée.
@@ -512,7 +542,13 @@ async function translateCell(paragraph, sourceLang, targetLang, options) {
 }
 
 async function translateShort(source, sourceLang, targetLang, options) {
-  const text = spellOut(source, sourceLang);
+  const out = await translateBrief(spellOut(source, sourceLang), sourceLang, targetLang, options);
+  // Seul, un nom propre faisait inventer une suite (« John Baker » → « John
+  // Baker (États-cue ») : pas de parenthèse que l'original n'a pas.
+  return out && source.length < 60 && !/[([]/u.test(source) ? out.replace(/(?<=\S)\s*[([].*$/su, "") : out;
+}
+
+async function translateBrief(text, sourceLang, targetLang, options) {
   // (Sigles exclus : « EUT » n'est pas un mot de la langue.)
   if (/^\p{L}[\p{Ll}'’-]{2,}$/u.test(text.trim())) return translateLoneWord(text.trim(), sourceLang, targetLang, options);
   const short = /^\p{Ll}/u.test(text) && text.length <= 40 && text.trim().split(/\s+/u).length <= 5;
@@ -728,11 +764,16 @@ async function translateCore(text, sourceLang, targetLang, { ranges: extra = [],
  */
 export async function translateParagraph(paragraph, sourceLang, targetLang, options = {}) {
   if (keepReason(paragraph)) return null;
-  const cell = paragraph.row && (await translateCell(paragraph, sourceLang, targetLang, options));
-  if (cell) return cell;
   // Marques « \uE000n\uE001 » à la place des passages protégés : la page y
   // recopie l'original (voir full-doc-overlay.js) ; plainText() pour le texte.
-  return translateProtected(paragraph.text, sourceLang, targetLang, { ...options, known: paragraphRanges(paragraph), markers: true });
+  const cell = paragraph.row && (await translateCell(paragraph, sourceLang, targetLang, options));
+  if (cell) return cell;
+  return frenchSpaces(await translateProtected(paragraph.text, sourceLang, targetLang, { ...options, known: paragraphRanges(paragraph), markers: true }), targetLang);
+}
+
+// Typographie française : espace insécable avant « : ; ! ? » (« Rappelez-vous: »).
+function frenchSpaces(text, targetLang) {
+  return targetLang === "fr" && text ? text.replace(/(?<=[\p{L}»)])[ \u00A0]?([:;!?])(?=\s|$)/gu, "\u00A0$1") : text;
 }
 
 /**

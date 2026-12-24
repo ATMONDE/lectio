@@ -36,7 +36,7 @@ export const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.
 /** Suite de blocs dans l'ordre de lecture : textes et découpes de la page. */
 export async function layoutOf({ page, model, canvas, ctx, scale }) {
   const full = { left: 0, top: 0, width: canvas.width, height: canvas.height };
-  const items = model.map((paragraph) => ({ paragraph, box: boxOf(paragraph), keep: keepReason(paragraph) }));
+  const items = model.map((paragraph) => ({ paragraph, box: boxOf(paragraph), keep: keepReason(paragraph) === "référence" ? null : keepReason(paragraph) }));
   const heights = items.flatMap(({ paragraph }) => paragraph.lines.map((l) => [l.height, l.width]));
   const body = weightedMedian(heights);
 
@@ -64,6 +64,7 @@ export async function layoutOf({ page, model, canvas, ctx, scale }) {
       previousKeep = null;
       continue;
     }
+    if (item.paragraph.folio) continue; // numéro de page d'un sommaire
     const edge = item.box.top < canvas.height * 0.07 || item.box.top + item.box.height > canvas.height * 0.93;
     const text = item.paragraph.text.trim();
     // Numéro de page, filet de titre courant : inutiles hors de la page.

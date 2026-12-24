@@ -123,7 +123,7 @@ function keptMessage(span, context) {
   }
   const paragraph = span.parentElement?._model?.[Number(span.dataset.p)];
   const reason = paragraph && keepReason(paragraph);
-  if (!reason || reason === "image") return null; // texte d'une figure : demandé exprès, on le traduit
+  if (!reason || reason === "image" || reason === "référence") return null; // demandé exprès : on le traduit
   if (state.currentMode === "paragraph") return KEPT_MESSAGES[reason];
   // Une phrase d'un tel paragraphe : seulement si elle-même n'a rien à traduire.
   const text = getTextForMode(span);

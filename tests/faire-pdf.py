@@ -79,4 +79,57 @@ for x, texts in ((50, chamber), (310, studies[:3])):
         block.drawOn(c, x, y - h)
         y -= h + 11
 c.save()
+
+# Mises en page variées : notes, listes, encadrés, sommaire, lettre, bibliographie
+from reportlab.lib.styles import ParagraphStyle as S
+c = canvas.Canvas(os.path.join(out, "varie.pdf"), pagesize=A4)
+def put(t, x, top, w, **k):
+    st = S("s", **{"fontName": "Times-Roman", "fontSize": 11, "leading": 14, **k}); p = Paragraph(t, st); _, h = p.wrap(w, 800); p.drawOn(c, x, top - h); return top - h
+# p1 : article
+c.setFont("Times-Italic", 9); c.drawString(60, 810, "Journal of Applied Heat, vol. 12"); c.drawRightString(535, 810, "17")
+y = put("Heat transfer in thin walls", 60, 780, 475, fontName="Times-Bold", fontSize=18, leading=22) - 10
+y = put("The wall of a furnace loses heat in three ways.<super size=7>1</super> Most of the energy leaves by radiation, as shown in earlier work [4, 7]. The rest leaves by conduction (see Section 3).", 60, y, 475, alignment=4) - 10
+for t in ["The temperature of the inner wall must stay constant.", "The thickness of the wall is measured at five points, and the smallest value is kept for the rest of the calculation.", "The air outside the furnace is dry."]:
+    c.setFont("Times-Roman", 11); c.drawString(70, y - 11, "\u2022"); y = put(t, 85, y, 440) - 4
+y -= 6
+for i, t in enumerate(["Switch off the power supply.", "Wait ten minutes before you open the door.", "Remove the sample with the metal tongs."], 1):
+    c.setFont("Times-Roman", 11); c.drawString(70, y - 11, f"{i}."); y = put(t, 88, y, 440) - 4
+y -= 8
+c.setFillColor(colors.HexColor("#1f4e79")); c.rect(60, y - 60, 475, 58, fill=1, stroke=0); c.setFillColor(colors.black)
+put("<b>Warning.</b> Never touch the outer wall while the furnace is running. The surface can reach a temperature of 300 °C in a few minutes.", 72, y - 12, 450, textColor=colors.white); y -= 74
+c.setFillColor(colors.HexColor("#fff2cc")); c.rect(60, y - 44, 475, 42, fill=1, stroke=0); c.setFillColor(colors.black)
+put("Remember: the heat flux depends on the difference between the two temperatures, not on their sum.", 72, y - 8, 450, textColor=colors.HexColor("#7f3f00")); y -= 58
+c.setStrokeColor(colors.black); c.rect(180, y - 90, 220, 88); c.line(190, y - 80, 390, y - 20); c.setFont("Helvetica", 8); c.drawString(300, y - 40, "inner wall"); c.drawString(195, y - 60, "outer wall"); y -= 98
+y = put("<b>Figure 2.</b> <i>Temperature across the wall after one hour of heating.</i>", 60, y, 475, fontSize=9, leading=11, alignment=1) - 14
+y = put("The results are given in Table 1. The heat flux is almost constant after one hour, which confirms the model.", 60, y, 475, alignment=4)
+c.line(60, 92, 200, 92)
+put("<super size=6>1</super> A fourth way exists when the furnace is open, but it is not studied here.", 60, 88, 475, fontSize=8, leading=10)
+c.showPage()
+# p2 : lettre / sommaire / citation
+c.setFont("Times-Bold", 16); c.drawString(60, 780, "Contents")
+y = 750; c.setFont("Times-Roman", 11)
+for t, n in [("1  Introduction", 3), ("2  Materials and methods", 8), ("2.1  Preparation of the samples", 9), ("3  Results and discussion", 21), ("References", 34)]:
+    c.drawString(60, y, t); w = c.stringWidth(t, "Times-Roman", 11); c.drawString(64 + w, y, "." * int((455 - w) / 2.75)); c.drawRightString(535, y, str(n)); y -= 18
+y = put("\u201cA good experiment is worth more than a hundred opinions.\u201d", 110, y - 10, 370, fontName="Times-Italic", fontSize=13, leading=17, alignment=1) - 16
+y = put("Dear Mrs. Baker,<br/><br/>Thank you for your letter of 3 March 2021. Please find enclosed the two reports you asked for. The first one is a summary; the second one gives all the details.<br/><br/>Yours sincerely,", 60, y, 475) - 18
+c.setFont("Times-Roman", 11)
+for a, b in [("Name:", "John Baker"), ("Date of birth:", "12 May 1980"), ("Address:", "12 King Street, London"), ("Phone number:", "+44 20 7946 0958")]:
+    c.setFont("Times-Bold", 11); c.drawString(60, y, a); c.setFont("Times-Roman", 11); c.drawString(170, y, b); y -= 16
+y = put("Definition 3 (steady state)", 60, y - 8, 475, fontName="Times-Bold") - 2
+y = put("A system is in a steady state if none of its quantities change with time. In other words, the derivative of each quantity is zero.", 80, y, 455, fontName="Times-Italic") - 10
+y = put("[1] J. Smith and A. Jones, \u201cHeat in walls\u201d, Journal of Heat, vol. 3, pp. 12\u201319, 1998.<br/>[2] M. Brown, Introduction to Physics, Oxford University Press, 2004.", 60, y, 475, fontSize=9, leading=12)
+c.showPage()
+# p3 : autres formes de sommaire, listes serrées
+c.setFont("Times-Roman", 11)
+c.drawString(60, 780, "Heat and energy" + "." * 90 + "12")
+c.drawString(60, 760, "Cold water"); x = 130
+while x < 500: c.drawString(x, 760, "."); x += 7
+c.drawRightString(535, 760, "48")
+y = 720
+for t in ["\u2022 The door is closed.", "\u2022 The window is open.", "\u2022 The light is on."]: c.drawString(60, y, t); y -= 13
+y -= 20
+for t in ["1. Open the box.", "2. Read the book.", "3. Close the door."]: c.drawString(60, y, t); y -= 13
+y -= 20
+put("We waited..... and then the door opened. The angle is 45\u00b0 and the temperature is 20 \u00b0C.", 60, y, 475)
+c.save()
 print("PDF d'essai dans", out)

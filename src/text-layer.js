@@ -59,7 +59,7 @@ export function buildPageModel(textContent, viewport, lang, page) {
     })
     .filter((run) => run && run.height > 0.5 && run.width > 0);
 
-  return linkTableRows(groupIntoParagraphs(dedupe(runs)).map((lines) => buildParagraph(lines, lang)));
+  return linkTableRows(groupIntoParagraphs(splitLeaders(dedupe(runs))).map((lines) => buildParagraph(lines, lang)));
 }
 
 /**
@@ -105,6 +105,59 @@ function dedupe(runs) {
     kept.push(run);
   }
   return kept;
+}
+
+// Points de conduite (« Introduction ........ 3 ») et lignes à remplir
+// (« Nom : ________ ») : du dessin, pas du texte. Le titre et le numéro de
+// page deviennent deux blocs ; les points restent ceux de la page.
+const LEADER_RE = /(?:[.·•…_]\s?){5,}|…{2,}/u;
+function splitLeaders(runs) {
+  const dots = (run) => /^[.·…_\s]+$/u.test(run.str);
+  const out = [];
+  let leader = null; // { left, right, height, baseline, before }
+  const wide = (l) => l.right - l.left > l.height * 2.5;
+  const flush = () => {
+    if (leader && !wide(leader)) out.push(...leader.runs);
+    else if (leader?.before) leader.before.leaderRight = leader.right;
+    leader = null;
+  };
+  const add = (run) => {
+    const next = leader && Math.abs(run.baseline - leader.baseline) < run.height * 0.3 && run.left - leader.right < run.height * 1.2 && run.left >= leader.left;
+    if (dots(run) && next) {
+      leader.right = run.left + run.width;
+      leader.runs.push(run);
+      return;
+    }
+    const ended = leader && wide(leader) && Math.abs(run.baseline - leader.baseline) < run.height * 0.5 && run.left > leader.left;
+    flush();
+    if (dots(run)) {
+      const last = out[out.length - 1];
+      const before = last && Math.abs(last.baseline - run.baseline) < run.height * 0.5 && last.left < run.left ? last : null;
+      leader = { left: run.left, right: run.left + run.width, height: run.height, baseline: run.baseline, before, runs: [run] };
+      return;
+    }
+    if (ended) run.afterLeader = true;
+    out.push(run);
+  };
+  runs.forEach((run) => {
+    const found = LEADER_RE.exec(run.str);
+    if (!found || dots(run)) return add(run);
+    // Tout dans un seul fragment : coupé d'après la largeur des caractères.
+    measureCtx.font = `${Math.max(1, run.height)}px ${run.family}`;
+    const whole = measureCtx.measureText(run.str).width || 1;
+    const at = (n) => (run.width * measureCtx.measureText(run.str.slice(0, n)).width) / whole;
+    const end = found.index + found[0].length;
+    if (at(end) - at(found.index) < run.height * 2.5) return add(run);
+    [[0, found.index], [found.index, end], [end, run.str.length]].forEach(([a, b]) => {
+      const raw = run.str.slice(a, b);
+      if (!raw.trim()) return;
+      const lead = raw.length - raw.trimStart().length;
+      const str = raw.trim();
+      add({ ...run, str, left: run.left + at(a + lead), width: at(a + lead + str.length) - at(a + lead) });
+    });
+  });
+  flush();
+  return out;
 }
 
 export function renderNativeTextLayer(textContent, viewport, textLayerEl, lang, page) {
@@ -239,6 +292,29 @@ function splitTableRows(paragraphs) {
   }
 }
 
+// Début d'un élément de liste : puce, tiret, « 1. », « a) », « [12] ».
+function listKind(str) {
+  const text = str.trim();
+  if (/^[•▪‣◦●■➢➣►](?:\s|$)/u.test(text)) return "bullet";
+  if (/^[–—-](?:\s|$)/u.test(text)) return "dash";
+  if (/^\[\d{1,3}\]/u.test(text)) return "reference";
+  if (/^\(?\d{1,2}[.)](?:\s|$)/u.test(text)) return "number";
+  if (/^\(?[a-z][.)](?:\s|$)/u.test(text)) return "letter";
+  return null;
+}
+
+// Puce ou numéro détaché du texte : il reste celui de la page, et la
+// traduction s'aligne sur le texte. (Aussi : l'appel d'une note de bas de page.)
+const MARKER_RE = /^(?:[•▪‣◦●○■□➢➣►▶★–—\uE002-\uF8FF-]|\(?(?:\d{1,3}|[a-z]|[ivx]{1,4})[.)])$/u;
+function markerOf(tokens, lines) {
+  const [first, second] = tokens;
+  if (!second || second.top > lines[0].top + lines[0].height * 0.5) return null;
+  const gap = second.left - (first.left + first.width);
+  const note = /^\d{1,3}$/u.test(first.display) && first.height < second.height * 0.85 && first.top + first.height < second.top + second.height * 0.85;
+  if (!note && !(MARKER_RE.test(first.display) && gap > second.height * 0.4)) return null;
+  return { text: first.display, left: second.left };
+}
+
 // Regroupe les fragments de pdf.js en lignes visuelles puis en paragraphes.
 // Retourne un tableau de paragraphes, chacun étant un tableau de lignes
 // ({ runs, height }).
@@ -272,7 +348,7 @@ function groupIntoParagraphs(runs) {
       const gap = run.left - (prev.left + prev.width);
       // Grand vide sur une même ligne (colonnes, cellules de tableau) ou
       // retour en arrière : c'est un autre bloc de texte.
-      if (gap > run.height * 2.4 || gap < -run.height * 2) {
+      if (run.afterLeader || gap > run.height * 2.4 || gap < -run.height * 2) {
         line = { runs: [run], height: run.height };
         paragraphs.push([line]);
       } else {
@@ -298,8 +374,13 @@ function groupIntoParagraphs(runs) {
         line.runs.every((r) => r.font?.bold) &&
         !run.font?.bold &&
         (ratio < 0.95 || lineRight - lineLeft < run.width * 0.75);
+      // Liste aux lignes serrées, bibliographie : chaque puce, chaque numéro
+      // ouvre un bloc.
+      const kind = line && listKind(run.str);
+      const current = paragraphs[paragraphs.length - 1];
+      const item = kind && (kind === "bullet" || listKind(current[0].runs[0].str) === kind);
       const isNewParagraph =
-        !prev || dy < 0 || besides || definition || headed || dy > Math.max(run.height, line.height) * paragraphBreak || ratio > 1.25 || ratio < 0.8;
+        !prev || item || dy < 0 || besides || definition || headed || dy > Math.max(run.height, line.height) * paragraphBreak || ratio > 1.25 || ratio < 0.8;
       line = { runs: [run], height: run.height };
       if (isNewParagraph) paragraphs.push([line]);
       else paragraphs[paragraphs.length - 1].push(line);
@@ -438,6 +519,9 @@ function buildParagraph(lines, lang) {
     bold: votes.bold > votes.prose / 2,
     italic: votes.italic > votes.prose / 2,
     justified: isJustified(lineBoxes),
+    marker: markerOf(tokens, lineBoxes),
+    leaderRight: lines.length === 1 ? lines[0].runs[lines[0].runs.length - 1].leaderRight : undefined,
+    folio: Boolean(lines[0].runs[0].afterLeader) && /^[\divxlc]+$/iu.test(text.trim()),
     // Boîte de chaque mot (repère du texte ci-dessus) : sert à recopier une
     // formule telle quelle, en image, dans la ligne traduite.
     boxes: tokens.map((t) => ({ a: t.start - lead, b: t.start - lead + t.display.length, left: t.left, top: t.top, width: t.width, height: t.height })),
