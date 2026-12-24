@@ -438,6 +438,16 @@ Un mot demande plusieurs calculs à la suite sur le canal « gloss ». Les derni
 
 `CACHE_VERSION` : `lectio-shell-v40`.
 
+## Recherche : le bon mot, même dans un tableau — le 24/12/2026
+
+- `locate` (`src/search-panel.js`) retrouve un résultat par les 40 lettres qui l'entourent, sans tenir compte des espaces ni des césures. Vue normale et liseuse s'en servent. Avant, tout résultat menait au premier mot de la page.
+- Mot coupé en fin de ligne (« quan-/tity ») : recollé dans le texte cherché. Contrepartie : un mot composé coupé à son trait d'union se cherche sans ce trait.
+- Liseuse : `wordsIn` garde la place des mots de chaque découpe (`boxes` du texte natif, `places` du texte reconnu) ; le mot trouvé est marqué sur l'image d'origine (`.lis-spot`). Toucher un tableau montre son autre langue (`block.flipped`).
+- « Tout traduire » : l'original du paragraphe reparaît le temps de montrer le mot.
+- Tests : `hits.js`, `hits2.js`.
+
+`CACHE_VERSION` : `lectio-shell-v41`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

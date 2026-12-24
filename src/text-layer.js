@@ -684,6 +684,7 @@ export function renderOcrTextLayer(ocrParagraphs, pageWidth, textLayerEl, lang, 
     const lineBoxes = [];
     let exact = true;
     let cursor = 0;
+    const places = []; // place de chaque mot (repère du texte)
 
     paragraph.lines.forEach((line) => {
       let left = Infinity;
@@ -720,6 +721,7 @@ export function renderOcrTextLayer(ocrParagraphs, pageWidth, textLayerEl, lang, 
         top = Math.min(top, box.top);
         right = Math.max(right, box.left + box.width);
         bottom = Math.max(bottom, box.top + box.height);
+        places.push({ a: cursor, b: cursor + word.text.length, ...box });
         cursor += word.text.length + 1;
       });
 
@@ -750,6 +752,7 @@ export function renderOcrTextLayer(ocrParagraphs, pageWidth, textLayerEl, lang, 
       italic: false,
       justified: isJustified(lineBoxes),
       scanned: true,
+      places,
       // `exact` : corps et ligne de base connus (sinon, simple boîte des mots).
       exact,
     });

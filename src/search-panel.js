@@ -55,7 +55,9 @@ async function readPageText(doc, num, cache) {
   let text = "";
   try {
     const content = await (await doc.getPage(num)).getTextContent();
-    text = content.items.map((item) => item.str + (item.hasEOL ? " " : "")).join("");
+    text = content.items.map((item) => item.str + (item.hasEOL ? "\n" : "")).join("");
+    // Mot coupé en fin de ligne (« quan- / tity ») : recollé, sinon introuvable.
+    text = text.replace(/(\p{L})-\n+(?=\p{Ll})/gu, "$1");
   } catch {
     // page illisible : simplement ignorée
   }
@@ -123,6 +125,41 @@ export async function renderSearchPanel() {
   });
 }
 
+/**
+ * Retrouve dans `text` le passage trouvé `hit` ({ text, start, end }), là où
+ * les mots autour se ressemblent le plus : { start, end }, ou null. Seuls
+ * lettres et chiffres comptent (espaces et césures varient d'une lecture de
+ * la page à l'autre).
+ */
+export function locate(text, hit) {
+  const wanted = hit.text.slice(hit.start, hit.end);
+  const kept = /[\p{L}\p{N}]/u.test(wanted) ? /[\p{L}\p{N}]/u : /\S/u;
+  const compact = (part) => {
+    const { folded, map } = fold(part);
+    let out = "";
+    const at = [];
+    for (let i = 0; i < folded.length; i += 1) {
+      if (!kept.test(folded[i])) continue;
+      out += folded[i];
+      at.push(map ? map[i] : i);
+    }
+    return { folded: out, map: at };
+  };
+  const AROUND = 40;
+  const before = compact(hit.text.slice(Math.max(0, hit.start - AROUND * 2), hit.start)).folded.slice(-AROUND);
+  const after = compact(hit.text.slice(hit.end, hit.end + AROUND * 2)).folded.slice(0, AROUND);
+  const needle = compact(wanted).folded;
+  const page = compact(text);
+  let best = null;
+  for (let i = needle ? page.folded.indexOf(needle) : -1; i !== -1; i = page.folded.indexOf(needle, i + 1)) {
+    let score = 0;
+    for (let k = 1; k <= before.length && page.folded[i - k] === before[before.length - k]; k += 1) score += 1;
+    for (let k = 0; k < after.length && page.folded[i + needle.length + k] === after[k]; k += 1) score += 1;
+    if (!best || score > best.score) best = { score, start: page.map[i], end: page.map[i + needle.length - 1] + 1 };
+  }
+  return best;
+}
+
 /** Positions d'un mot dans un texte préparé par fold(). */
 export function matchesIn({ folded, map }, needle, max = Infinity) {
   const found = [];
@@ -179,7 +216,7 @@ async function runSearch(rawQuery, status, results) {
       results.appendChild(
         hitButton(num, text, start, end, () => {
           closeSidePanel();
-          revealOnPage(num, query);
+          revealOnPage(num, { text, start, end });
         })
       ),
     onProgress: (num) => (status.textContent = `Recherche… page ${num} sur ${doc.numPages}`),
@@ -213,26 +250,35 @@ export function hitButton(num, text, start, end, onClick) {
   return button;
 }
 
-// Va à la page et fait briller les mots trouvés, une fois la page affichée.
-async function revealOnPage(num, query) {
+// Va à la page et fait briller le passage trouvé, une fois la page affichée.
+async function revealOnPage(num, hit) {
   await goToPage(num);
-  const tokens = fold(query).folded.split(/\s+/).filter(Boolean);
   const started = Date.now();
   const tryHighlight = () => {
-    const layer = state.pageState.get(num)?.wrapper?.querySelector(".text-layer");
-    const spans = layer
-      ? [...layer.querySelectorAll(".text-block")].filter((span) => {
-          const word = fold(span.textContent).folded;
-          return tokens.some((token) => word.includes(token) || (token.length > 3 && token.includes(word) && word.length > 2));
-        })
-      : [];
-    if (!spans.length) {
+    const wrapper = state.pageState.get(num)?.wrapper;
+    let text = "";
+    const words = [...(wrapper?.querySelectorAll(".text-layer .text-block") || [])].map((span) => {
+      const start = text.length;
+      text += `${span.textContent} `;
+      return { span, start, end: text.length - 1 };
+    });
+    const spot = locate(text, hit);
+    if (!spot) {
       if (Date.now() - started < 4000) setTimeout(tryHighlight, 150);
       return;
     }
+    const spans = words.filter((word) => word.start < spot.end && word.end > spot.start).map((word) => word.span);
+    // « Tout traduire » : l'original reparaît le temps de montrer le mot.
+    const covers = [...new Set(spans.map((span) => span.dataset.p))].flatMap((p) => [
+      ...wrapper.querySelectorAll(`.overlay-line[data-p="${p}"]`),
+    ]);
+    covers.forEach((line) => line.classList.add("is-peeking"));
     spans.forEach((span) => span.classList.add("is-found"));
     spans[0].scrollIntoView({ block: "center", behavior: scrollMode() });
-    setTimeout(() => spans.forEach((span) => span.classList.remove("is-found")), 2600);
+    setTimeout(() => {
+      spans.forEach((span) => span.classList.remove("is-found"));
+      covers.forEach((line) => line.classList.remove("is-peeking"));
+    }, 2600);
   };
   tryHighlight();
 }

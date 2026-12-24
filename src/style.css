@@ -2646,8 +2646,23 @@ body[data-view="home"] .toasts {
   margin: 1.3em 0;
   text-align: center;
 }
-.lis-figure img {
+.lis-cut {
+  position: relative;
+  display: inline-block;
   max-width: 100%;
+  line-height: 0;
+  vertical-align: top;
+}
+/* Mot trouvé par la recherche, dans l'image d'un tableau. */
+.lis-spot {
+  position: absolute;
+  border-radius: 3px;
+  background: var(--lit);
+  box-shadow: 0 0 0 3px var(--lit);
+  pointer-events: none;
+}
+.lis-figure img {
+  width: 100%;
   height: auto;
   mix-blend-mode: multiply;
 }
@@ -2656,15 +2671,17 @@ body[data-view="home"] .toasts {
 .lis-figure.is-code {
   overflow-x: auto;
 }
-.lis-figure.is-table img,
-.lis-figure.is-code img {
+.lis-figure.is-table .lis-cut,
+.lis-figure.is-code .lis-cut {
   max-width: none;
 }
 .lis-figure.is-code {
   text-align: left;
 }
-.lis-figure.is-slide img {
+.lis-figure.is-slide .lis-cut {
   width: 100%;
+}
+.lis-figure.is-slide img {
   border: 1px solid var(--rule);
   border-radius: 6px;
 }

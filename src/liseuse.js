@@ -22,7 +22,7 @@ import { onGlossaryChange } from "./glossary.js";
 import { freeCanvas, constrained, trackStep } from "./device.js";
 import { getSetting, saveSetting } from "./db.js";
 import { goToPage, releasePage, updateMeta } from "./pdf-viewer.js";
-import { destinationPage, findInDocument, matchesIn, hitButton, fold, MAX_RESULTS } from "./search-panel.js";
+import { destinationPage, findInDocument, matchesIn, hitButton, locate, fold, MAX_RESULTS } from "./search-panel.js";
 import { hideBubble, triggerTranslation, KEPT_WORD } from "./hover-translate.js";
 import { initSegmented } from "./segmented.js";
 import { toast } from "./toast.js";
@@ -201,7 +201,7 @@ async function buildPage(own, sheet) {
       if (item.type === "text") {
         blocks.push({ type: "text", paragraph: item.paragraph, look: item.look, chips: formulaChips(pseudo, item.paragraph) });
       } else {
-        blocks.push({ type: "figure", box: item.box, live: item.live, look: item.look, url: await keepUrl(item.box), em: item.box.width / item.body });
+        blocks.push({ type: "figure", box: item.box, live: item.live, look: item.look, url: await keepUrl(item.box), em: item.box.width / item.body, words: wordsIn(model, item.box) });
       }
     }
     if (own !== session) return urls.forEach((url) => URL.revokeObjectURL(url));
@@ -237,6 +237,26 @@ async function buildPage(own, sheet) {
     releasePage(page);
   }
   if (own === session && wantsTranslation()) await translateBlocks(own, sheet);
+}
+
+// Mots écrits dans une découpe (tableau, figure), et leur place en fraction
+// de l'image : la recherche peut les montrer du doigt.
+function wordsIn(model, box) {
+  return model.flatMap((paragraph) =>
+    (paragraph.boxes || paragraph.places || [])
+      .filter((word) => {
+        const x = word.left + word.width / 2;
+        const y = word.top + word.height / 2;
+        return x > box.left && x < box.left + box.width && y > box.top && y < box.top + box.height;
+      })
+      .map((word) => ({
+        text: paragraph.text.slice(Math.max(0, word.a), word.b),
+        left: (word.left - box.left) / box.width,
+        top: (word.top - box.top) / box.height,
+        width: word.width / box.width,
+        height: word.height / box.height,
+      }))
+  );
 }
 
 async function translateBlocks(own, sheet) {
@@ -319,7 +339,11 @@ function renderSheet(own, sheet) {
       figure.className = `lis-figure is-${block.look}`;
       const img = document.createElement("img");
       img.decoding = "async";
-      figure.appendChild(img);
+      const cut = document.createElement("span");
+      cut.className = "lis-cut";
+      cut.appendChild(img);
+      figure.appendChild(cut);
+      figure._block = block;
       block.el = figure;
       fillFigure(block);
       section.appendChild(figure);
@@ -357,18 +381,25 @@ function fillText(own, block) {
 function fillFigure(block) {
   const img = block.el?.querySelector("img");
   if (!img) return;
-  const translated = mode !== "original" && block.translatedUrl;
+  const translated = (mode !== "original") !== Boolean(block.flipped) && block.translatedUrl;
   const url = translated || block.url;
   const em = translated ? block.translatedEm : block.em;
   if (url) img.src = url;
   img.alt = { table: "Tableau", slide: "Diapositive", code: "Code", formula: "Formule" }[block.look] || "Figure";
   // À l'échelle du texte : une formule a le corps de la phrase qui l'entoure.
-  if (block.look !== "slide") img.style.width = `${Math.round(em * (block.look === "code" ? 82 : 100)) / 100}em`;
+  if (block.look !== "slide") img.parentElement.style.width = `${Math.round(em * (block.look === "code" ? 82 : 100)) / 100}em`;
 }
 
 // Toucher un mot de l'original le traduit dans sa phrase, comme sur la page.
 // Toucher une traduction montre l'original juste dessous (puis ses mots).
 scroller.addEventListener("click", async (event) => {
+  const figure = event.target.closest(".lis-figure");
+  if (figure?._block.translatedUrl) {
+    // Un tableau touché montre son autre langue.
+    figure._block.flipped = !figure._block.flipped;
+    clearFound();
+    place(() => fillFigure(figure._block));
+  }
   const el = event.target.closest(".lis-text");
   if (el && session && event.target.closest(".lis-original") && window.getSelection()?.isCollapsed) {
     if (touchWord(el, event)) return;
@@ -489,7 +520,14 @@ initSegmented(modeGroup, (value) => {
   applyMode();
   stopListening();
   if (!session) return;
-  session.pages.forEach((sheet) => sheet.blocks.forEach((block) => block.type === "figure" && fillFigure(block)));
+  clearFound();
+  session.pages.forEach((sheet) =>
+    sheet.blocks.forEach((block) => {
+      if (block.type !== "figure") return;
+      block.flipped = false;
+      fillFigure(block);
+    })
+  );
   restore(anchor);
   const top = scroller.scrollTop;
   session.pages.forEach(({ num, section }) => {
@@ -576,6 +614,58 @@ function showToc(open, { focus = true } = {}) {
   } else if (!open && focus && toc.contains(document.activeElement)) scroller.focus({ preventScroll: true });
 }
 
+function clearFound() {
+  CSS.highlights?.delete("lis-found");
+  scroller.querySelectorAll(".lis-spot").forEach((spot) => spot.remove());
+}
+
+function inFigures(sheet, hit) {
+  let best = null;
+  for (const block of sheet.blocks) {
+    if (block.type !== "figure" || !block.words.length) continue;
+    let text = "";
+    const words = block.words.map((word) => {
+      const start = text.length;
+      text += `${word.text} `;
+      return { ...word, start, end: text.length - 1 };
+    });
+    const found = locate(text, hit);
+    if (found && (!best || found.score > best.score)) {
+      best = { score: found.score, figure: block, words: words.filter((word) => word.start < found.end && word.end > found.start) };
+    }
+  }
+  return best;
+}
+
+// Dans un tableau ou une figure : le mot est marqué sur l'image d'origine.
+async function showSpot(own, run, { figure: block, words }) {
+  block.flipped = mode !== "original"; // même si sa traduction arrive ensuite
+  fillFigure(block);
+  const cut = block.el.querySelector(".lis-cut");
+  // Les mots voisins d'une même ligne ne font qu'une marque.
+  const marks = [];
+  words.forEach((word) => {
+    const last = marks.at(-1);
+    const gap = last ? word.left - last.left - last.width : 1;
+    if (last && Math.abs(word.top - last.top) < last.height / 2 && gap >= 0 && gap * block.box.width < last.height * block.box.height) {
+      last.width = word.left + word.width - last.left;
+    } else marks.push({ ...word });
+  });
+  marks.forEach((word) => {
+    const spot = document.createElement("span");
+    spot.className = "lis-spot";
+    for (const side of ["left", "top", "width", "height"]) spot.style[side] = `${word[side] * 100}%`;
+    cut.appendChild(spot);
+  });
+  await cut.querySelector("img").decode().catch(() => {}); // sa hauteur doit être connue
+  const spot = cut.querySelector(".lis-spot");
+  if (own !== session || run !== searchRun || !spot) return;
+  const seen = spot.getBoundingClientRect();
+  scroller.scrollTop += seen.top - scroller.getBoundingClientRect().top - scroller.clientHeight * 0.3;
+  // Tableau plus large que l'écran : il défile jusqu'au mot.
+  block.el.scrollLeft += seen.left + seen.width / 2 - (block.el.getBoundingClientRect().left + block.el.clientWidth / 2);
+}
+
 function resetSearch() {
   searchRun += 1;
   clearTimeout(searchTimer);
@@ -583,7 +673,7 @@ function resetSearch() {
   searchStatus.textContent = "";
   hitList.textContent = "";
   tocList.hidden = false;
-  CSS.highlights?.delete("lis-found");
+  clearFound();
 }
 
 async function loadOutline(own) {
@@ -623,7 +713,7 @@ async function search() {
   hitList.textContent = "";
   searchStatus.textContent = "";
   tocList.hidden = query.length >= 2;
-  CSS.highlights?.delete("lis-found");
+  clearFound();
   if (!own || query.length < 2) return;
   const { count, complete } = await findInDocument(own.doc, query, {
     alive: () => own === session && run === searchRun,
@@ -646,36 +736,40 @@ async function showHit(own, hit) {
   showToc(false);
   const sheet = own.pages.get(hit.num);
   if (own !== session || !sheet) return;
+  clearFound();
   own.mark = null;
   scroller.scrollTop = sheet.section.offsetTop;
   prepare(hit.num);
   for (let i = 0; i < 200 && sheet.state !== "ready"; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
   if (own !== session || run !== searchRun || sheet.state !== "ready") return;
 
-  const flat = (text) => fold(text.replace(/\s+/gu, " ")).folded;
   const texts = sheet.blocks.filter((block) => block.type === "text");
-  const word = flat(hit.text.slice(hit.start, hit.end));
-  // Avec quelques lettres autour, on retrouve le bon passage s'il y en a plusieurs.
+  // Le passage dont les mots autour ressemblent le plus au résultat touché.
   let block = hit.block && texts.includes(hit.block) ? hit.block : null;
-  for (const margin of block ? [] : [20, 8, 0]) {
-    const around = flat(hit.text.slice(Math.max(0, hit.start - margin), hit.end + margin)).trim();
-    block = texts.find((candidate) => flat(candidate.paragraph.text).includes(around));
-    if (block) break;
+  let start = hit.start;
+  if (!block) {
+    let best = inFigures(sheet, hit);
+    texts.forEach((candidate) => {
+      const found = locate(candidate.paragraph.text, hit);
+      if (found && (!best || found.score >= best.score)) best = { ...found, text: candidate };
+    });
+    if (!best) return;
+    block = best.text;
+    start = best.start;
+    if (!block) return showSpot(own, run, best);
   }
-  if (!block) return; // dans un tableau ou une diapositive : la page est affichée
   const side = hit.block ? ".lis-translated" : ".lis-original";
   if (!hit.block && mode === "translated" && own.from !== own.to) block.el.classList.add("shows-both");
   if (hit.block && mode === "original") block.el.classList.add("shows-both");
 
   // Le mot, à sa place : le n-ième du paragraphe.
   const whole = hit.block ? plainText(block.translation, block.paragraph) : block.paragraph.text;
-  const near = flat(hit.text.slice(hit.start, hit.end + 12));
-  const at = Math.max(0, flat(whole).indexOf(near));
-  let rank = matchesIn({ folded: flat(whole).slice(0, at), map: null }, word).length;
+  const needle = fold(hit.text.slice(hit.start, hit.end)).folded;
+  let rank = matchesIn(fold(whole.slice(0, start)), needle).length;
   let range = null;
   const walker = document.createTreeWalker(block.el.querySelector(side), NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
-    const found = matchesIn(fold(walker.currentNode.data), fold(hit.text.slice(hit.start, hit.end)).folded);
+    const found = matchesIn(fold(walker.currentNode.data), needle);
     if (!found.length) continue;
     const [start, end] = found[Math.min(rank, found.length - 1)];
     range = document.createRange();
