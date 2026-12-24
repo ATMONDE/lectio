@@ -568,6 +568,9 @@ Le compte Vercel est limité à 100 mises en ligne par 24 h, tous projets confon
 - `src/outline.js` : le sommaire, celui du PDF ou, à défaut, déduit des titres (corps au moins 15 % plus grand que le texte courant, trois niveaux, en-têtes répétés écartés). Sert au panneau Rechercher, à la liseuse et au PDF traduit.
 - `icons/partage.png` : aperçu du lien partagé (balises `og:` de `index.html`), aux couleurs d'Atmonde.
 - `src/read-odt.js` et `src/read-rtf.js` : documents LibreOffice et RTF, mêmes blocs que Word (`convert.js` les compose). Fichiers d'essai enregistrés par LibreOffice dans `tests/exemples/`.
+- PowerPoint (`.pptx`) : `read-pptx.js` lit chaque diapositive (héritage mise en page → modèle → thème), aidé de `pptx-colors.js`, `pptx-shapes.js` et `pptx-charts.js` ; `compose-slides.js` et `compose-charts.js` la dessinent en vrai PDF, une page par diapositive. Non repris : animations, dessins Windows (EMF, WMF), texte couché, rotation des images.
+- `src/typeset.js` (mesure et coupe du texte, images) et `src/xml.js` : outils communs aux lecteurs de documents.
+- Sous-puces (« – » sous « • », « a) » sous « 1. ») : chacune est un paragraphe (`changesLevel`, `paragraph-model.js`).
 - Repères pour les lecteurs d'écran : titre du document en `h1`, barre de lecture dans un `nav`, bulle en `region`. Contrôle axe sans remarque sur treize écrans, clair et sombre, ordinateur et téléphone.
 - Ouvrir un autre document ferme le tiroir : son contenu parlait du précédent.
 

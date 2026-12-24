@@ -1,11 +1,8 @@
 // Document LibreOffice (.odt) → blocs à composer (voir convert.js).
 import { readZip } from "./zip.js";
+import { attr, friendly, kid, kids, xmlRoot } from "./xml.js";
 
-const friendly = (message, cause) => Object.assign(new Error(message, { cause }), { friendly: true });
 const UNREADABLE = "Ce document LibreOffice n'a pas pu être lu. S'il a un mot de passe, retire-le d'abord.";
-const kids = (node, name) => (node ? [...node.children].filter((child) => child.localName === name) : []);
-const kid = (node, ...path) => path.reduce((at, name) => kids(at, name)[0], node);
-const attr = (node, name) => (node ? ([...node.attributes].find((a) => a.localName === name)?.value ?? null) : null);
 const SUPER = "⁰¹²³⁴⁵⁶⁷⁸⁹";
 const POINTS = { cm: 28.35, mm: 2.835, in: 72, pt: 1 };
 const points = (length) => {
@@ -18,12 +15,7 @@ export async function readOdt(file) {
   const files = await readZip(file, { wanted: (name) => /^(?:content|styles)\.xml$|^Pictures\//u.test(name) }).catch((err) => {
     throw friendly(UNREADABLE, err);
   });
-  const xml = async (name) => {
-    const blob = files.get(name);
-    const doc = blob && new DOMParser().parseFromString(await blob.text(), "application/xml");
-    return doc && !doc.querySelector("parsererror") ? doc.documentElement : null;
-  };
-  const [root, common] = await Promise.all(["content.xml", "styles.xml"].map(xml));
+  const [root, common] = await Promise.all(["content.xml", "styles.xml"].map((name) => xmlRoot(files, name)));
   const body = kid(root, "body", "text");
   if (!body) throw friendly(UNREADABLE);
 

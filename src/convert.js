@@ -1,5 +1,5 @@
-// Documents qui ne sont pas des PDF (Word, LibreOffice, RTF, EPUB, HTML, texte) : composés en un
-// vrai PDF — texte, titres, listes, tableaux, images, liens et sommaire — sur
+// Documents qui ne sont pas des PDF (Word, PowerPoint, LibreOffice, RTF,
+// EPUB, HTML, texte) : composés en un vrai PDF — texte, titres, listes, tableaux, images, liens et sommaire — sur
 // l'appareil. Lectio les lit ensuite comme n'importe quel document.
 //
 // Chaque lecteur (read-*.js) rend une suite de blocs :
@@ -7,8 +7,7 @@
 //   { type: "table", rows: [[runs, …], …] }   { type: "image", blob, width? }
 //   { type: "rule" }   { type: "break" }
 import { PdfWriter } from "./pdf-writer.js";
-import { decode } from "./photos.js";
-import { freeCanvas } from "./device.js";
+import { breakLines, fontOf, jpegOf, widthOf } from "./typeset.js";
 
 const PAGE = { width: 595, height: 842, side: 68, top: 66, bottom: 70 };
 const COLUMN = PAGE.width - 2 * PAGE.side;
@@ -23,105 +22,8 @@ const LOOK = {
   code: { size: 9.5, lead: 1.35, before: 2, after: 8, code: true },
   note: { size: 9, lead: 1.35, before: 0, after: 4 },
 };
-const KINDS = /\.(?:docx|odt|rtf|epub|html?|xhtml|txt|md|markdown)$/iu;
-export const isConvertible = (file) => KINDS.test(file.name) || /^text\/(?:plain|markdown|html)$|epub\+zip|wordprocessingml|opendocument\.text$|(?:application|text)\/(?:x-)?rtf$/u.test(file.type);
-
-const ctx = document.createElement("canvas").getContext("2d");
-const widths = new Map();
-function widthOf(font, text) {
-  const key = `${font}\n${text}`;
-  if (widths.has(key)) return widths.get(key);
-  const family = font.startsWith("Courier") ? '"Courier New", Courier, monospace' : '"Times New Roman", Times, serif';
-  ctx.font = `${/Italic|Oblique/.test(font) ? "italic " : ""}${/Bold/.test(font) ? "700 " : ""}100px ${family}`;
-  // Lettre à lettre : le PDF n'a pas les rapprochements (AV) du navigateur.
-  const width = [...text].length > 1 ? [...text].reduce((sum, char) => sum + widthOf(font, char), 0) : ctx.measureText(text).width / 100;
-  if (widths.size > 20_000) widths.clear();
-  widths.set(key, width);
-  return width;
-}
-
-const fontOf = ({ bold, italic, code }) =>
-  code ? `Courier${bold || italic ? "-" : ""}${bold ? "Bold" : ""}${italic ? "Oblique" : ""}` : `Times-${bold ? "Bold" : ""}${italic ? "Italic" : ""}${bold || italic ? "" : "Roman"}`;
-
-/** Coupe des morceaux de texte en lignes de largeur donnée. */
-function breakLines(runs, look, width) {
-  const lines = [];
-  let line = [];
-  let used = 0;
-  const flush = () => {
-    while (line.length && !line.at(-1).text.trim()) used -= line.pop().width;
-    lines.push({ parts: line, width: used });
-    line = [];
-    used = 0;
-  };
-  let word = []; // un mot peut changer de style en route : « **gras**, »
-  const place = () => {
-    const wide = word.reduce((sum, p) => sum + p.width, 0);
-    if (used + wide > width && line.length) flush();
-    word.forEach((part) => {
-      // Mot plus long que la ligne (adresse…) : coupé où il faut.
-      let { text } = part;
-      while (used + widthOf(part.font, text) * look.size > width && [...text].length > 1) {
-        const chars = [...text];
-        let n = 0;
-        let sum = used;
-        while (n < chars.length && sum + widthOf(part.font, chars[n]) * look.size <= width) sum += widthOf(part.font, chars[n++]) * look.size;
-        if (!n && !line.length) n = 1;
-        if (n) line.push({ ...part, text: chars.slice(0, n).join(""), width: sum - used });
-        used = sum;
-        flush();
-        text = chars.slice(n).join("");
-      }
-      const rest = widthOf(part.font, text) * look.size;
-      line.push({ ...part, text, width: rest });
-      used += rest;
-    });
-    word = [];
-  };
-  runs.forEach((run) => {
-    const font = fontOf({ bold: look.bold ? !run.plain : run.bold, italic: Boolean(look.italic) !== Boolean(run.italic), code: look.code || run.code });
-    (run.text.match(/\n|[^\S\n\u00a0]+|[^\s\u00a0]+(?:\u00a0[^\s\u00a0]*)*|\u00a0+/gu) || []).forEach((text) => {
-      if (text === "\n") {
-        place();
-        flush();
-        return;
-      }
-      const space = !/[^\s]/u.test(text) && !text.includes("\u00a0");
-      const shown = space ? (look.code ? text.replace(/\t/gu, "    ") : " ") : text;
-      const part = { text: shown, font, url: run.url, width: widthOf(font, shown) * look.size };
-      if (!space) {
-        word.push(part);
-        return;
-      }
-      place();
-      if (line.length || look.code) {
-        line.push(part);
-        used += part.width;
-      }
-    });
-  });
-  place();
-  if (line.length) flush();
-  return lines;
-}
-
-async function jpegOf(blob) {
-  const source = await decode(blob);
-  const [w, h] = [source.naturalWidth || source.width, source.naturalHeight || source.height];
-  const scale = Math.min(1, 1400 / Math.max(w, h));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(w * scale));
-  canvas.height = Math.max(1, Math.round(h * scale));
-  const paper = canvas.getContext("2d");
-  paper.fillStyle = "#fff";
-  paper.fillRect(0, 0, canvas.width, canvas.height);
-  paper.drawImage(source, 0, 0, canvas.width, canvas.height);
-  source.close?.();
-  const out = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
-  const result = { jpeg: new Uint8Array(await out.arrayBuffer()), widthPx: canvas.width, heightPx: canvas.height, natural: w };
-  freeCanvas(canvas);
-  return result;
-}
+const KINDS = /\.(?:docx|pp[ts]x|odt|rtf|epub|html?|xhtml|txt|md|markdown)$/iu;
+export const isConvertible = (file) => KINDS.test(file.name) || /^text\/(?:plain|markdown|html)$|epub\+zip|wordprocessingml|presentationml|opendocument\.text$|(?:application|text)\/(?:x-)?rtf$/u.test(file.type);
 
 /** Compose les blocs en PDF. */
 async function compose(blocks, title, onStep) {
@@ -273,6 +175,10 @@ async function compose(blocks, title, onStep) {
 export async function convertToPdf(file, onStep = () => {}) {
   const name = file.name.replace(/\.\w+$/u, "");
   const kind = /\.(\w+)$/u.exec(file.name)?.[1].toLowerCase() || "";
+  if (/^pp[ts]x$/u.test(kind) || /presentationml/u.test(file.type)) {
+    const [{ readPptx }, { composeSlides }] = await Promise.all([import("./read-pptx.js"), import("./compose-slides.js")]);
+    return pdfFile(await composeSlides(await readPptx(file), name, onStep), name);
+  }
   let read;
   if (kind === "docx" || /wordprocessingml/u.test(file.type)) read = await (await import("./read-docx.js")).readDocx(file);
   else if (kind === "odt" || /opendocument\.text$/u.test(file.type)) read = await (await import("./read-odt.js")).readOdt(file);
@@ -283,6 +189,9 @@ export async function convertToPdf(file, onStep = () => {}) {
   const filled = read.blocks.some((block) => block.type !== "break" && block.type !== "rule");
   if (!filled) throw Object.assign(new Error("Ce document est vide."), { friendly: true });
   const title = read.title?.trim() || name;
-  const blob = await compose(read.blocks, title, onStep);
+  return pdfFile(await compose(read.blocks, title, onStep), title);
+}
+
+function pdfFile(blob, title) {
   return new File([blob], `${title.replace(/[\\/:*?"<>|]+/gu, " ").slice(0, 120)}.pdf`, { type: "application/pdf" });
 }

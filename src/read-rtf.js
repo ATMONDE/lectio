@@ -1,8 +1,8 @@
 // Texte mis en forme (.rtf) → blocs à composer (voir convert.js).
 // Un fichier RTF est une suite de mots de commande (\b, \par…) et de groupes
 // { … } : chaque groupe hérite de l'état du précédent et le rend en sortant.
+import { friendly } from "./xml.js";
 
-const friendly = (message) => Object.assign(new Error(message), { friendly: true });
 const TOKEN = /\\([a-z]+)(-?\d+)? ?|\\'([0-9a-f]{2})|\\([^a-z])|([{}])|([^\\{}\r\n]+)/giu;
 const SUPER = "⁰¹²³⁴⁵⁶⁷⁸⁹";
 const SIGNS = { emdash: "—", endash: "–", bullet: "•", lquote: "‘", rquote: "’", ldblquote: "“", rdblquote: "”", tab: "   ", line: "\n", emspace: " ", enspace: " " };

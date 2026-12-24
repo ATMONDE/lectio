@@ -71,6 +71,7 @@ export class PdfWriter {
     this.links = []; // écrits à la fin, quand toutes les pages sont connues
     this.outline = [];
     this.fonts = new Map();
+    this.images = new Map();
     this.nextId = 8; // 1 = catalogue, 2 = arbre des pages, 3 à 7 = polices
     this.write("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n", true);
   }
@@ -193,16 +194,32 @@ export class PdfWriter {
     return this.fonts.get(key);
   }
 
-  /** Page de vrai texte : `items` de type text, rule ou image (origine en haut). */
+  // Une même image (logo de chaque diapositive) n'est écrite qu'une fois.
+  imageObject({ jpeg, mask, widthPx, heightPx }) {
+    if (this.images.has(jpeg)) return this.images.get(jpeg);
+    const size = `/Type /XObject /Subtype /Image /Width ${widthPx} /Height ${heightPx} /BitsPerComponent 8`;
+    const maskId = mask ? this.nextId++ : null;
+    if (mask) this.object(maskId, `<< ${size} /ColorSpace /DeviceGray /Filter /FlateDecode /Length ${mask.length} >>`, mask);
+    const id = this.nextId++;
+    this.object(id, `<< ${size} /ColorSpace /DeviceRGB /Filter /DCTDecode${mask ? ` /SMask ${maskId} 0 R` : ""} /Length ${jpeg.length} >>`, jpeg);
+    this.images.set(jpeg, id);
+    return id;
+  }
+
+  /** Page de vrai texte : `items` de type text, rule, path (m, l, c, h) ou image
+   *  (origine en haut). */
   addTextPage({ widthPt, heightPt, items, links = [], num: source }) {
     const images = [];
     let content = "";
     items.forEach((item) => {
       if (item.type === "image") {
-        const id = this.nextId++;
-        this.object(id, `<< /Type /XObject /Subtype /Image /Width ${item.widthPx} /Height ${item.heightPx} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${item.jpeg.length} >>`, item.jpeg);
+        const id = this.imageObject(item);
         content += `q ${num(item.width)} 0 0 ${num(item.height)} ${num(item.x)} ${num(heightPt - item.y - item.height)} cm /Im${images.length} Do Q\n`;
         images.push(`/Im${images.length} ${id} 0 R`);
+      } else if (item.type === "path") {
+        const at = item.ops.map(([op, ...p]) => (op === "h" ? "h" : `${p.map((v, i) => num(i % 2 ? heightPt - v : v)).join(" ")} ${op}`)).join(" ");
+        const paint = item.fill && item.stroke ? "B" : item.fill ? "f" : "S";
+        content += `q ${item.fill ? `${item.fill} rg ` : ""}${item.stroke ? `${item.stroke} RG ${num(item.width || 0.75)} w ` : ""}${at} ${paint} Q\n`;
       } else if (item.type === "rule") {
         content += `${num(item.gray ?? 0.6)} G 0.6 w ${num(item.x)} ${num(heightPt - item.y)} m ${num(item.x2)} ${num(heightPt - item.y2)} l S\n`;
       } else {

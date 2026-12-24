@@ -249,12 +249,23 @@ function splitTableRows(paragraphs) {
 // Début d'un élément de liste : puce, tiret, « 1. », « a) », « [12] ».
 function listKind(str) {
   const text = str.trim();
-  if (/^[•▪‣◦●■➢➣►](?:\s|$)/u.test(text)) return "bullet";
+  if (/^[•▪‣◦●○■□➢➣➤►▶✓✔\uE002-\uF8FF](?:\s|$)/u.test(text)) return "bullet";
   if (/^[–—-](?:\s|$)/u.test(text)) return "dash";
   if (/^\[\d{1,3}\]/u.test(text)) return "reference";
   if (/^\(?\d{1,2}[.)](?:\s|$)/u.test(text)) return "number";
   if (/^\(?[a-z][.)](?:\s|$)/u.test(text)) return "letter";
   return null;
+}
+
+// Autre sorte de liste, décalée par rapport à l'élément en cours : sous-puce
+// (« – » sous « • », « a) » sous « 1. ») ou retour au niveau d'au-dessus.
+function changesLevel(run, paragraph) {
+  const { runs } = paragraph[0];
+  if (!listKind(runs[0].str)) return false;
+  const text = runs.slice(1).find((r) => r.str.trim());
+  const alone = text && runs[0].str.trim().length <= 3;
+  const inner = alone ? text.left : runs[0].left + run.height;
+  return run.left > inner + run.height * 0.25 || run.left < runs[0].left - run.height * 0.5;
 }
 
 // Puce ou numéro détaché du texte : il reste celui de la page, et la
@@ -366,7 +377,7 @@ function groupIntoParagraphs(runs) {
       // ouvre un bloc.
       const kind = line && listKind(run.str);
       const current = paragraphs[paragraphs.length - 1];
-      const item = kind && (kind === "bullet" || listKind(current[0].runs[0].str) === kind);
+      const item = kind && (kind === "bullet" || listKind(current[0].runs[0].str) === kind || changesLevel(run, current));
       const isNewParagraph =
         !prev || item || dy < 0 || besides || definition || headed || dy > Math.max(run.height, line.height) * paragraphBreak || ratio > 1.25 || ratio < 0.8;
       line = { runs: [run], height: run.height };

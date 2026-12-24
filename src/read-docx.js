@@ -1,13 +1,7 @@
 // Document Word (.docx) → blocs à composer (voir convert.js).
 import { readZip } from "./zip.js";
+import { attr, friendly, kid, kids, xmlRoot } from "./xml.js";
 
-const friendly = (message, cause) => Object.assign(new Error(message, { cause }), { friendly: true });
-const kids = (node, name) => (node ? [...node.children].filter((child) => child.localName === name) : []);
-const kid = (node, ...path) => path.reduce((at, name) => kids(at, name)[0], node);
-const attr = (node, name) => {
-  if (!node) return null;
-  return [...node.attributes].find((a) => a.localName === name)?.value ?? null;
-};
 const isOn = (node) => Boolean(node) && !/^(?:0|false|off|none)$/u.test(attr(node, "val") || "");
 const EMU = 12_700; // unités Word par point
 const SUPER = "⁰¹²³⁴⁵⁶⁷⁸⁹";
@@ -16,12 +10,7 @@ export async function readDocx(file) {
   const files = await readZip(file, { wanted: (name) => /^word\/(?:(?:document|styles|numbering|footnotes)\.xml$|_rels\/document\.xml\.rels$|media\/)|^docProps\/core\.xml$/u.test(name) }).catch((err) => {
     throw friendly("Ce document Word n'a pas pu être lu. S'il a un mot de passe, retire-le d'abord.", err);
   });
-  const xml = async (name) => {
-    const blob = files.get(name);
-    const doc = blob && new DOMParser().parseFromString(await blob.text(), "application/xml");
-    return doc && !doc.querySelector("parsererror") ? doc.documentElement : null;
-  };
-  const [root, styleRoot, numberRoot, noteRoot, relRoot] = await Promise.all(["word/document.xml", "word/styles.xml", "word/numbering.xml", "word/footnotes.xml", "word/_rels/document.xml.rels"].map(xml));
+  const [root, styleRoot, numberRoot, noteRoot, relRoot] = await Promise.all(["word/document.xml", "word/styles.xml", "word/numbering.xml", "word/footnotes.xml", "word/_rels/document.xml.rels"].map((name) => xmlRoot(files, name)));
   const body = kid(root, "body");
   if (!body) throw friendly("Ce fichier n'est pas un document Word lisible.");
 
