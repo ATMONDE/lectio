@@ -412,6 +412,7 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
           sourceLang,
           targetLang,
           channel: "gloss",
+          order: id,
           onEngineNeeded,
           // La phrase traduite s'affiche dès qu'elle est prête, pendant que
           // le mot est repéré dedans.
@@ -429,7 +430,7 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
       }
     } else {
       translated = await limit.race(
-        trackStep("traduction d'un passage", translateProtected(text, sourceLang, targetLang, { channel: "gloss", onEngineNeeded }))
+        trackStep("traduction d'un passage", translateProtected(text, sourceLang, targetLang, { channel: "gloss", order: id, onEngineNeeded }))
       );
     }
     if (!isCurrent()) return;

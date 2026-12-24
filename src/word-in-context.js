@@ -191,8 +191,8 @@ const cache = new Map();
  *   range: {start:number,end:number}|null, inContext: boolean }>}
  *   `range` situe la traduction du mot dans la phrase traduite.
  */
-export async function translateWordInContext({ word, sentence, position, sourceLang, targetLang, channel, onSentence, onEngineNeeded }) {
-  const options = { channel, onEngineNeeded };
+export async function translateWordInContext({ word, sentence, position, sourceLang, targetLang, channel, order, onSentence, onEngineNeeded }) {
+  const options = { channel, order, onEngineNeeded };
   const sentenceText = (sentence || "").trim();
   const at = sentenceText.indexOf(word, Math.max(0, position ?? 0));
   const index = at !== -1 ? at : sentenceText.indexOf(word);

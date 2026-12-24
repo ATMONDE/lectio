@@ -195,9 +195,20 @@ function getTranslator() {
 const queue = [];
 let busy = false;
 
-function run(task, channel) {
+// Un mot demande plusieurs calculs à la suite : `order` (numéro de la demande)
+// empêche la suite d'un ancien mot de prendre la place du mot le plus récent.
+const latestOrder = new Map(); // canal → plus grand numéro vu
+
+function run(task, { channel, order = 0 } = {}) {
   clearTimeout(idleTimer);
   return new Promise((resolve, reject) => {
+    if (channel && order) {
+      if (order < (latestOrder.get(channel) || 0)) {
+        reject(new SupersededError("Demande remplacée par une plus récente."));
+        return;
+      }
+      latestOrder.set(channel, order);
+    }
     const job = { task, channel, resolve, reject };
     if (channel) {
       for (let i = queue.length - 1; i >= 0; i -= 1) {
@@ -386,7 +397,7 @@ export async function translateText(text, sourceLang, targetLang, options = {}) 
   }
   if (memo.has(key)) return memo.get(key);
 
-  const translated = await run(() => translateRaw(text, sourceLang, targetLang), options.channel);
+  const translated = await run(() => translateRaw(text, sourceLang, targetLang), options);
   markReady(route);
   rememberTranslation(sourceLang, targetLang, text, translated);
   return keepInMemo(key, translated);
@@ -416,7 +427,7 @@ export async function mapWords(text, sourceLang, targetLang, options = {}) {
     cursor = end;
   }
   html += escape(text.slice(cursor));
-  const tagged = await run(() => translateRaw(html, sourceLang, targetLang, true), options.channel);
+  const tagged = await run(() => translateRaw(html, sourceLang, targetLang, true), options);
 
   // Lu comme un document inerte : rien de ce texte n'entre dans la page.
   const body = new DOMParser().parseFromString(tagged, "text/html").body;

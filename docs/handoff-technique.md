@@ -398,6 +398,12 @@ Le moteur ne change pas ; c'est la façon de lui présenter le texte qui a été
 
 `CACHE_VERSION` : `lectio-shell-v35`.
 
+## Bulle bloquée sur « Traduction » — le 24/12/2026
+
+Un mot demande plusieurs calculs à la suite sur le canal « gloss ». Les derniers calculs d'un ancien mot pouvaient remplacer, dans la file, la demande d'un mot plus récent : celle-ci était annulée sans message et la bulle attendait sans fin. `run` reçoit maintenant `order` (numéro de la demande) : une demande plus ancienne que la dernière vue est refusée. Ne jamais appeler le canal « gloss » sans `order`. Test : dix enchaînements rapides de trois mots, traducteur prêt ou non.
+
+`CACHE_VERSION` : `lectio-shell-v36`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :
