@@ -16,7 +16,7 @@
 //      remaniée), on donne le sens le plus courant du mot, en le disant.
 // Méthode mesurée sur le vrai modèle — voir docs/handoff-technique.md.
 import { translateText, mapWords, isSuperseded } from "./translate.js";
-import { translateProtected } from "./protect.js";
+import { translateProtected, hasOrphan } from "./protect.js";
 import { glossaryRevision } from "./glossary.js";
 
 const MARKER = "XXXX";
@@ -157,7 +157,8 @@ function findDirect(full, alone, relativePosition, targetLang) {
 // Le mot d'après la carte de la phrase. Si la phrase affichée diffère de
 // celle de la carte (formule protégée, terme du glossaire), les mots trouvés
 // y sont cherchés tels quels, au plus près de leur place.
-function fromMap({ target, links }, index, word, full, targetLang) {
+function fromMap(map, source, index, word, full, targetLang) {
+  const { target, links } = map;
   const stops = stopSets[targetLang] || new Set();
   const end = index + word.length;
   const tokens = links
@@ -170,6 +171,9 @@ function fromMap({ target, links }, index, word, full, targetLang) {
   const range = { start: tokens[0].start, end: tokens[tokens.length - 1].end };
   // Morceaux éloignés l'un de l'autre, ou passage trop long : pas fiable.
   if (tokenize(target.slice(range.start, range.end)).length > 4) return null;
+  // Un mot voisin n'est relié à rien : il est sans doute dans ce passage
+  // (« brasseur » → « brewer rotates »).
+  if (tokens.length > 1 && hasOrphan(map, source)) return null;
   if (target === full) return range;
 
   const found = target.slice(range.start, range.end);
@@ -224,7 +228,7 @@ export async function translateWordInContext({ word, sentence, position, sourceL
       if (isSuperseded(err)) throw err; // un autre mot a été touché entre-temps
       return null;
     });
-    if (map) range = fromMap(map, index, word, sentenceTranslation, targetLang);
+    if (map) range = fromMap(map, sentenceText, index, word, sentenceTranslation, targetLang);
   }
   if (!isFunctionWord && !range) {
     // Sinon : la traduction habituelle du mot figure-t-elle

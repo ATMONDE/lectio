@@ -564,6 +564,40 @@ const LEADING_WORDS = {
   nl: /^(?:de|het|een|van)\s+/iu,
   en: /^(?:the|an?|of)\s+/iu,
 };
+const wordCount = (part) => (part.match(/\p{L}{3,}/gu) || []).length;
+
+/** Un vrai mot de la phrase que le moteur n'a relié à rien : prudence. */
+export function hasOrphan(map, source) {
+  return [...source.matchAll(/\p{L}{4,}/gu)].some(
+    ({ index, 0: word }) => !map.links.some((link) => link.a < index + word.length && link.b > index)
+  );
+}
+
+/** Place, dans `map.target`, de la traduction de source[a, b[ (sans son article), ou null. */
+export function termSpan(map, source, { a, b }, sourceLang, targetLang) {
+  const own = map.links.filter((link) => link.a < b && link.b > a);
+  if (!own.length) return null;
+  let start = Math.min(...own.map((link) => link.c));
+  let end = Math.max(...own.map((link) => link.d));
+  const isArticle = (link) => LEADING_WORDS[sourceLang]?.test(`${source.slice(link.a, link.b)} `);
+  // Mot voisin relié à un simple article (« the » → « l'objet », puis
+  // « test-object » → « d'essai ») : il fait partie du terme.
+  for (const link of map.links) {
+    if (!isArticle(link) || own.includes(link) || !/\p{L}{4,}/u.test(map.target.slice(link.c, link.d))) continue;
+    if (link.d <= start && !map.target.slice(link.d, start).trim()) start = link.c;
+    else if (link.c >= end && !map.target.slice(end, link.c).trim()) end = link.d;
+  }
+  // (Un simple « de » relié à un autre article ne compte pas.)
+  const small = (link) => LEADING_WORDS[targetLang]?.exec(`${map.target.slice(link.c, link.d)} `)?.[0].length > link.d - link.c;
+  if (map.links.some((link) => link.c < end && link.d > start && !own.includes(link) && !small(link) && !isArticle(link))) return null;
+  const lead = LEADING_WORDS[targetLang]?.exec(map.target.slice(start, end));
+  if (lead && start + lead[0].length < end) start += lead[0].length;
+  // Un mot de la phrase sans traduction, et un passage plus long que le
+  // terme : il contient sans doute ce mot (« brewer rotates »).
+  if (wordCount(map.target.slice(start, end)) > wordCount(source.slice(a, b)) && hasOrphan(map, source)) return null;
+  return { start, end };
+}
+
 async function alignTerms(source, translated, count, sourceLang, targetLang, options) {
   const found = glossaryMatches(source, sourceLang, targetLang);
   if (!translated || found.length !== count) return null;
@@ -575,33 +609,11 @@ async function alignTerms(source, translated, count, sourceLang, targetLang, opt
     return null;
   }
   if (map.target.trim() !== translated.trim()) return null;
-  const wordCount = (part) => (part.match(/\p{L}{3,}/gu) || []).length;
-  const orphan = [...source.matchAll(/\p{L}{4,}/gu)].some(
-    ({ index, 0: word }) => !map.links.some((link) => link.a < index + word.length && link.b > index)
-  );
   const spots = [];
   for (const term of found) {
-    const own = map.links.filter((link) => link.a < term.b && link.b > term.a);
-    if (!own.length) return null;
-    let start = Math.min(...own.map((link) => link.c));
-    let end = Math.max(...own.map((link) => link.d));
-    // Mot voisin relié à un simple article (« the » → « l'objet », puis
-    // « test-object » → « d'essai ») : il fait partie du terme.
-    for (const link of map.links) {
-      const article = LEADING_WORDS[sourceLang]?.test(`${source.slice(link.a, link.b)} `);
-      if (!article || own.includes(link) || !/\p{L}{4,}/u.test(map.target.slice(link.c, link.d))) continue;
-      if (link.d <= start && !map.target.slice(link.d, start).trim()) start = link.c;
-      else if (link.c >= end && !map.target.slice(end, link.c).trim()) end = link.d;
-    }
-    // (Un simple « de » relié à un autre article ne compte pas.)
-    const small = (link) => LEADING_WORDS[targetLang]?.exec(`${map.target.slice(link.c, link.d)} `)?.[0].length > link.d - link.c;
-    if (map.links.some((link) => link.c < end && link.d > start && !own.includes(link) && !small(link) && !LEADING_WORDS[sourceLang]?.test(`${source.slice(link.a, link.b)} `))) return null;
-    const lead = LEADING_WORDS[targetLang]?.exec(map.target.slice(start, end));
-    if (lead && start + lead[0].length < end) start += lead[0].length;
-    // Un mot de la phrase sans traduction, et un passage plus long que le
-    // terme : il contient sans doute ce mot (« brewer rotates »).
-    if (orphan && wordCount(map.target.slice(start, end)) > wordCount(source.slice(term.a, term.b))) return null;
-    spots.push({ start, end, value: term.raw });
+    const span = termSpan(map, source, term, sourceLang, targetLang);
+    if (!span) return null;
+    spots.push({ ...span, value: term.raw });
   }
   spots.sort((x, y) => y.start - x.start);
   if (spots.some((spot, i) => i && spot.end > spots[i - 1].start)) return null;

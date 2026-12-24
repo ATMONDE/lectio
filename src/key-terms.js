@@ -5,9 +5,9 @@
 // s'applique ensuite partout (bulle, « Tout traduire », export PDF).
 import { dom } from "./dom.js";
 import { state } from "./state.js";
-import { LANGUAGES, loadEngine, friendlyTranslationError } from "./translate.js";
-import { translateProtected, isProtectedWord } from "./protect.js";
-import { lookupTerm, removeTerm, allGlossary, glossaryReady } from "./glossary.js";
+import { LANGUAGES, loadEngine, mapWords, friendlyTranslationError } from "./translate.js";
+import { translateProtected, isProtectedWord, protectedRanges, termSpan } from "./protect.js";
+import { lookupTerm, removeTerm, setTerm, allGlossary, glossaryReady } from "./glossary.js";
 import { openGlossaryDialog } from "./glossary-ui.js";
 import { escapeHtml, icon } from "./utils.js";
 import { toast } from "./toast.js";
@@ -109,6 +109,86 @@ export function extractTerms(text, lang, pages = 1) {
     .map(({ term, count }) => ({ term, count }));
 }
 
+// ─── Traduction en contexte ────────────────────────────────────────────
+// Un terme isolé perd son sens (« judgment » → « arrêt »). On le traduit donc
+// dans des phrases du document, et la traduction la plus fréquente l'emporte ;
+// les autres sont proposées à côté.
+const SENTENCES_PER_TERM = 4;
+
+function sentencesOf(text) {
+  const flat = text.replace(/(\p{L})-\n(?=\p{Ll})/gu, "$1").replace(/\s+/gu, " ");
+  const seen = new Set();
+  return (flat.match(/\p{Lu}[^.!?]{15,260}[.!?](?=\s|$)/gu) || []).filter((sentence) => {
+    if (seen.has(sentence) || protectedRanges(sentence).length) return false;
+    return seen.add(sentence);
+  });
+}
+
+// Quelques phrases réparties dans tout le document, d'abord celles déjà
+// choisies pour un autre terme (elles sont déjà traduites).
+function samplesFor(term, sentences, chosen) {
+  const pattern = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/gu, "\\s+");
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, "iu");
+  const hits = sentences.filter((sentence) => re.test(sentence));
+  const step = Math.max(1, hits.length / SENTENCES_PER_TERM);
+  const spread = Array.from({ length: Math.min(hits.length, SENTENCES_PER_TERM) }, (_, i) => hits[Math.floor(i * step)]);
+  const picked = [...new Set([...hits.filter((sentence) => chosen.has(sentence)), ...spread])].slice(0, SENTENCES_PER_TERM);
+  picked.forEach((sentence) => chosen.add(sentence));
+  return picked.map((sentence) => {
+    const { index, 0: found } = re.exec(sentence);
+    return { sentence, a: index, b: index + found.length };
+  });
+}
+
+// Petits mots (« de », « l' ») : ni au bord d'un terme, ni une différence
+// (« facteur qualité » et « facteur de qualité » sont la même traduction).
+const isSmall = (word) => word.length <= 3;
+function trimSmall(text) {
+  let out = text.trim();
+  for (let m; (m = /^(\p{L}{1,3})(?:['’]|\s+)(?=\p{L}{2,})/u.exec(out)) && isSmall(m[1].toLocaleLowerCase()); ) out = out.slice(m[0].length);
+  return out.replace(/\s+(?:de|du|des|d['’]|of|del|della|di|von|van)$/iu, "");
+}
+const core = (text) => (text.toLocaleLowerCase().match(/\p{L}+/gu) || []).filter((word) => word.length > 3).join(" ");
+
+// Même mot à l'accord près (« ornement » / « ornements »).
+function sameWord(x, y) {
+  const a = core(x) || x.toLocaleLowerCase();
+  const b = core(y) || y.toLocaleLowerCase();
+  if (a === b) return true;
+  const shortest = Math.min(a.length, b.length);
+  let common = 0;
+  while (common < shortest && a[common] === b[common]) common += 1;
+  return shortest >= 4 && common >= shortest - 1 && Math.abs(a.length - b.length) <= 2;
+}
+
+/** { translation, others } : la traduction retenue et les autres rencontrées. */
+export async function translateTerm(term, sentences, chosen, from, to, options = {}) {
+  const alone = (await translateProtected(term, from, to, options)) || "";
+  const groups = []; // { forms: Map(forme → n), count }
+  for (const { sentence, a, b } of samplesFor(term, sentences, chosen)) {
+    const map = await mapWords(sentence, from, to, options);
+    const span = termSpan(map, sentence, { a, b }, from, to);
+    if (!span) continue;
+    const found = trimSmall(map.target.slice(span.start, span.end));
+    const atStart = !map.target.slice(0, span.start).replace(/^\s*(?:\p{L}{1,3}['’]|\p{L}{1,3}\s)?/u, "").trim();
+    const form = atStart && !/^\p{Lu}/u.test(term) ? found[0].toLocaleLowerCase() + found.slice(1) : found;
+    let group = groups.find((g) => [...g.forms.keys()].some((f) => sameWord(f, form)));
+    if (!group) groups.push((group = { forms: new Map(), count: 0 }));
+    group.count += 1;
+    group.forms.set(form, (group.forms.get(form) || 0) + 1);
+  }
+  if (!groups.length) return { translation: alone, others: [] };
+  // La forme du dictionnaire (au singulier), si le document la confirme.
+  const label = (group) => {
+    if ([...group.forms.keys()].some((form) => sameWord(form, alone))) return alone;
+    return [...group.forms.entries()].sort((x, y) => y[1] - x[1] || x[0].length - y[0].length)[0][0];
+  };
+  const has = (group) => Number(label(group) === alone);
+  groups.sort((x, y) => y.count - x.count || has(y) - has(x));
+  const [translation, ...others] = groups.map(label);
+  return { translation, others: others.slice(0, 2) };
+}
+
 // ─── Fenêtre ───────────────────────────────────────────────────────────
 
 const dialog = document.getElementById("terms-dialog");
@@ -129,13 +209,20 @@ function renderRow(row, item, from, to) {
   row.className = `term-row${entry ? " is-fixed" : ""}`;
   row.innerHTML = `
     <span class="term-src" lang="${from}">${escapeHtml(item.term)} <small>×${item.count}</small></span>
-    <span class="term-tgt" lang="${to}">${shown == null ? '<span class="term-wait">…</span>' : escapeHtml(shown)}${entry ? ' <small class="term-badge">glossaire</small>' : ""}</span>
+    <span class="term-tgt" lang="${to}">${shown == null ? '<span class="term-wait">…</span>' : escapeHtml(shown)}${entry ? ' <small class="term-badge">glossaire</small>' : (item.others || []).map((other) => ` <button type="button" class="term-other" data-other="${escapeHtml(other)}" aria-label="Toujours traduire par « ${escapeHtml(other)} »" title="Toujours traduire ainsi">${escapeHtml(other)}</button>`).join("")}</span>
     <span class="term-actions">
       ${entry ? `<button type="button" class="mini-btn" data-action="undo" aria-label="Revenir à la traduction de Lectio pour « ${escapeHtml(item.term)} »" title="Retirer du glossaire">${icon("close")}</button>` : ""}
-      <button type="button" class="btn btn-outline btn-small" data-action="fix" ${shown == null ? "disabled" : ""}>Corriger</button>
+      <button type="button" class="mini-btn is-plain" data-action="fix" ${shown == null ? "disabled" : ""} aria-label="Corriger « ${escapeHtml(item.term)} »" title="Corriger">${icon("pencil")}</button>
     </span>`;
   row.querySelector('[data-action="fix"]').addEventListener("click", () =>
     openGlossaryDialog({ src: item.term, tgt: entry ? entry.tgt : item.translation || "", onSave: () => renderRow(row, item, from, to) })
+  );
+  row.querySelectorAll("[data-other]").forEach((button) =>
+    button.addEventListener("click", () => {
+      setTerm(from, to, item.term, button.dataset.other);
+      renderRow(row, item, from, to);
+      row.querySelector('[data-action="undo"]')?.focus();
+    })
   );
   row.querySelector('[data-action="undo"]')?.addEventListener("click", async () => {
     removeTerm(entry.id);
@@ -199,13 +286,13 @@ export async function openKeyTerms() {
       if (alive()) statusEl.textContent = "Traduction des termes…";
     };
     statusEl.textContent = "Traduction des termes…";
+    const sentences = sentencesOf(text);
+    const chosen = new Set();
     for (let i = 0; i < terms.length; i += 1) {
       if (!alive()) return;
       // Traduction « du moteur », sans le glossaire : c'est elle qu'on juge.
-      terms[i].translation = glossaryEntry(terms[i].term, from, to)
-        ? null
-        : await translateProtected(terms[i].term, from, to, { onEngineNeeded });
-      if (terms[i].translation == null) terms[i].translation = "";
+      if (glossaryEntry(terms[i].term, from, to)) terms[i].translation = "";
+      else Object.assign(terms[i], await translateTerm(terms[i].term, sentences, chosen, from, to, { onEngineNeeded }));
       renderRow(rows[i], terms[i], from, to);
     }
     if (alive()) statusEl.hidden = true;

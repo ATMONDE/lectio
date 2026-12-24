@@ -429,6 +429,15 @@ Un mot demande plusieurs calculs à la suite sur le canal « gloss ». Les derni
 
 `CACHE_VERSION` : `lectio-shell-v39`.
 
+## Termes clés en contexte — le 24/12/2026
+
+- `translateTerm` (`src/key-terms.js`) traduit chaque terme dans 4 phrases au plus du document, retrouve sa traduction par alignement (`termSpan`, `src/protect.js`) et garde la plus fréquente (« judgment » → « jugement » au lieu de « arrêt »). Sans phrase utilisable : traduction isolée, comme avant.
+- Les autres traductions rencontrées (2 au plus) sont des boutons : un toucher les fixe au glossaire. « Corriger » devient un crayon.
+- Mot touché : un passage de plusieurs mots est refusé si un mot de la phrase n'est relié à rien (`hasOrphan`), même règle que le glossaire.
+- Limite : des groupes sans intérêt restent listés dans un texte littéraire. Test : `terms.js`.
+
+`CACHE_VERSION` : `lectio-shell-v40`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :
