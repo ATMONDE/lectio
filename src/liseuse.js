@@ -195,7 +195,7 @@ async function buildPage(own, sheet) {
       if (url) urls.push(url);
       return url;
     };
-    const blocks = [];
+    let blocks = [];
     for (const item of layout) {
       if (item.type === "text") {
         blocks.push({ type: "text", paragraph: item.paragraph, look: item.look, chips: formulaChips(pseudo, item.paragraph) });
@@ -203,7 +203,7 @@ async function buildPage(own, sheet) {
         blocks.push({ type: "figure", box: item.box, live: item.live, look: item.look, url: await keepUrl(item.box), em: item.box.width / item.body, words: wordsIn(model, item.box) });
       }
     }
-    await attachLinks({ doc, page, viewport, blocks });
+    blocks = await attachLinks({ doc, page, viewport, blocks });
     if (own !== session) return urls.forEach((url) => URL.revokeObjectURL(url));
     releaseUrls(sheet);
     Object.assign(sheet, { blocks, urls, state: "ready", translated: false });

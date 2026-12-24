@@ -14,7 +14,8 @@ import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { drawPage, modelOfPage } from "./page-model.js";
 import { findEmphasis } from "./emphasis.js";
-import { linksOf, destinationPage } from "./links.js";
+import { linksOf } from "./links.js";
+import { outlineOf, pageOfItem } from "./outline.js";
 import { translateParagraph, translateParagraphs, plainText } from "./protect.js";
 import { LANGUAGES, loadEngine, friendlyTranslationError } from "./translate.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
@@ -178,7 +179,7 @@ async function translatedOutline(doc, from, to, sourceLang, targetLang) {
     for (const item of items || []) {
       if (left <= 0 || cancelled) break;
       left -= 1;
-      const page = await destinationPage(doc, item.dest);
+      const page = await pageOfItem(doc, item);
       const items = depth < 4 ? await walk(item.items, depth + 1) : [];
       if (!page || page < from || page > to) {
         list.push(...items);
@@ -191,7 +192,7 @@ async function translatedOutline(doc, from, to, sourceLang, targetLang) {
     }
     return list;
   };
-  return walk(await doc.getOutline(), 0);
+  return walk(await outlineOf(doc), 0);
 }
 
 async function exportPage(doc, num, sourceLang, targetLang, writer, { bilingual = false, onEngineNeeded } = {}) {

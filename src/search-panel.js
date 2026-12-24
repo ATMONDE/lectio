@@ -1,6 +1,6 @@
 // Rechercher dans le document, et parcourir son sommaire (la table des
-// matières intégrée au PDF, quand il en a une).
-import { destinationPage } from "./links.js";
+// matières du PDF, ou celle déduite de ses titres).
+import { outlineOf, pageOfItem } from "./outline.js";
 import { scrollMode } from "./fx.js";
 import { dom } from "./dom.js";
 import { state } from "./state.js";
@@ -325,21 +325,11 @@ async function revealOnPage({ num, ...hit }) {
 
 // ─── Sommaire ──────────────────────────────────────────────────────────
 
-const outlineCache = new WeakMap();
-
 async function renderOutline(results, status) {
   const doc = state.pdfDoc;
   results.textContent = "";
   status.textContent = "";
-  let outline = outlineCache.get(doc);
-  if (outline === undefined) {
-    try {
-      outline = (await doc.getOutline()) || [];
-    } catch {
-      outline = [];
-    }
-    outlineCache.set(doc, outline);
-  }
+  const outline = await outlineOf(doc);
   if (doc !== state.pdfDoc || lastQuery.trim().length >= 2) return;
 
   if (!outline.length) {
@@ -364,7 +354,7 @@ function outlineList(doc, items, depth) {
     button.style.setProperty("--depth", String(depth));
     button.textContent = item.title || "(sans titre)";
     button.addEventListener("click", async () => {
-      const num = await destinationPage(doc, item.dest);
+      const num = await pageOfItem(doc, item);
       if (!num) return;
       closeSidePanel();
       goToPage(num);

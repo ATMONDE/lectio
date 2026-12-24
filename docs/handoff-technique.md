@@ -565,6 +565,9 @@ Le compte Vercel est limité à 100 mises en ligne par 24 h, tous projets confon
 - `src/straighten.js` : photo de biais. Feuille repérée (zone claire, quatre bords nets et droits) puis remise à plat ; sinon, pente des lignes corrigée. Au moindre doute, rien n'est touché.
 - `src/share-card.js` : un passage du carnet en image carrée, aux couleurs d'Atmonde.
 - Liseuse : les liens d'un paragraphe sont des boutons à sa fin.
+- `src/outline.js` : le sommaire, celui du PDF ou, à défaut, déduit des titres (corps au moins 15 % plus grand que le texte courant, trois niveaux, en-têtes répétés écartés). Sert au panneau Rechercher, à la liseuse et au PDF traduit.
+- `icons/partage.png` : aperçu du lien partagé (balises `og:` de `index.html`), aux couleurs d'Atmonde.
+- Ouvrir un autre document ferme le tiroir : son contenu parlait du précédent.
 
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 

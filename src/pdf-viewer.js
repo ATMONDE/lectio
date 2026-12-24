@@ -1,5 +1,6 @@
 // Lecteur PDF : ouverture d'un document, navigation, rendu des pages
 // (page par page ou défilement continu), zoom.
+import { closeSidePanel } from "./side-panel.js";
 import { dom } from "./dom.js";
 import { pageHits } from "./search-panel.js";
 import { state, ZOOM_MIN, ZOOM_MAX } from "./state.js";
@@ -120,6 +121,7 @@ async function showDocument(pdfDoc, meta, startPage, request) {
     pdfDoc.destroy().catch(() => {});
     return;
   }
+  closeSidePanel(); // son contenu parlait du document d'avant
   state.pdfDoc = pdfDoc;
   state.currentDocumentId = meta.id;
   state.currentDocMeta = meta;

@@ -41,6 +41,8 @@ const ok = (name, pass, info = "") => console.log(pass ? "PASS" : "FAIL", name, 
   await page.evaluate(async () => (await import("/src/liseuse.js")).openLiseuse());
   await page.waitForSelector(".lis-link");
   await page.waitForTimeout(1200);
+  const alone = await page.evaluate(() => [...document.querySelectorAll(".lis-figure")].filter((el) => /^\d$/.test(el._block.words.map((w) => w.text).join(""))).length);
+  ok("liseuse : numéro de page pas répété à côté du bouton", alone === 0, String(alone));
   const labels = await page.locator(".lis-link").allInnerTexts();
   ok("liseuse : pages et sites liés", labels.some((t) => /^Page \d/.test(t.trim())) && labels.some((t) => /\w\.\w/.test(t)), labels.join(" | "));
   await page.screenshot({ path: `${IMAGES}/liseuse-liens.png` });
@@ -53,6 +55,41 @@ const ok = (name, pass, info = "") => console.log(pass ? "PASS" : "FAIL", name, 
   await page.locator(".toast button", { hasText: "Retour" }).click();
   await page.waitForFunction(() => parseInt(document.getElementById("liseuse-page").textContent, 10) === 1, null, { timeout: 8000 });
   ok("liseuse : retour au point de départ", true);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await page.setInputFiles("#file-input", `${PDF}/livre.pdf`);
+  // (une condition asynchrone compte toujours pour vraie dans waitForFunction)
+  const until = async (test, wanted) => {
+    for (let i = 0; i < 80; i += 1) {
+      if ((await page.evaluate(test)) === wanted) return true;
+      await page.waitForTimeout(100);
+    }
+    return false;
+  };
+  await until(async () => (await import("/src/state.js")).state.pdfDoc?.numPages, 4);
+  await page.waitForSelector(".text-block");
+  await page.click("#search-btn");
+  await page.waitForSelector(".outline-item");
+  const shape = await page.evaluate(async () => {
+    const { outlineOf } = await import("/src/outline.js");
+    const { state } = await import("/src/state.js");
+    const walk = (items) => items.map((i) => [i.title, i.page, walk(i.items)]);
+    return JSON.stringify(walk(await outlineOf(state.pdfDoc)));
+  });
+  const wantedShape = JSON.stringify([
+    ["Chapter 1: The long road to the northern sea", 1, [["The harbour", 1, []], ["The ship", 2, []]]],
+    ["Chapter 2: Winter", 3, [["The storm", 3, []], ["The island", 4, []]]],
+  ]);
+  ok("sommaire déduit des titres, sans l'en-tête répété", shape === wantedShape, shape);
+  await page.screenshot({ path: `${IMAGES}/sommaire.png` });
+  await page.locator(".outline-item", { hasText: "The island" }).click();
+  ok("sommaire déduit : mène à la page", await until(async () => (await import("/src/state.js")).state.currentPage, 4));
+  // Un tiroir resté ouvert ne garde pas le document d'avant.
+  await page.waitForTimeout(500);
+  await page.click("#search-btn");
+  await page.waitForSelector(".outline-item");
+  await page.setInputFiles("#file-input", `${PDF}/liens.pdf`);
+  ok("autre document : le tiroir se ferme", await until(() => document.getElementById("side-panel").hidden, true));
   await browser.close();
   site.close();
 })().catch((e) => {

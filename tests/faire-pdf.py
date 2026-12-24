@@ -133,6 +133,15 @@ y -= 20
 y = put("The <i>quality factor</i> of the chamber depends on the <b>wall losses</b> and on the antenna. This value is never negative, and <i>it must be measured</i> before each test.", 60, y, 475) - 10
 put("We waited..... and then the door opened. The angle is 45\u00b0 and the temperature is 20 \u00b0C.", 60, y, 475)
 c.save()
+# Livre sans signets : le sommaire se déduit des titres
+c = canvas.Canvas(os.path.join(out, "livre.pdf"), pagesize=A4)
+for chapter, parts in [("Chapter 1: The long road to the northern sea", ["The harbour", "The ship"]), ("Chapter 2: Winter", ["The storm", "The island"])]:
+    for i, part in enumerate(parts):
+        c.setFont("Times-Bold", 14); c.drawString(60, 815, "The Traveller"); y = 780
+        if not i: y = put(chapter, 60, y, 300, fontName="Times-Bold", fontSize=22, leading=26) - 14
+        y = put(part, 60, y, 475, fontName="Times-Bold", fontSize=15, leading=18) - 8
+        put("The men worked all day and slept little. The wind came from the north, and the sea was grey. " * 5, 60, y, 475); c.setFont("Times-Roman", 9); c.drawCentredString(297, 40, str(c.getPageNumber())); c.showPage()
+c.save()
 # Liens et signets
 c = canvas.Canvas(os.path.join(out, "liens.pdf"), pagesize=A4)
 c.setFont("Times-Bold", 16); c.drawString(60, 780, "Contents"); c.setFont("Times-Roman", 12)

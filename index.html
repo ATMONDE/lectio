@@ -8,6 +8,20 @@
 <meta name="description" content="Lecteur de PDF avec traduction au fil du texte : survole un mot, une phrase, un paragraphe. Tout tourne sur ton appareil, sans compte ni serveur." />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='oklch(40%25 0.15 340)'/%3E%3Ctext x='32' y='45' font-family='Georgia,serif' font-weight='700' font-size='34' fill='white' text-anchor='middle'%3EL%3C/text%3E%3C/svg%3E" />
 
+<!-- Aperçu quand le lien est partagé (WhatsApp, LinkedIn, X…) -->
+<link rel="canonical" href="https://lectio.atmonde.com/" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Lectio" />
+<meta property="og:locale" content="fr_FR" />
+<meta property="og:url" content="https://lectio.atmonde.com/" />
+<meta property="og:title" content="Lectio — lis dans leur langue, comprends dans la tienne" />
+<meta property="og:description" content="PDF, Word, EPUB et photos, traduits au fil du texte. Tout reste sur ton appareil." />
+<meta property="og:image" content="https://lectio.atmonde.com/icons/partage.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Lectio : lis dans leur langue, comprends dans la tienne" />
+<meta name="twitter:card" content="summary_large_image" />
+
 <!-- Installabilité (PWA, voir docs/handoff-technique.md) -->
 <link rel="manifest" href="./manifest.webmanifest" />
 <meta name="theme-color" content="#f4f6fb" />
@@ -373,7 +387,7 @@
 
   <!-- Tiroir : bibliothèque, carnet, réglages -->
   <div id="scrim" class="scrim" hidden></div>
-  <aside id="side-panel" class="side-panel" role="dialog" aria-modal="true" aria-labelledby="side-panel-title" hidden>
+  <div id="side-panel" class="side-panel" role="dialog" aria-modal="true" aria-labelledby="side-panel-title" hidden>
     <div class="side-panel-header">
       <h2 id="side-panel-title"></h2>
       <button id="side-panel-close" class="btn btn-icon" type="button" aria-label="Fermer">
@@ -381,7 +395,7 @@
       </button>
     </div>
     <div id="side-panel-body" class="side-panel-body"></div>
-  </aside>
+  </div>
 
   <div id="drop-overlay" class="drop-overlay" hidden aria-hidden="true">
     <div class="drop-frame">
@@ -496,7 +510,7 @@
       <nav id="liseuse-toc-list" aria-label="Sommaire"></nav>
     </div>
     <div id="liseuse-body" class="lis-body" tabindex="-1"></div>
-    <button id="liseuse-status" class="lis-status" type="button" role="status" hidden></button>
+    <div role="status"><button id="liseuse-status" class="lis-status" type="button" hidden></button></div>
     <fieldset id="liseuse-mode" class="segmented lis-modes">
       <legend class="visually-hidden">Langue affichée</legend>
       <span class="seg-thumb" aria-hidden="true"></span>

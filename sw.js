@@ -79,6 +79,7 @@ const APP_SHELL = [
   "./src/liseuse-listen.js",
   "./src/liseuse-search.js",
   "./src/open-files.js",
+  "./src/outline.js",
   "./src/overlay-compose.js",
   "./src/page-colors.js",
   "./src/page-gestures.js",

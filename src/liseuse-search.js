@@ -2,7 +2,7 @@
 import { scroller, view } from "./liseuse-dom.js";
 import { locate, findInDocument, fold, matchesIn, hitButton, MAX_RESULTS } from "./search-panel.js";
 import { mode, fillFigure, session, prepare, textIn } from "./liseuse.js";
-import { destinationPage } from "./links.js";
+import { outlineOf, pageOfItem } from "./outline.js";
 import { plainText } from "./protect.js";
 import { searchByMeaning } from "./cross-search.js";
 import { createHitNav } from "./hit-nav.js";
@@ -111,7 +111,7 @@ export async function loadOutline(own) {
   resetSearch();
   showToc(false, { focus: false });
   tocList.textContent = "";
-  const outline = (await own.doc.getOutline().catch(() => null)) || [];
+  const outline = await outlineOf(own.doc);
   if (own !== session || !outline.length) return;
   const add = (items, depth) =>
     items.forEach((item) => {
@@ -121,7 +121,7 @@ export async function loadOutline(own) {
       button.style.setProperty("--depth", String(depth));
       button.textContent = item.title || "—";
       button.addEventListener("click", async () => {
-        const num = await destinationPage(own.doc, item.dest);
+        const num = await pageOfItem(own.doc, item);
         showToc(false);
         showPage(own, num);
       });
