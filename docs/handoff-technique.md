@@ -404,6 +404,14 @@ Un mot demande plusieurs calculs à la suite sur le canal « gloss ». Les derni
 
 `CACHE_VERSION` : `lectio-shell-v36`.
 
+## Audit visuel, nuit sur téléphone — le 24/12/2026
+
+- `nightTint` (`src/pdf-viewer.js`) : sur appareil modeste, la page est peinte comme le filtre CSS du PC (papier 31, encre 224), et chaque couleur garde sa teinte. L'ancienne « différence » verdissait le papier et rendait les gris clairs plus sombres que lui, donc illisibles. Coût pour une page de 1,9 Mpx : 12 ms (Chromium), 30 ms (WebKit).
+- Marge vivante : notes dans l'ordre de lecture, y compris sur une même ligne.
+- Liseuse : le texte s'efface avant le sélecteur du bas. Réglages : « Tout effacer » sur sa propre ligne.
+
+`CACHE_VERSION` : `lectio-shell-v37`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

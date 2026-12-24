@@ -484,6 +484,12 @@ body.fulldoc-on .margin-notes {
 .settings-tile:disabled {
   opacity: 0.4;
 }
+/* Seule sur sa ligne : pleine largeur, à l'écart des autres actions. */
+.settings-tile.is-danger {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  justify-content: center;
+}
 .settings-tile.is-danger,
 .settings-tile.is-danger .icon {
   color: var(--danger);

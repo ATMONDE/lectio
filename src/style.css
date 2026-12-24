@@ -2687,6 +2687,19 @@ body[data-view="home"] .toasts {
   transform: translateX(-50%);
   box-shadow: var(--shadow-2);
 }
+/* Le texte s'efface avant le sélecteur, au lieu de passer derrière. */
+.liseuse::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(max(14px, env(safe-area-inset-bottom)) + 78px);
+  background: linear-gradient(to top, var(--surface) 55%, transparent);
+  pointer-events: none;
+}
+.lis-modes,
+.lis-status {
+  z-index: 1;
+}
 .lis-modes label > span {
   min-height: 40px;
   padding: 0 16px;

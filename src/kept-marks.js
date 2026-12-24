@@ -79,8 +79,8 @@ function writeMargin(layer, notes) {
   margin.className = "margin-notes";
   let free = 0;
   notes
-    .map(({ span, highlight }) => ({ span, highlight, top: span.offsetTop }))
-    .sort((a, b) => a.top - b.top)
+    .map(({ span, highlight }) => ({ span, highlight, top: span.offsetTop, left: span.offsetLeft }))
+    .sort((a, b) => (Math.abs(a.top - b.top) > 4 ? a.top - b.top : a.left - b.left)) // ordre de lecture
     .forEach(({ span, highlight, top }) => {
       const note = document.createElement("button");
       note.type = "button";
