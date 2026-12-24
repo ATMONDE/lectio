@@ -31,6 +31,15 @@
       ]
     },
     {
+      "source": "/.well-known/web-app-origin-association",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/json"
+        }
+      ]
+    },
+    {
       "source": "/models/(.*)",
       "headers": [
         {
