@@ -18,6 +18,7 @@ import { LANGUAGES, loadEngine, friendlyTranslationError } from "./translate.js"
 import { composeParagraph, paintParagraph, pageGeometry, ensureFonts } from "./full-doc-overlay.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
 import { toast } from "./toast.js";
+import { initSegmented } from "./segmented.js";
 
 const TARGET_WIDTH_PX = 1500; // ≈ 180 points par pouce pour une page A4
 const MAX_PIXELS = 4_500_000;
@@ -82,10 +83,34 @@ exportDialog.addEventListener("close", () => {
   let to = custom ? Math.round(Number(toInput.value)) || total : total;
   from = Math.min(Math.max(1, from), total);
   to = Math.min(Math.max(from, to), total);
-  exportTranslatedPdf({ bilingual: exportForm.elements["export-layout"].value === "bilingual", from, to });
+  const make = exportForm.elements["export-format"].value === "epub" ? exportEpub : exportTranslatedPdf;
+  make({ bilingual: exportForm.elements["export-layout"].value === "bilingual", from, to });
 });
 
-export async function exportTranslatedPdf({ bilingual = false, from = 1, to = null } = {}) {
+// Les deux formats se fabriquent page par page, avec la même progression et
+// la même annulation ; seul l'écrivain change.
+const exportTranslatedPdf = (options) =>
+  exportDocument(options, {
+    format: "PDF",
+    start: () => new PdfWriter(),
+    page: (doc, num, from, to, writer, more) => exportPage(doc, num, from, to, writer, more),
+    finish: (writer, title) => writer.finish(title),
+    type: "application/pdf",
+    ready: "Ton PDF est prêt",
+  });
+async function exportEpub(options) {
+  const { EpubWriter } = await import("./epub.js");
+  return exportDocument(options, {
+    format: "EPUB",
+    start: (info) => new EpubWriter(info),
+    page: (doc, num, from, to, writer, more) => writer.addPage({ doc, num, ...more }),
+    finish: (writer) => writer.finish(),
+    type: "application/epub+zip",
+    ready: "Ton livre est prêt",
+  });
+}
+
+async function exportDocument({ bilingual = false, from = 1, to = null } = {}, maker) {
   const doc = state.pdfDoc;
   if (!doc || exporting) return;
   const sourceLang = dom.sourceLangSelect.value;
@@ -108,11 +133,11 @@ export async function exportTranslatedPdf({ bilingual = false, from = 1, to = nu
       await loadEngine(sourceLang, targetLang, (p) => progress(`Préparation du traducteur… ${Math.round(p)} %`, p));
     };
 
-    const writer = new PdfWriter();
+    const writer = maker.start({ meta: state.currentDocMeta, from: sourceLang, to: targetLang, bilingual });
     for (let num = from; num <= last; num += 1) {
       if (cancelled || doc !== state.pdfDoc) break;
-      progress(`Création du PDF — page ${num - from + 1} sur ${count}…`, ((num - from) / count) * 100);
-      await trackStep(`export PDF (page ${num})`, exportPage(doc, num, sourceLang, targetLang, writer, { bilingual, onEngineNeeded }));
+      progress(`${maker.format} — page ${num - from + 1} sur ${count}…`, ((num - from) / count) * 100);
+      await trackStep(`export ${maker.format} (page ${num})`, maker.page(doc, num, sourceLang, targetLang, writer, { bilingual, onEngineNeeded, alive: () => !cancelled && doc === state.pdfDoc }));
       // Laisse l'interface respirer entre deux pages.
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
@@ -127,12 +152,12 @@ export async function exportTranslatedPdf({ bilingual = false, from = 1, to = nu
     const label = LANGUAGES[targetLang].label;
     const suffix = bilingual ? `bilingue ${LANGUAGES[sourceLang].label.toLowerCase()}-${label.toLowerCase()}` : label.toLowerCase();
     const part = count < doc.numPages ? ` p${from}-${last}` : "";
-    const blob = writer.finish(`${title} (${bilingual ? "bilingue" : label})`);
-    const name = `${safeFileName(title)} - ${safeFileName(suffix)}${part}.pdf`;
+    const blob = await maker.finish(writer, `${title} (${bilingual ? "bilingue" : label})`);
+    const name = `${safeFileName(title)} - ${safeFileName(suffix)}${part}.${maker.format.toLowerCase()}`;
     hideStatusBar();
-    deliver(blob, name, `${count} page${count > 1 ? "s" : ""}${bilingual ? " en version bilingue" : ""} · ${formatSize(blob.size)}`);
+    deliver(blob, name, `${count} page${count > 1 ? "s" : ""}${bilingual ? " en version bilingue" : ""} · ${formatSize(blob.size)}`, { type: maker.type, title: maker.ready });
   } catch (err) {
-    console.error("Export PDF impossible :", err);
+    console.error("Export impossible :", err);
     showStatusBar(`L'export a échoué. ${friendlyTranslationError(err)}`, null, true);
   } finally {
     exporting = false;
@@ -149,6 +174,7 @@ export function formatSize(bytes) {
 // « PDF prêt » — le partage (Fichiers, Drive, WhatsApp, e-mail…) et
 // l'enregistrement doivent partir d'un geste de l'utilisateur, surtout sur
 // iPhone, où un téléchargement lancé tout seul est souvent ignoré.
+initSegmented(document.getElementById("export-format"));
 const touchDevice = window.matchMedia("(pointer: coarse)").matches;
 
 export function deliver(blob, name, details, { type = "application/pdf", title = "Ton PDF est prêt" } = {}) {

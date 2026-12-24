@@ -362,6 +362,14 @@ Mesures (téléphone émulé, processeur ralenti 4 fois, PDF de 200 pages) :
 
 `CACHE_VERSION` : `lectio-shell-v31`.
 
+## Export EPUB — le 24/12/2026
+
+- `src/epub.js` (`EpubWriter`) : EPUB 3 écrit page par page, avec table des matières (titres du document), repères des pages d'origine, couverture, version bilingue. Validé par EpubCheck 5.
+- `src/layout.js` : analyse de page (`layoutOf`, `translateOnPage`, `cropBlob`, `markedOriginal`) sortie de la liseuse et partagée avec l'export.
+- `exportDocument` (`src/export-pdf.js`) : même progression et même annulation pour les deux formats ; seul l'écrivain change.
+
+`CACHE_VERSION` : `lectio-shell-v32`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

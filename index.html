@@ -408,6 +408,14 @@
     <form method="dialog" id="export-form">
       <h2 id="export-title">Télécharger la traduction</h2>
       <p id="export-summary"></p>
+      <div class="export-format">
+        <fieldset class="segmented" id="export-format">
+          <legend class="visually-hidden">Format</legend>
+          <span class="seg-thumb" aria-hidden="true"></span>
+          <label title="Mise en page d'origine"><input type="radio" name="export-format" value="pdf" checked /><span><svg class="icon" aria-hidden="true"><use href="#i-page" /></svg>PDF</span></label>
+          <label title="Pour liseuse : Kobo, Kindle, Apple Livres"><input type="radio" name="export-format" value="epub" /><span><svg class="icon" aria-hidden="true"><use href="#i-liseuse" /></svg>EPUB</span></label>
+        </fieldset>
+      </div>
       <fieldset class="choice-list">
         <legend class="field-label">Mise en page</legend>
         <label class="choice">
@@ -438,7 +446,7 @@
       <button type="button" id="export-terms-btn" class="btn btn-ghost export-terms"><svg class="icon" aria-hidden="true"><use href="#i-lexicon" /></svg> Termes clés</button>
       <div class="dialog-actions">
         <button class="btn btn-outline" value="cancel" type="submit">Annuler</button>
-        <button id="export-go" class="btn btn-primary" value="go" type="submit">Créer le PDF</button>
+        <button id="export-go" class="btn btn-primary" value="go" type="submit">Créer</button>
       </div>
     </form>
   </dialog>

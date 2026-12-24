@@ -558,6 +558,9 @@ body.fulldoc-on .margin-notes {
   transform: scale(1.35);
   margin: 6px 0 10px;
 }
+.export-format {
+  margin-top: var(--s4);
+}
 .export-terms {
   align-self: flex-start;
   margin-top: var(--s4);
