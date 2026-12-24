@@ -222,6 +222,9 @@ function knownPairs() {
   }
 }
 
+/** Traducteur déjà téléchargé pour cette paire. */
+export const isPairKnown = (from, to) => knownPairs().has(`${from}:${to}`);
+
 function rememberCurrentPair() {
   const source = dom.sourceLangSelect.value;
   const target = dom.targetLangSelect.value;

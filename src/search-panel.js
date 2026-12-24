@@ -5,6 +5,7 @@ import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { icon } from "./utils.js";
 import { createHitNav } from "./hit-nav.js";
+import { searchByMeaning } from "./cross-search.js";
 // Dépendances circulaires volontaires (utilisées seulement dans des fonctions).
 import { goToPage } from "./pdf-viewer.js";
 import { closeSidePanel } from "./side-panel.js";
@@ -44,7 +45,7 @@ export function fold(text) {
 // gardée telle quelle (promesse), pour lire plusieurs pages en avance sans
 // jamais lire la même deux fois.
 const EMPTY = { text: "", folded: "", map: null };
-function pageText(doc, num) {
+export function pageText(doc, num) {
   if (!pageTextCache.has(doc)) pageTextCache.set(doc, new Map());
   const cache = pageTextCache.get(doc);
   if (!cache.has(num)) cache.set(num, readPageText(doc, num, cache));
@@ -211,16 +212,18 @@ async function runSearch(rawQuery, status, results) {
   const doc = state.pdfDoc;
   results.textContent = "";
   status.textContent = "Recherche…";
+  const alive = () => run === searchRun && doc === state.pdfDoc; // sinon, une autre recherche a pris la main
+  const open = (list, at) => {
+    closeSidePanel();
+    pageHits.start(list, at);
+  };
   const hits = [];
   const { count, pages, complete } = await findInDocument(doc, query, {
-    alive: () => run === searchRun && doc === state.pdfDoc, // sinon, une autre recherche a pris la main
+    alive,
     onHit: (hit) => {
       const at = hits.push(hit) - 1;
       results.appendChild(
-        hitButton(hit.num, hit.text, hit.start, hit.end, () => {
-          closeSidePanel();
-          pageHits.start(hits, at);
-        })
+        hitButton(hit.num, hit.text, hit.start, hit.end, () => open(hits, at))
       );
       pageHits.grow(hits);
     },
@@ -229,7 +232,7 @@ async function runSearch(rawQuery, status, results) {
   if (!complete) return;
 
   if (!count) {
-    status.textContent = `Aucun résultat pour « ${query} ».`;
+    searchByMeaning(doc, query, { alive, status, results, open });
     return;
   }
   const more = count >= MAX_RESULTS ? " (les premiers)" : "";

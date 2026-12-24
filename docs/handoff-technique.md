@@ -457,6 +457,16 @@ Un mot demande plusieurs calculs à la suite sur le canal « gloss ». Les derni
 
 `CACHE_VERSION` : `lectio-shell-v42`.
 
+## Chercher dans sa langue, tests dans le dépôt — le 24/12/2026
+
+- `src/cross-search.js` : quand un mot n'est pas dans le document, Lectio traduit le vocabulaire du document (4 000 mots les plus fréquents au plus, gardés en mémoire) et cherche les mots dont la traduction est celle qu'on a tapée : « cuivre » → « copper ». Plusieurs mots : ils doivent se suivre à moins de 60 lettres. Le glossaire compte aussi.
+- Vue normale et liseuse. Premiers résultats en moins d'une seconde sur 109 pages (ordinateur de test) ; la liste se complète ensuite.
+- Traducteur jamais téléchargé pour cette paire : un bouton le propose, rien ne part tout seul.
+- Limites : un mot qui existe tel quel dans le document n'est pas cherché par le sens ; un synonyme que le traducteur n'emploie pas (« enceinte » quand il dit « enclos ») n'est pas trouvé.
+- **Tests** : `tests/lancer.sh` (tous, ou les noms donnés). `essentiel` couvre ouverture, bulle, « Tout traduire », export, carnet et hors connexion. Les anciens scripts cités plus haut (`desc.js`, `fit.js`, `race.js`…) étaient hors du dépôt et sont perdus ; `glo3`, `terms`, `hits`, `hits2` et `nav` s'appellent maintenant `glossaire`, `termes-cles`, `recherche`, `recherche-traduite-et-scan` et `resultat-suivant`. `tests/` n'est pas mis en ligne (`.vercelignore`).
+
+`CACHE_VERSION` : `lectio-shell-v43`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

@@ -24,6 +24,7 @@ import { getSetting, saveSetting } from "./db.js";
 import { goToPage, releasePage, updateMeta } from "./pdf-viewer.js";
 import { destinationPage, findInDocument, matchesIn, hitButton, locate, fold, MAX_RESULTS } from "./search-panel.js";
 import { createHitNav } from "./hit-nav.js";
+import { searchByMeaning } from "./cross-search.js";
 import { hideBubble, triggerTranslation, KEPT_WORD } from "./hover-translate.js";
 import { initSegmented } from "./segmented.js";
 import { toast } from "./toast.js";
@@ -727,9 +728,10 @@ async function search() {
   hitNav.close();
   clearFound();
   if (!own || query.length < 2) return;
+  const alive = () => own === session && run === searchRun;
   const hits = [];
   const { count, complete } = await findInDocument(own.doc, query, {
-    alive: () => own === session && run === searchRun,
+    alive,
     extra: (num, needle) =>
       (own.pages.get(num)?.blocks || []).flatMap((block) => {
         if (block.type !== "text" || block.translation == null || own.from === own.to) return [];
@@ -743,7 +745,9 @@ async function search() {
       hitNav.grow(hits);
     },
   });
-  if (complete) searchStatus.textContent = count ? `${count}${count >= MAX_RESULTS ? "+" : ""} résultat${count > 1 ? "s" : ""}` : "Aucun résultat";
+  if (!complete) return;
+  if (count) searchStatus.textContent = `${count}${count >= MAX_RESULTS ? "+" : ""} résultat${count > 1 ? "s" : ""}`;
+  else searchByMeaning(own.doc, query, { alive, status: searchStatus, results: hitList, open: (list, at) => hitNav.start(list, at) });
 }
 
 const hitNav = createHitNav(view, { show: (hit) => showHit(session, hit), onClose: clearFound });

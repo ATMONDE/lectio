@@ -1,0 +1,17 @@
+const { chromium, devices } = require('playwright'); const { serve, PDF, IMAGES } = require('./serveur'); const ok = (n, v, x = '') => console.log(v ? 'PASS' : 'FAIL', n, x);
+(async () => { const s = await serve(); const b = await chromium.launch(); const errs = [];
+const open = async (pdf, opt = {}) => { const p = await (await b.newContext({ serviceWorkers: 'block', ...opt })).newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto(s.url); await p.evaluate(() => localStorage.setItem('lectio:install-dismissed', '1')); await p.setInputFiles('#file-input', pdf); await p.waitForSelector('.text-block'); await p.evaluate(async () => (await import('/src/key-terms.js')).openKeyTerms()); await p.waitForFunction(() => document.getElementById('terms-status').hidden, null, { timeout: 90000 }); return p; };
+const row = (p, t) => p.evaluate((t) => { const r = [...document.querySelectorAll('.term-row')].find(r => r.querySelector('.term-src').firstChild.textContent.trim() === t); if (!r) return null; const g = r.querySelector('.term-tgt'); return { main: g.firstChild.textContent.trim(), others: [...g.querySelectorAll('.term-other')].map(x => x.textContent), fixed: r.classList.contains('is-fixed') }; }, t);
+let p = await open(PDF + '/bacon.pdf');
+ok('judgment → jugement', (await row(p, 'judgment')).main === 'jugement', JSON.stringify(await row(p, 'judgment')));
+const ab = await row(p, 'ability'); ok('ability : autre traduction proposée', ab.others.length > 0, JSON.stringify(ab));
+await p.locator('.term-row', { hasText: 'ability' }).locator('.term-other').first().click(); await p.waitForTimeout(200);
+const fx = await row(p, 'ability'); ok('un toucher la fixe', fx.fixed && fx.main === ab.others[0], JSON.stringify(fx));
+await p.locator('.term-row', { hasText: 'ability' }).locator('[data-action=undo]').click(); await p.waitForTimeout(800);
+const un = await row(p, 'ability'); ok('annuler revient à la première', !un.fixed && un.main === ab.main, JSON.stringify(un));
+await p.context().close();
+p = await open(PDF + '/chambers.pdf', devices['Pixel 7']);
+ok('quality factor', (await row(p, 'quality factor')).main === 'facteur de qualité');
+ok('téléphone : rien ne dépasse', await p.evaluate(() => [...document.querySelectorAll('.term-row *')].every(e => e.getBoundingClientRect().right <= innerWidth + 0.5)));
+ok('téléphone : cibles ≥ 40 px', await p.evaluate(() => [...document.querySelectorAll('.term-row button')].every(e => e.getBoundingClientRect().height >= 39.5 && e.getBoundingClientRect().width >= 39.5)), await p.evaluate(() => { const r = document.querySelector('.term-row .mini-btn').getBoundingClientRect(); return r.width + '×' + r.height; }));
+ok('aucune erreur', !errs.length, errs.join(' ; ')); await b.close(); s.close(); })().catch(e => { console.error('ÉCHEC', e.message.slice(0, 300)); process.exit(1); });

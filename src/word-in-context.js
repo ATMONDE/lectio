@@ -32,7 +32,7 @@ const STOPWORDS = {
   nl: "de het een van in op aan te en of dat met voor door bij uit naar om",
   ru: "и в во на с со к по о об от до из за для не что как а но или же ли бы",
 };
-const stopSets = Object.fromEntries(Object.entries(STOPWORDS).map(([lang, list]) => [lang, new Set(list.split(" "))]));
+export const stopSets = Object.fromEntries(Object.entries(STOPWORDS).map(([lang, list]) => [lang, new Set(list.split(" "))]));
 
 // Découpe en mots, en gardant la position de chacun dans le texte.
 // L'apostrophe clôt un mot (« l'art » → « l' » + « art »).

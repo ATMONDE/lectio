@@ -2653,6 +2653,9 @@ body[data-view="home"] .toasts {
   line-height: 0;
   vertical-align: top;
 }
+.search-meaning {
+  margin-top: 4px;
+}
 /* D'un résultat au suivant. */
 .hit-nav {
   position: fixed;
