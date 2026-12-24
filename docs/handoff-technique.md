@@ -421,6 +421,14 @@ Un mot demande plusieurs calculs à la suite sur le canal « gloss ». Les derni
 
 `CACHE_VERSION` : `lectio-shell-v38`.
 
+## Glossaire par alignement, lignes exactes — le 24/12/2026
+
+- Glossaire : `alignTerms` (`src/protect.js`) remplace le passage que le moteur relie au terme (`mapWords`), même s'il diffère de sa traduction isolée. Sur 24 phrases d'essai, 6 sont corrigées et aucune n'est moins bonne (« La rivière berge » → « La berge de la rivière »). Si un terme est mal situé, ou si un mot de la phrase n'est relié à rien : anciennes méthodes. Coût : une traduction de plus par paragraphe contenant un terme. Accords ajoutés : « de le » → « du », « à le » → « au », « sa aptitude » → « son aptitude ».
+- « Tout traduire » : tous les textes passent au-dessus de tous les caches (`z-index` sur `.overlay-line > span`), le bas des g, p, q n'est plus rogné quand les lignes sont serrées. Ligne de base exacte : place entière en `top`, reste en `transform` (le navigateur arrondissait, d'où des interlignes inégaux).
+- Tests : `desc.js` (aucune encre perdue), `pitch.js` (écart de ligne de base), `glo3.js`.
+
+`CACHE_VERSION` : `lectio-shell-v39`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

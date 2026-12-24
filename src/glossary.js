@@ -52,6 +52,16 @@ const ARTICLES = {
     [/^(?:la|une)\s+/iu, "f"],
     [/^l['’]\s*/iu, null],
   ],
+  es: [
+    [/^(?:el|un|los|unos)\s+/iu, "m"],
+    [/^(?:la|una|las|unas)\s+/iu, "f"],
+  ],
+  it: [
+    [/^(?:il|lo|un|uno|gli|i)\s+/iu, "m"],
+    [/^(?:la|una|le)\s+/iu, "f"],
+    [/^(?:l|un)['’]\s*/iu, null],
+  ],
+  en: [[/^(?:the|an?)\s+/iu, null]],
 };
 
 /** Traduction fixée, sans son article, et genre connu ("m", "f") ou null. */
@@ -122,7 +132,7 @@ export function glossaryMatches(text, from, to) {
       const capital = /^\p{Lu}/u.test(m[0]) && !/^\p{Lu}/u.test(term.src);
       const form = termForm(term.tgt, to);
       const value = capital ? form.value[0].toLocaleUpperCase() + form.value.slice(1) : form.value;
-      taken.push({ a, b, value, gender: form.gender });
+      taken.push({ a, b, value, raw: form.value, gender: form.gender });
     }
   }
   return taken.sort((x, y) => x.a - y.a);

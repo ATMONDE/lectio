@@ -1215,7 +1215,6 @@ main {
 }
 .overlay-line {
   position: absolute;
-  overflow: hidden;
   transition: opacity 0.18s var(--ease-out);
 }
 /* Appui long sur un paragraphe (ou Alt maintenue) : l'original reparaît. */
@@ -1225,8 +1224,14 @@ main {
 }
 /* Le cache apparaît d'un coup (jamais d'ancien et de nouveau texte mêlés) ;
    seule la traduction s'écrit de gauche à droite. */
+/* Lignes serrées : tous les textes passent au-dessus de tous les caches, pour
+   que la ligne suivante ne rogne pas le bas des g, p, q. */
+.overlay-layer {
+  isolation: isolate;
+}
 .overlay-line > span {
   position: absolute;
+  z-index: 1;
   white-space: nowrap;
   transform-origin: left center;
   animation: ink-in 0.45s var(--ease-out) backwards;

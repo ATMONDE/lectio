@@ -762,11 +762,17 @@ function drawParagraph(pState, page, index, text, animated) {
       else inner.textContent = op.text;
       inner.style.font = op.font;
       if (op.optical) inner.style.fontVariationSettings = `"opsz" ${op.optical}`;
-      inner.style.lineHeight = `${op.ascent + op.descent}px`;
-      inner.style.top = `${op.baseline - op.top - op.ascent}px`;
+      // Le navigateur arrondit la hauteur de police et cale chaque ligne sur
+      // un pixel entier : interlignes inégaux sur une page réduite. On lui
+      // donne donc une place entière, et le reste en `transform`.
+      const ascent = Math.round(op.ascent);
+      inner.style.lineHeight = `${ascent + Math.round(op.descent)}px`;
+      const y = op.baseline - ascent;
+      inner.style.top = `${Math.floor(y) - op.top}px`;
+      const shift = `translateY(${(y - Math.floor(y)).toFixed(3)}px)`;
       inner.style.left = `${op.textLeft - op.left}px`;
       if (!animated) inner.style.animation = "none";
-      if (op.scaleX !== 1) inner.style.transform = `scaleX(${op.scaleX})`;
+      inner.style.transform = op.scaleX !== 1 ? `${shift} scaleX(${op.scaleX})` : shift;
       if (op.wordSpacing) inner.style.wordSpacing = `${op.wordSpacing}px`;
       el.appendChild(inner);
     }

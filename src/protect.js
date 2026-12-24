@@ -19,7 +19,7 @@
 // Si un repère se perd en route (rare), on retombe sur la traduction
 // ordinaire du passage plutôt que de risquer un texte faux.
 
-import { translateLongText } from "./translate.js";
+import { translateLongText, mapWords, isSuperseded } from "./translate.js";
 import { glossaryMatches, glossaryReady } from "./glossary.js";
 
 // Opérateurs « forts » : leur présence signe une formule.
@@ -529,6 +529,11 @@ async function translateShort(source, sourceLang, targetLang, options) {
 async function withGlossaryWords(text, ranges, terms, sourceLang, targetLang, markers, options) {
   const { masked, slots } = makeSlots(text, ranges, [], sourceLang, targetLang);
   const translated = await translateShort(masked, sourceLang, targetLang, options);
+  const aligned = await alignTerms(masked, translated, terms.length, sourceLang, targetLang, options);
+  if (aligned) {
+    const whole = ranges.length ? restore(aligned, slots, markers) : aligned;
+    if (whole) return fixElision(whole, terms.map((t) => ({ ...t, value: t.raw })), targetLang);
+  }
   let out = ranges.length ? restore(translated || "", slots, markers) : translated;
   if (!out) return null;
   const seen = new Map();
@@ -545,6 +550,68 @@ async function withGlossaryWords(text, ranges, terms, sourceLang, targetLang, ma
     out = out.replace(re, (m) => (/^\p{Lu}/u.test(m) ? value[0].toLocaleUpperCase() + value.slice(1) : value));
   }
   return fixElision(out, [...seen.values()], targetLang);
+}
+
+// Le moteur indique quels mots traduisent le terme (mapWords) : c'est ce
+// passage qu'on remplace, même quand il diffère de la traduction habituelle
+// du terme. Un seul terme mal situé (rien, ou des mots d'ailleurs au milieu)
+// et on renonce : `null`.
+const LEADING_WORDS = {
+  fr: /^(?:(?:les?|la|une?|des|du|de la|de|à la|à|aux?|ces?|cette|cet)\s+|(?:de l|à l|l|d)['’]\s*)/iu,
+  es: /^(?:el|la|los|las|una?|unos|unas|del|al|de)\s+/iu,
+  it: /^(?:(?:il|lo|la|gli|le|i|una?|uno|del|dello|della|dei|delle|di)\s+|(?:l|un|dell|d)['’]\s*)/iu,
+  de: /^(?:der|die|das|den|dem|des|eine?[mnrs]?)\s+/iu,
+  nl: /^(?:de|het|een|van)\s+/iu,
+  en: /^(?:the|an?|of)\s+/iu,
+};
+async function alignTerms(source, translated, count, sourceLang, targetLang, options) {
+  const found = glossaryMatches(source, sourceLang, targetLang);
+  if (!translated || found.length !== count) return null;
+  let map;
+  try {
+    map = await mapWords(source, sourceLang, targetLang, options);
+  } catch (err) {
+    if (isSuperseded(err)) throw err;
+    return null;
+  }
+  if (map.target.trim() !== translated.trim()) return null;
+  const wordCount = (part) => (part.match(/\p{L}{3,}/gu) || []).length;
+  const orphan = [...source.matchAll(/\p{L}{4,}/gu)].some(
+    ({ index, 0: word }) => !map.links.some((link) => link.a < index + word.length && link.b > index)
+  );
+  const spots = [];
+  for (const term of found) {
+    const own = map.links.filter((link) => link.a < term.b && link.b > term.a);
+    if (!own.length) return null;
+    let start = Math.min(...own.map((link) => link.c));
+    let end = Math.max(...own.map((link) => link.d));
+    // Mot voisin relié à un simple article (« the » → « l'objet », puis
+    // « test-object » → « d'essai ») : il fait partie du terme.
+    for (const link of map.links) {
+      const article = LEADING_WORDS[sourceLang]?.test(`${source.slice(link.a, link.b)} `);
+      if (!article || own.includes(link) || !/\p{L}{4,}/u.test(map.target.slice(link.c, link.d))) continue;
+      if (link.d <= start && !map.target.slice(link.d, start).trim()) start = link.c;
+      else if (link.c >= end && !map.target.slice(end, link.c).trim()) end = link.d;
+    }
+    // (Un simple « de » relié à un autre article ne compte pas.)
+    const small = (link) => LEADING_WORDS[targetLang]?.exec(`${map.target.slice(link.c, link.d)} `)?.[0].length > link.d - link.c;
+    if (map.links.some((link) => link.c < end && link.d > start && !own.includes(link) && !small(link) && !LEADING_WORDS[sourceLang]?.test(`${source.slice(link.a, link.b)} `))) return null;
+    const lead = LEADING_WORDS[targetLang]?.exec(map.target.slice(start, end));
+    if (lead && start + lead[0].length < end) start += lead[0].length;
+    // Un mot de la phrase sans traduction, et un passage plus long que le
+    // terme : il contient sans doute ce mot (« brewer rotates »).
+    if (orphan && wordCount(map.target.slice(start, end)) > wordCount(source.slice(term.a, term.b))) return null;
+    spots.push({ start, end, value: term.raw });
+  }
+  spots.sort((x, y) => y.start - x.start);
+  if (spots.some((spot, i) => i && spot.end > spots[i - 1].start)) return null;
+  let out = map.target;
+  for (const { start, end, value } of spots) {
+    const sentenceStart = !out.slice(0, start).trim() || /[.!?…]\s*$/u.test(out.slice(0, start));
+    const word = sentenceStart ? value[0].toLocaleUpperCase() + value.slice(1) : value;
+    out = out.slice(0, start) + word + out.slice(end);
+  }
+  return out;
 }
 
 // Genre indiqué dans le glossaire (« la chambre ») : les articles placés
@@ -566,6 +633,7 @@ function fixGender(out, value, gender) {
     }
     swap("un", "une");
     swap("ce|cet", "cette");
+    if (!vowel) ["m", "t", "s"].forEach((p) => swap(`${p}on`, `${p}a`));
   } else {
     if (!vowel) {
       // (« de la » et « à la » d'abord : sinon « à la » deviendrait « à le ».)
@@ -575,6 +643,7 @@ function fixGender(out, value, gender) {
       swap("cette", "ce");
     } else swap("cette", "cet");
     swap("une", "un");
+    ["m", "t", "s"].forEach((p) => swap(`${p}a`, `${p}on`));
   }
   return out;
 }
@@ -603,7 +672,10 @@ function fixElision(out, items, targetLang) {
       out = out
         .replace(new RegExp(`(?<![\\p{L}])([Ll])['’](?=${c})`, "gu"), `$1${article} `)
         .replace(new RegExp(`(?<![\\p{L}])([DdJjMmNnSsTt])['’](?=${c})`, "gu"), "$1e ")
-        .replace(new RegExp(`(?<![\\p{L}])([Qq])u['’](?=${c})`, "gu"), "$1ue ");
+        .replace(new RegExp(`(?<![\\p{L}])([Qq])u['’](?=${c})`, "gu"), "$1ue ")
+        // « de l'agitateur » → « de le brasseur » → « du brasseur ».
+        .replace(new RegExp(`(?<![\\p{L}])([Dd])e\\s+le\\s+(?=${c})`, "gu"), "$1u ")
+        .replace(new RegExp(`(?<![\\p{L}])([Àà])\\s+le\\s+(?=${c})`, "gu"), (_, a) => (a === "À" ? "Au " : "au "));
       continue;
     }
     const v = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/^./u, (c) => `[${c.toLocaleLowerCase()}${c.toLocaleUpperCase()}]`);
@@ -612,7 +684,8 @@ function fixElision(out, items, targetLang) {
       .replace(new RegExp(`(?<![\\p{L}])([Dd])u\\s+(?=${v})`, "gu"), "$1e l'")
       .replace(new RegExp(`(?<![\\p{L}])([Aa])u\\s+(?=${v})`, "gu"), (_, a) => (a === "A" ? "À l'" : "à l'"))
       .replace(new RegExp(`(?<![\\p{L}])([DdJjMmNnSsTt])e\\s+(?=${v})`, "gu"), "$1'")
-      .replace(new RegExp(`(?<![\\p{L}])([Qq])ue\\s+(?=${v})`, "gu"), "$1u'");
+      .replace(new RegExp(`(?<![\\p{L}])([Qq])ue\\s+(?=${v})`, "gu"), "$1u'")
+      .replace(new RegExp(`(?<![\\p{L}])([MmTtSs])a\\s+(?=${v})`, "gu"), "$1on "); // « sa aptitude » → « son aptitude »
   }
   return out;
 }
