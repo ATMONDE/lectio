@@ -354,6 +354,14 @@ Mesures (téléphone émulé, processeur ralenti 4 fois, PDF de 200 pages) :
 
 `CACHE_VERSION` : `lectio-shell-v30`.
 
+## Mots de passe, sauvegarde, marque-page exact — le 24/12/2026
+
+- **PDF protégés** (`loadPdf`, `askPassword`) : mot de passe demandé, transmis à pdf.js sur l'appareil, jamais gardé (redemandé à chaque ouverture). Document marqué `locked` : pas de couverture sur l'étagère, ni phrases ni texte reconnu dans `lectio-memory`.
+- **Sauvegarde** (`src/backup.js`, `src/zip.js`) : un fichier `.lectio`, ZIP sans compression lisible par n'importe quel outil (`lectio.json` + `documents/N.pdf`) : documents, progression, carnet, glossaire. À la restauration, le contenu est traité comme inconnu (champs filtrés un par un, couvertures `data:image` seulement, signature `%PDF-` exigée) et rien d'existant n'est écrasé.
+- **Liseuse** : place exacte (`meta.reading` : page, bloc, hauteur dans le bloc), relevée quand le défilement se pose ; sommaire du PDF ; `place()` garde le bloc du haut de l'écran immobile quoi qui change au-dessus.
+
+`CACHE_VERSION` : `lectio-shell-v31`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

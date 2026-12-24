@@ -103,7 +103,8 @@ export function recallTranslation(from, to, text) {
 }
 
 export function rememberTranslation(from, to, text, translated) {
-  if (translated) write(SENTENCES, sentenceKey(from, to, text), translated, state.currentDocumentId);
+  // Rien n'est gardé en clair d'un document protégé par mot de passe.
+  if (translated && !state.currentDocMeta?.locked) write(SENTENCES, sentenceKey(from, to, text), translated, state.currentDocumentId);
 }
 
 // ─── Pages scannées ────────────────────────────────────────────────────
@@ -117,7 +118,7 @@ export function recallScan(doc, page, kind, lang) {
 }
 
 export function rememberScan(doc, page, kind, lang, paragraphs) {
-  if (doc && paragraphs) write(SCANS, scanKey(doc, page, kind, lang), paragraphs, doc);
+  if (doc && paragraphs && !state.currentDocMeta?.locked) write(SCANS, scanKey(doc, page, kind, lang), paragraphs, doc);
 }
 
 // ─── Nettoyage ─────────────────────────────────────────────────────────

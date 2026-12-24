@@ -20,7 +20,8 @@ import { formulaChips, splitMarked, chipOf, pageGeometry, ensureFonts, composePa
 import { onGlossaryChange } from "./glossary.js";
 import { freeCanvas, constrained, trackStep } from "./device.js";
 import { getSetting, saveSetting } from "./db.js";
-import { goToPage, releasePage } from "./pdf-viewer.js";
+import { goToPage, releasePage, updateMeta } from "./pdf-viewer.js";
+import { destinationPage } from "./search-panel.js";
 import { hideBubble, triggerTranslation, KEPT_WORD } from "./hover-translate.js";
 import { initSegmented } from "./segmented.js";
 import { toast } from "./toast.js";
@@ -56,7 +57,10 @@ export function openLiseuse() {
   hideBubble();
   const from = dom.sourceLangSelect.value;
   const to = dom.targetLangSelect.value;
-  session = { doc, from, to, pages: new Map(), chain: Promise.resolve(), observer: null };
+  session = { doc, from, to, pages: new Map(), chain: Promise.resolve(), observer: null, mark: null };
+  // Même page qu'en fermant la liseuse : on reprend au passage exact.
+  const mark = state.currentDocMeta?.reading;
+  if (mark && mark.page === state.currentPage) session.mark = mark;
   document.getElementById("liseuse-title").textContent = state.currentDocMeta?.title || "Document";
   applyMode();
   applySize();
@@ -73,6 +77,7 @@ export function openLiseuse() {
   // sont accueillis le temps de la lecture.
   view.append(dom.bubble, toasts);
   view.showModal();
+  loadOutline(session);
   scroller.focus({ preventScroll: true });
   const start = session.pages.get(state.currentPage)?.section;
   if (start) scroller.scrollTop = start.offsetTop;
@@ -101,6 +106,7 @@ view.addEventListener("keydown", (event) => {
 });
 view.addEventListener("close", (closing) => {
   if (closing.target !== view) return;
+  saveMark();
   hideBubble();
   document.body.append(dom.bubble, toasts);
   stopListening();
@@ -144,7 +150,7 @@ function prepare(num) {
       console.error(`Liseuse, page ${num} :`, err);
       showStatus(friendlyTranslationError(err), true);
       if (sheet.state !== "ready") {
-        place(sheet, () => {
+        place(() => {
           sheet.section.classList.remove("is-empty");
           sheet.section.innerHTML = '<p class="lis-note">Cette page n\'a pas pu être préparée. Elle reste lisible dans la vue normale.</p>';
         });
@@ -155,14 +161,17 @@ function prepare(num) {
   });
 }
 
-// Remplace le contenu d'une page sans faire sauter le texte sous les yeux :
-// ce qui grandit au-dessus de l'écran est compensé.
-function place(sheet, change) {
-  const before = sheet.section.getBoundingClientRect();
+// Change le contenu sans faire sauter le texte sous les yeux : ce qui est en
+// haut de l'écran y reste, quoi qui grandisse ou rétrécisse au-dessus.
+function place(change) {
   const top = scroller.getBoundingClientRect().top;
+  const pages = [...scroller.children];
+  const page = pages.find((node) => node.getBoundingClientRect().bottom > top + 1);
+  const block = page && [...page.children].find((node) => node.getBoundingClientRect().bottom > top + 1);
+  const before = [block, page].map((node) => node?.getBoundingClientRect().top);
   change();
-  const after = sheet.section.getBoundingClientRect();
-  if (before.bottom <= top + 1) scroller.scrollTop += after.height - before.height;
+  const node = block?.isConnected ? block : page;
+  if (node) scroller.scrollTop += node.getBoundingClientRect().top - before[node === block ? 0 : 1];
 }
 
 async function buildPage(own, sheet) {
@@ -195,7 +204,8 @@ async function buildPage(own, sheet) {
     if (own !== session) return urls.forEach((url) => URL.revokeObjectURL(url));
     releaseUrls(sheet);
     Object.assign(sheet, { blocks, urls, state: "ready", translated: false });
-    place(sheet, () => renderSheet(own, sheet));
+    place(() => renderSheet(own, sheet));
+    resumeAt(own, sheet);
 
     // Tableaux et diapositives : traduits sur le dessin de la page, puis
     // découpés de nouveau.
@@ -248,7 +258,7 @@ async function translateBlock(own, block) {
 
 function showTranslation(own, sheet, block, text) {
   block.translation = text ?? markedOriginal(block.paragraph);
-  if (sheet) place(sheet, () => fillText(own, block));
+  if (sheet) place(() => fillText(own, block));
 }
 
 async function prepareEngine(own) {
@@ -754,6 +764,76 @@ function restore(anchor) {
   scroller.scrollTop += anchor.el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.offset;
 }
 
+// ─── Marque-page exact ─────────────────────────────────────────────────
+// La place dans la liseuse : page, bloc, et hauteur dans ce bloc.
+// Relevée quand le défilement se pose (fermée, la fenêtre n'a plus de
+// dimensions) et enregistrée en sortant.
+function readMark() {
+  const anchor = session && anchorBlock();
+  if (!anchor || session.mark) return;
+  const section = anchor.el.closest(".lis-page");
+  session.last = {
+    page: Number(section.dataset.page),
+    block: [...section.children].indexOf(anchor.el),
+    ratio: Math.min(1, Math.max(-1, -anchor.offset / (anchor.el.offsetHeight || 1))),
+  };
+}
+function saveMark() {
+  if (session?.last && session.doc === state.pdfDoc) updateMeta({ reading: session.last });
+}
+document.addEventListener("visibilitychange", () => document.hidden && view.open && saveMark());
+let markTimer = null;
+
+function resumeAt(own, sheet) {
+  const { mark } = own;
+  if (!mark || mark.page !== sheet.num) return;
+  own.mark = null;
+  const el = sheet.section.children[mark.block];
+  if (el) scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + el.offsetHeight * mark.ratio;
+}
+// L'utilisateur a déjà bougé : on ne le ramène pas en arrière.
+["wheel", "touchmove", "keydown"].forEach((type) =>
+  scroller.addEventListener(type, () => session && (session.mark = null), { passive: true })
+);
+
+// ─── Sommaire ──────────────────────────────────────────────────────────
+const tocBtn = document.getElementById("liseuse-toc");
+const toc = document.getElementById("liseuse-outline");
+function showToc(open) {
+  toc.hidden = !open;
+  tocBtn.setAttribute("aria-expanded", String(open));
+}
+async function loadOutline(own) {
+  tocBtn.hidden = true;
+  showToc(false);
+  const outline = (await own.doc.getOutline().catch(() => null)) || [];
+  if (own !== session || !outline.length) return;
+  toc.textContent = "";
+  const add = (items, depth) =>
+    items.forEach((item) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "outline-item";
+      button.style.setProperty("--depth", String(depth));
+      button.textContent = item.title || "—";
+      button.addEventListener("click", async () => {
+        const num = await destinationPage(own.doc, item.dest);
+        showToc(false);
+        const sheet = own === session && own.pages.get(num);
+        if (!sheet) return;
+        own.mark = null;
+        prepare(num);
+        scroller.scrollTop = sheet.section.offsetTop;
+      });
+      toc.appendChild(button);
+      if (item.items?.length && depth < 3) add(item.items, depth + 1);
+    });
+  add(outline, 0);
+  tocBtn.hidden = false;
+}
+tocBtn.addEventListener("click", () => showToc(toc.hidden));
+scroller.addEventListener("pointerdown", () => showToc(false));
+
 function updatePosition() {
   if (!session) return;
   const middle = scroller.scrollTop + scroller.clientHeight * 0.35;
@@ -773,6 +853,8 @@ scroller.addEventListener(
     requestAnimationFrame(() => {
       ticking = false;
       updatePosition();
+      clearTimeout(markTimer);
+      markTimer = setTimeout(readMark, 200);
     });
   },
   { passive: true }

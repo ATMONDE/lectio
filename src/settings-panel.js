@@ -14,7 +14,7 @@ import { toggleThumbnailRail } from "./thumbnails.js";
 import { updateOverlayBackgroundColor, setOverlayAutoColor } from "./full-doc-overlay.js";
 import { closeDocument } from "./pdf-viewer.js";
 import { renderShelf } from "./home.js";
-import { openExportDialog } from "./export-pdf.js";
+import { openExportDialog, deliver, formatSize } from "./export-pdf.js";
 import { isSafeMode, setSafeMode, lastIncident, sendCrashReport } from "./device.js";
 import { showInstallCard, isInstalled } from "./install.js";
 import { closeSidePanel } from "./side-panel.js";
@@ -110,11 +110,14 @@ export function renderSettingsPanel() {
       ${incidentHtml()}
       <div class="settings-tiles">
         ${tile("settings-export-btn", "download", "Exporter", !state.pdfDoc)}
+        ${tile("backup-btn", "archive", "Sauvegarder")}
+        ${tile("restore-btn", "restore", "Restaurer")}
         ${tile("settings-install-btn", "plus", "Installer")}
         ${tile("settings-shortcuts-btn", "keyboard", "Raccourcis")}
         ${tile("settings-legal-btn", "info", "Crédits")}
         ${tile("clear-library-btn", "trash", "Tout effacer", false, "is-danger")}
       </div>
+      <input type="file" id="restore-file" accept=".lectio,application/octet-stream,application/zip" hidden />
     </section>
   `;
   dom.sidePanelBody.append(...root.children);
@@ -193,6 +196,35 @@ export function renderSettingsPanel() {
     } catch (err) {
       console.error("Impossible de vider la bibliothèque :", err);
       toast("La bibliothèque n'a pas pu être vidée.", { isError: true });
+    }
+  });
+
+  // Sauvegarde et restauration (chargées à la demande)
+  $("#backup-btn").addEventListener("click", async () => {
+    try {
+      const { blob, count } = await (await import("./backup.js")).makeBackup();
+      const name = `bibliotheque-${new Date().toISOString().slice(0, 10)}.lectio`;
+      deliver(blob, name, `${count} document${count > 1 ? "s" : ""} · ${formatSize(blob.size)}`, { type: "application/octet-stream", title: "Sauvegarde prête" });
+    } catch (err) {
+      console.error("Sauvegarde impossible :", err);
+      toast(err.message || "La sauvegarde a échoué.", { isError: true });
+    }
+  });
+  const restoreFile = $("#restore-file");
+  $("#restore-btn").addEventListener("click", () => restoreFile.click());
+  restoreFile.addEventListener("change", async () => {
+    const file = restoreFile.files[0];
+    restoreFile.value = "";
+    if (!file) return;
+    try {
+      const { documents, highlights, terms } = await (await import("./backup.js")).restoreBackup(file);
+      renderShelf();
+      document.dispatchEvent(new CustomEvent("lectio:highlights-changed"));
+      const found = [[documents, "document"], [highlights, "passage"], [terms, "terme"]].filter(([n]) => n);
+      toast(found.length ? found.map(([n, word]) => `${n} ${word}${n > 1 ? "s" : ""}`).join(" · ") : "Tout était déjà là");
+    } catch (err) {
+      console.error("Restauration impossible :", err);
+      toast(err instanceof SyntaxError ? "Fichier de sauvegarde illisible." : err.message, { isError: true });
     }
   });
 

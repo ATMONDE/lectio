@@ -42,9 +42,7 @@ setTimeout(() => {
 function loadPdf(data) {
   const worker = warmWorker?.destroyed ? null : warmWorker;
   warmWorker = null; // un worker par document : il s'éteint avec lui
-  return trackStep(
-    "analyse du fichier PDF",
-    pdfjsLib.getDocument({
+  const task = pdfjsLib.getDocument({
       data,
       ...(worker ? { worker } : {}),
       isEvalSupported: false,
@@ -53,8 +51,53 @@ function loadPdf(data) {
       // OffscreenCanvas y a connu des fuites et des plantages ; on garde le
       // chemin classique, éprouvé.
       isOffscreenCanvasSupported: !isIOS,
-    }).promise
+    });
+  // PDF protégé : le mot de passe est demandé, donné à pdf.js sur l'appareil,
+  // et jamais gardé.
+  let locked = false;
+  let cancelled = false;
+  task.onPassword = async (answer, reason) => {
+    locked = true;
+    const password = await askPassword(reason === pdfjsLib.PasswordResponses.INCORRECT_PASSWORD);
+    if (password === null) {
+      cancelled = true;
+      task.destroy();
+    } else answer(password);
+  };
+  return trackStep("analyse du fichier PDF", task.promise).then(
+    (pdfDoc) => {
+      if (locked) lockedDocs.add(pdfDoc);
+      return pdfDoc;
+    },
+    (err) => {
+      if (cancelled) throw Object.assign(new Error("Ouverture annulée"), { cancelled: true });
+      throw err;
+    }
   );
+}
+
+document.getElementById("password-cancel").addEventListener("click", () => document.getElementById("password-dialog").close("cancel"));
+const lockedDocs = new WeakSet();
+const passwordDialog = document.getElementById("password-dialog");
+const passwordInput = document.getElementById("password-input");
+function askPassword(wrong) {
+  passwordInput.value = "";
+  passwordDialog.classList.toggle("is-wrong", wrong);
+  passwordInput.setAttribute("aria-invalid", String(wrong));
+  passwordDialog.returnValue = "cancel";
+  passwordDialog.showModal();
+  passwordInput.focus();
+  return new Promise((resolve) => {
+    passwordDialog.addEventListener(
+      "close",
+      () => {
+        const value = passwordInput.value;
+        passwordInput.value = "";
+        resolve(passwordDialog.returnValue === "ok" ? value : null);
+      },
+      { once: true }
+    );
+  });
 }
 
 // Largeur idéale : la page occupe la largeur disponible, sans dépasser
@@ -91,13 +134,9 @@ export async function openPdfFile(file) {
     // faire fermer l'onglet par Safari sur iPhone.
     pdfDoc = await loadPdf(await file.arrayBuffer());
   } catch (err) {
+    if (err?.cancelled) return;
     console.error("Erreur de lecture du PDF :", err);
-    toast(
-      err?.name === "PasswordException"
-        ? "Ce PDF est protégé par un mot de passe — Lectio ne peut pas l'ouvrir."
-        : "Ce PDF n'a pas pu être lu. Il est peut-être endommagé.",
-      { isError: true }
-    );
+    toast("Ce PDF n'a pas pu être lu. Il est peut-être endommagé.", { isError: true });
     return;
   }
 
@@ -123,6 +162,7 @@ export async function openPdfFile(file) {
   // jamais exister sans son fichier (sinon l'étagère montre un document
   // impossible à rouvrir). Si le fichier connu a disparu, on le remet.
   meta.inLibrary = await storeFileIfNeeded(meta.id, file, Boolean(known));
+  meta.locked = lockedDocs.has(pdfDoc);
   // La fiche est rangée tout de suite (sans attendre l'affichage) : si
   // l'appareil manque de mémoire pendant le rendu, le document reste dans
   // l'étagère et peut être rouvert (en mode économe).
@@ -181,7 +221,8 @@ async function showDocument(pdfDoc, meta, startPage, request) {
     return;
   }
 
-  if (!meta.cover) meta.cover = await renderCover(pdfDoc).catch(() => null);
+  // Document protégé : pas de couverture lisible sur l'étagère.
+  if (!meta.cover && !meta.locked) meta.cover = await renderCover(pdfDoc).catch(() => null);
   // Même si un autre document a été ouvert entre-temps, la fiche de CELUI-CI
   // reçoit sa couverture : `meta` est la sienne, pas la fiche courante.
   if (meta.inLibrary !== false) {
@@ -309,6 +350,7 @@ export async function openDocumentFromLibrary(id) {
     // Fichier rangé comme Blob (nouveau format) ou comme octets (ancien).
     pdfDoc = await loadPdf(buffer instanceof Blob ? await buffer.arrayBuffer() : buffer.slice(0));
   } catch (err) {
+    if (err?.cancelled) return;
     console.error("Erreur d'ouverture du document depuis la bibliothèque :", err);
     toast("Ce document n'a pas pu être rouvert.", { isError: true });
     return;
@@ -345,6 +387,13 @@ async function renderCover(pdfDoc) {
   const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
   freeCanvas(canvas);
   return dataUrl;
+}
+
+/** Complète la fiche du document ouvert (place dans la liseuse…). */
+export function updateMeta(patch) {
+  if (!state.currentDocMeta) return;
+  Object.assign(state.currentDocMeta, patch);
+  saveMeta();
 }
 
 function saveMeta() {

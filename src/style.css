@@ -2531,6 +2531,7 @@ body[data-view="home"] .toasts {
   font-size: 19px;
 }
 .lis-body {
+  position: relative;
   flex: 1;
   min-height: 0;
   padding: 8px max(20px, env(safe-area-inset-left)) 120px;

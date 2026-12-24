@@ -140,7 +140,7 @@ export async function exportTranslatedPdf({ bilingual = false, from = 1, to = nu
   }
 }
 
-function formatSize(bytes) {
+export function formatSize(bytes) {
   return bytes > 1e6 ? `${(bytes / 1e6).toFixed(1).replace(".", ",")} Mo` : `${Math.max(1, Math.round(bytes / 1e3))} Ko`;
 }
 
@@ -151,11 +151,11 @@ function formatSize(bytes) {
 // iPhone, où un téléchargement lancé tout seul est souvent ignoré.
 const touchDevice = window.matchMedia("(pointer: coarse)").matches;
 
-function deliver(blob, name, details) {
+export function deliver(blob, name, details, { type = "application/pdf", title = "Ton PDF est prêt" } = {}) {
   if (ready?.url) URL.revokeObjectURL(ready.url);
   let file = null;
   try {
-    file = new File([blob], name, { type: "application/pdf" });
+    file = new File([blob], name, { type });
   } catch {
     // très vieux navigateur : pas de partage de fichier
   }
@@ -164,9 +164,11 @@ function deliver(blob, name, details) {
   const canShare = Boolean(file && navigator.canShare?.({ files: [file] }));
   if (!touchDevice) {
     saveFile();
-    toast(`PDF enregistré — ${details}`, canShare ? { action: "Partager", onAction: shareFile, duration: 6000 } : {});
+    toast(`Enregistré — ${details}`, canShare ? { action: "Partager", onAction: shareFile, duration: 6000 } : {});
     return;
   }
+  document.getElementById("export-ready-title").textContent = title;
+  document.getElementById("export-open").hidden = type !== "application/pdf";
   document.getElementById("export-ready-text").textContent = `${name} — ${details}`;
   document.getElementById("export-share").hidden = !canShare;
   readyDialog.showModal();

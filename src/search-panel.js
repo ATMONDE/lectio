@@ -260,7 +260,7 @@ function outlineList(doc, items, depth) {
   return list;
 }
 
-async function destinationPage(doc, dest) {
+export async function destinationPage(doc, dest) {
   try {
     const explicit = typeof dest === "string" ? await doc.getDestination(dest) : dest;
     if (!Array.isArray(explicit)) return null;

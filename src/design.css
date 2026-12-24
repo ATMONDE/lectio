@@ -563,6 +563,51 @@ body.fulldoc-on .margin-notes {
   margin-top: var(--s4);
 }
 
+/* ─── Mot de passe ─── */
+.password-dialog {
+  width: min(340px, calc(100vw - 32px));
+  text-align: center;
+}
+.password-lock {
+  width: 40px;
+  height: 40px;
+  margin-bottom: var(--s4);
+  color: var(--accent);
+}
+.password-dialog .dialog-actions {
+  margin-top: var(--s4);
+}
+.password-dialog .dialog-actions .btn {
+  flex: 1;
+}
+.password-dialog.is-wrong .text-input {
+  border-color: var(--danger);
+  animation: wrong 0.32s;
+}
+.password-dialog.is-wrong .password-lock {
+  color: var(--danger);
+}
+@keyframes wrong {
+  25%, 75% { transform: translateX(-6px); }
+  50% { transform: translateX(6px); }
+}
+
+/* ─── Sommaire de la liseuse ─── */
+.lis-outline {
+  position: absolute;
+  top: calc(max(6px, env(safe-area-inset-top)) + 52px);
+  right: 8px;
+  z-index: 3;
+  width: min(360px, calc(100vw - 16px));
+  max-height: 60vh;
+  padding: var(--s2);
+  overflow-y: auto;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+}
+
 /* ═══ Téléphone ═══ */
 @media (max-width: 719px) {
   .desk {
