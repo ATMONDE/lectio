@@ -116,6 +116,8 @@ const APP_SHELL = [
   "./src/glossary.js",
   "./src/glossary-ui.js",
   "./src/read-docx.js",
+  "./src/read-odt.js",
+  "./src/read-rtf.js",
   "./src/read-html.js",
   "./src/read-text.js",
   "./src/review.js",

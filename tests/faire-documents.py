@@ -29,3 +29,13 @@ with zipfile.ZipFile(os.path.join(out, "livre.epub"), "w", zipfile.ZIP_DEFLATED)
 open(os.path.join(out, "notes.md"), "w").write("# Field notes\n\nThe fox is **quick** and [wild](https://example.org/fox).\nIt runs at night.\n\n- One nest\n- Two eggs\n\n| Bird | Count |\n|---|---|\n| Owl | 3 |\n\n```\nlet a = 1;\n```\n")
 open(os.path.join(out, "lettre.txt"), "wb").write("Cher ami,\n\nL'été a été très beau cette année à la campagne.\n".encode("cp1252"))
 open(os.path.join(out, "casse.docx"), "wb").write(b"PK\x03\x04 pas une archive")
+# Vrais fichiers enregistrés par LibreOffice, et un RTF à la manière de Word (vieux codages, lien, note)
+import shutil
+for name in ("river.odt", "river.rtf"): shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "exemples", name), out)
+open(os.path.join(out, "word.rtf"), "wb").write(rb"""{\rtf1\ansi\ansicpg1252\deff0{\fonttbl{\f0\fnil Times;}{\f1\fnil\fcharset204 Times;}}{\*\generator Rien a lire;}{\info{\title Secret}}
+{\header En-tete}\pard\outlinelevel0\b Notes\b0\par
+\pard The caf\'e9 is \u8220?open\u8221? and {\b very} calm{\footnote\pard\plain {\super 1} Only in summer.}. {\v hidden words}See {\field{\*\fldinst{HYPERLINK "https://example.org/fox"}}{\fldrslt{the page}}}.\par
+{\f1 \'d0\'e5\'ea\'e0}\par
+{\pntext\f0 1.\tab}First step\par
+\trowd\cellx1000\cellx2000\intbl Bird\cell Count\cell\row\trowd\intbl Owl\cell Three\cell\row
+\pard The end.\par}""")

@@ -232,8 +232,13 @@
   }
 }
 @media (max-width: 480px) {
-  .doc-heading {
-    display: none;
+  /* Pas la place du titre : gardé pour les lecteurs d'écran. */
+  .doc-heading:not([hidden]) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .topbar {
     gap: 4px;

@@ -43,8 +43,8 @@ export async function openFiles(files) {
 async function openOther(file) {
   const { isConvertible, convertToPdf } = await import("./convert.js");
   if (!isConvertible(file)) {
-    const old = /\.(?:doc|rtf|odt|pages)$/iu.test(file.name);
-    toast(old ? "Enregistre d'abord ce document en .docx ou en PDF." : "Lectio ouvre les PDF, Word, EPUB, textes et photos.", { isError: true });
+    const old = /\.(?:doc|pages|wpd)$/iu.test(file.name);
+    toast(old ? "Enregistre d'abord ce document en .docx ou en PDF." : "Lectio ouvre les PDF, Word, LibreOffice, RTF, EPUB, textes et photos.", { isError: true });
     return;
   }
   let pdf;

@@ -99,6 +99,7 @@ body.is-scrolled .topbar {
   font-family: var(--serif);
   font-size: 16.5px;
   font-style: italic;
+  font-weight: 400;
   color: var(--text-muted);
   white-space: nowrap;
   text-overflow: ellipsis;

@@ -20,7 +20,7 @@
   "file_handlers": [
     {
       "action": "./index.html",
-      "accept": { "application/pdf": [".pdf"], "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"], "image/webp": [".webp"], "application/epub+zip": [".epub"], "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"], "text/plain": [".txt", ".md"] }
+      "accept": { "application/pdf": [".pdf"], "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"], "image/webp": [".webp"], "application/epub+zip": [".epub"], "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"], "application/vnd.oasis.opendocument.text": [".odt"], "application/rtf": [".rtf"], "text/plain": [".txt", ".md"] }
     }
   ],
   "share_target": {
@@ -28,7 +28,7 @@
     "method": "POST",
     "enctype": "multipart/form-data",
     "params": {
-      "files": [{ "name": "files", "accept": ["application/pdf", ".pdf", "image/*", "application/epub+zip", ".epub", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx", "text/plain"] }]
+      "files": [{ "name": "files", "accept": ["application/pdf", ".pdf", "image/*", "application/epub+zip", ".epub", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx", "application/vnd.oasis.opendocument.text", ".odt", "application/rtf", ".rtf", "text/plain"] }]
     }
   }
 }

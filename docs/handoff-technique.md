@@ -567,6 +567,8 @@ Le compte Vercel est limité à 100 mises en ligne par 24 h, tous projets confon
 - Liseuse : les liens d'un paragraphe sont des boutons à sa fin.
 - `src/outline.js` : le sommaire, celui du PDF ou, à défaut, déduit des titres (corps au moins 15 % plus grand que le texte courant, trois niveaux, en-têtes répétés écartés). Sert au panneau Rechercher, à la liseuse et au PDF traduit.
 - `icons/partage.png` : aperçu du lien partagé (balises `og:` de `index.html`), aux couleurs d'Atmonde.
+- `src/read-odt.js` et `src/read-rtf.js` : documents LibreOffice et RTF, mêmes blocs que Word (`convert.js` les compose). Fichiers d'essai enregistrés par LibreOffice dans `tests/exemples/`.
+- Repères pour les lecteurs d'écran : titre du document en `h1`, barre de lecture dans un `nav`, bulle en `region`. Contrôle axe sans remarque sur treize écrans, clair et sombre, ordinateur et téléphone.
 - Ouvrir un autre document ferme le tiroir : son contenu parlait du précédent.
 
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)

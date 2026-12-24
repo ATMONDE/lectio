@@ -1,4 +1,4 @@
-// Documents qui ne sont pas des PDF (Word, EPUB, HTML, texte) : composés en un
+// Documents qui ne sont pas des PDF (Word, LibreOffice, RTF, EPUB, HTML, texte) : composés en un
 // vrai PDF — texte, titres, listes, tableaux, images, liens et sommaire — sur
 // l'appareil. Lectio les lit ensuite comme n'importe quel document.
 //
@@ -23,8 +23,8 @@ const LOOK = {
   code: { size: 9.5, lead: 1.35, before: 2, after: 8, code: true },
   note: { size: 9, lead: 1.35, before: 0, after: 4 },
 };
-const KINDS = /\.(?:docx|epub|html?|xhtml|txt|md|markdown)$/iu;
-export const isConvertible = (file) => KINDS.test(file.name) || /^text\/(?:plain|markdown|html)$|epub\+zip|wordprocessingml/u.test(file.type);
+const KINDS = /\.(?:docx|odt|rtf|epub|html?|xhtml|txt|md|markdown)$/iu;
+export const isConvertible = (file) => KINDS.test(file.name) || /^text\/(?:plain|markdown|html)$|epub\+zip|wordprocessingml|opendocument\.text$|(?:application|text)\/(?:x-)?rtf$/u.test(file.type);
 
 const ctx = document.createElement("canvas").getContext("2d");
 const widths = new Map();
@@ -275,6 +275,8 @@ export async function convertToPdf(file, onStep = () => {}) {
   const kind = /\.(\w+)$/u.exec(file.name)?.[1].toLowerCase() || "";
   let read;
   if (kind === "docx" || /wordprocessingml/u.test(file.type)) read = await (await import("./read-docx.js")).readDocx(file);
+  else if (kind === "odt" || /opendocument\.text$/u.test(file.type)) read = await (await import("./read-odt.js")).readOdt(file);
+  else if (kind === "rtf" || /rtf$/u.test(file.type)) read = await (await import("./read-rtf.js")).readRtf(file);
   else if (kind === "epub" || /epub/u.test(file.type)) read = await (await import("./read-html.js")).readEpub(file);
   else if (/^x?html?$/u.test(kind) || file.type === "text/html") read = await (await import("./read-html.js")).readHtml(file);
   else read = await (await import("./read-text.js")).readText(file, /^(?:md|markdown)$/u.test(kind) || file.type === "text/markdown");

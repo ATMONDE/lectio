@@ -124,7 +124,7 @@
 
     <div id="doc-heading" class="doc-heading" hidden>
       <span class="doc-heading-rule" aria-hidden="true"></span>
-      <span id="doc-title" class="doc-title"></span>
+      <h1 id="doc-title" class="doc-title"></h1>
     </div>
 
     <div class="topbar-actions">
@@ -171,7 +171,7 @@
     <div class="read-progress" aria-hidden="true"><div id="read-progress-bar"></div></div>
   </header>
 
-  <input type="file" id="file-input" accept="application/pdf,.pdf,.docx,.epub,.txt,.md,.html,image/*" multiple hidden />
+  <input type="file" id="file-input" accept="application/pdf,.pdf,.docx,.odt,.rtf,.epub,.txt,.md,.html,image/*" multiple hidden />
 
   <!-- Paire de langues + état du traducteur (téléchargé ou non) -->
   <div id="lang-popover" class="popover" role="dialog" aria-label="Langues de traduction" hidden>
@@ -292,6 +292,7 @@
   </main>
 
   <!-- La réglette : tout ce qu'on touche pendant la lecture, à portée de pouce. -->
+  <nav aria-label="Lecture">
   <div id="dock" class="dock" role="toolbar" aria-label="Lecture" hidden>
     <div class="dock-group dock-nav">
       <button id="prev" class="btn btn-icon" type="button" disabled aria-label="Page précédente" title="Page précédente (←)">
@@ -342,6 +343,7 @@
       </button>
     </div>
   </div>
+  </nav>
 
   <!-- État des tâches longues : téléchargement du traducteur, OCR, traduction complète -->
   <div id="engine-status" class="status-pill" hidden>
@@ -353,7 +355,7 @@
   </div>
 
   <!-- La glose : la traduction, posée près du passage -->
-  <div id="translation-bubble" class="gloss" role="group" aria-label="Traduction" hidden>
+  <div id="translation-bubble" class="gloss" role="region" aria-label="Traduction" hidden>
     <span class="gloss-grip" aria-hidden="true"></span>
     <span class="gloss-caret" aria-hidden="true"></span>
     <p id="gloss-meta" class="gloss-meta"></p>
