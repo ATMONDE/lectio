@@ -27,5 +27,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Le service worker sert les fichiers depuis l'appareil : chaque
+      # publication doit porter un nom de version unique pour être proposée.
+      - name: Numéroter la version
+        run: sed -i -E "s/(lectio-shell-v[0-9]+)/\1-${GITHUB_SHA::7}/" sw.js
       - name: Mettre en ligne
         run: npx --yes vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN"
