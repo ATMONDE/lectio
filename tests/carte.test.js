@@ -82,6 +82,15 @@ const ok = (name, pass, info = "") => console.log(pass ? "PASS" : "FAIL", name, 
   ]);
   ok("sommaire déduit des titres, sans l'en-tête répété", shape === wantedShape, shape);
   await page.screenshot({ path: `${IMAGES}/sommaire.png` });
+  // Cours en diapositives : le même titre sur plusieurs pages de suite est une partie.
+  const slides = await page.evaluate(async () => {
+    const { headingsOf } = await import("/src/outline.js");
+    const line = (text, size, y, page) => ({ text, size, y, page, right: 500 });
+    const titles = ["Waves", "Waves", "Waves", "Quality factor", "Quality factor", "Tests"];
+    const pages = titles.map((title, i) => [line(title, i > 3 ? 41 : 48, 700, i + 1), line("Some longer body text for this slide", 28, 600, i + 1), line("More body text on the slide", 28, 560, i + 1)]);
+    return JSON.stringify(headingsOf(pages, { slides: true }).map((t) => [t.title, t.page]));
+  });
+  ok("diapositives : une entrée par partie", slides === '[["Waves",1],["Quality factor",4],["Tests",6]]', slides);
   await page.locator(".outline-item", { hasText: "The island" }).click();
   ok("sommaire déduit : mène à la page", await until(async () => (await import("/src/state.js")).state.currentPage, 4));
   // Un tiroir resté ouvert ne garde pas le document d'avant.

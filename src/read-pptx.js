@@ -177,7 +177,7 @@ class SlideReader {
     if (!text) return;
     if (/^(?:title|ctrTitle)$/u.test(attr(holder, "type") || "")) this.title ||= text.paragraphs.map((p) => p.runs.map((r) => r.text).join("")).join(" ").replace(/\s+/gu, " ").trim();
     const margin = textMargin(properties);
-    this.shapes.push({ x: box.x + box.w * margin, y: box.y + box.h * margin, w: box.w * (1 - 2 * margin), h: box.h * (1 - 2 * margin), text });
+    this.shapes.push({ turn: box.turn, x: box.x + box.w * margin, y: box.y + box.h * margin, w: box.w * (1 - 2 * margin), h: box.h * (1 - 2 * margin), text });
   }
 
   readPicture(node, at, place) {
@@ -307,7 +307,7 @@ class SlideReader {
     });
     if (!paragraphs.some((p) => p.runs.some((run) => run.text.trim()))) return null;
     const inset = [["lIns", 91_440], ["tIns", 45_720], ["rIns", 91_440], ["bIns", 45_720]].map(([name, usual]) => Number(option(name) ?? usual) / EMU);
-    return { paragraphs, inset, anchor: anchor || option("anchor") || "t", wrap: option("wrap") !== "none", vertical: /^vert/u.test(option("vert") || "") };
+    return { paragraphs, inset, anchor: anchor || option("anchor") || "t", wrap: option("wrap") !== "none", lean: { vert: 90, eaVert: 90, vert270: -90 }[option("vert")] || 0 };
   }
 }
 

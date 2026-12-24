@@ -54,15 +54,19 @@ async function linesOf(doc, num) {
 async function guess(doc) {
   if (doc.numPages < 3 || doc.numPages > MOST_PAGES) return [];
   const pages = [];
+  let wide = 0;
   for (let num = 1; num <= doc.numPages; num += 1) {
     pages.push(await linesOf(doc, num));
+    const { width, height } = (await doc.getPage(num)).getViewport({ scale: 1 });
+    if (width > height) wide += 1;
     if (num % 8 === 0) await new Promise((resolve) => setTimeout(resolve)); // l'écran reste fluide
   }
-  return headingsOf(pages);
+  return headingsOf(pages, { slides: wide > doc.numPages / 2 });
 }
 
-/** Titres trouvés dans les lignes de chaque page, rangés par niveau. */
-export function headingsOf(pages) {
+/** Titres trouvés dans les lignes de chaque page, rangés par niveau. Sur des
+ *  diapositives (`slides`) : un titre par page, tous au même niveau. */
+export function headingsOf(pages, { slides = false } = {}) {
   const round = (size) => Math.round(size * 2) / 2;
   const weight = new Map();
   pages.flat().forEach(({ size, text }) => weight.set(round(size), (weight.get(round(size)) || 0) + text.length));
@@ -84,11 +88,10 @@ export function headingsOf(pages) {
       }
     })
   );
-  // Répété de page en page, c'est un en-tête ; sans mot, un numéro ou une formule.
-  const seen = new Map();
-  found.forEach(({ title }) => seen.set(title, (seen.get(title) || 0) + 1));
-  const often = Math.max(2, pages.length * 0.1);
-  let titles = found.filter(({ title }) => /\p{L}{3}/u.test(title) && title.length <= 140 && seen.get(title) <= often);
+  let titles = found.filter(({ title }) => /\p{L}{3}/u.test(title) && title.length <= 140 && !/^[“«"]/u.test(title));
+  if (slides) titles = biggestOfEachPage(titles);
+  titles = withoutRepeats(titles, pages.length);
+  if (slides) return titles.length > 1 ? titles.slice(0, MOST_TITLES).map(({ title, page }) => ({ title, page, items: [] })) : [];
 
   // Les plus grands corps d'abord, tant que la liste reste un sommaire.
   const sizes = [...new Set(titles.map(({ size }) => round(size)))].sort((a, b) => b - a);
@@ -98,6 +101,34 @@ export function headingsOf(pages) {
   }
   if (new Set(titles.map(({ page }) => page)).size < 2) return [];
   return nest(titles.map(({ title, page, size }) => ({ title, page, level: sizes.indexOf(round(size)), items: [] })));
+}
+
+function biggestOfEachPage(titles) {
+  const best = new Map();
+  titles.forEach((title) => {
+    if (title.size > (best.get(title.page)?.size || 0)) best.set(title.page, title);
+  });
+  return [...best.values()];
+}
+
+// Répété sur presque toutes les pages, ou par-ci par-là : c'est un en-tête.
+// Répété sur des pages qui se suivent : une partie, gardée à son début.
+function withoutRepeats(titles, pageCount) {
+  const seen = new Map();
+  titles.forEach(({ title, page }) => seen.set(title, [...(seen.get(title) || []), page]));
+  const kept = new Map(
+    [...seen].map(([title, pages]) => {
+      const starts = pages.filter((page, i) => !i || page > pages[i - 1] + 1);
+      const header = (pages.length > 2 && pages.length > pageCount * 0.6) || starts.length > 2;
+      return [title, header ? [] : starts];
+    })
+  );
+  return titles.filter(({ title, page }) => {
+    const starts = kept.get(title);
+    if (!starts.includes(page)) return false;
+    starts.splice(starts.indexOf(page), 1); // une seule fois par page
+    return true;
+  });
 }
 
 function nest(titles) {

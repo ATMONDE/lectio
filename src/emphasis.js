@@ -32,6 +32,17 @@ async function phraseOf(sentence, a, b, from, to) {
   return phrase;
 }
 
+// « d'abord », « aujourd'hui » : un seul mot malgré l'apostrophe, que le moteur
+// coupe en deux.
+const WHOLE = /(?<!\p{L})(?:d['’](?:abord|accord|ailleurs|après|habitude|autant|emblée|office)|aujourd['’]hui|quelqu['’]une?)(?!\p{L})/giu;
+function wholeWords(text, [from, to]) {
+  for (const { index, 0: word } of text.matchAll(WHOLE)) {
+    const end = index + word.length;
+    if (index < to && end > from) [from, to] = [Math.min(from, index), Math.max(to, end)];
+  }
+  return [from, to];
+}
+
 function occurrences(text, phrase) {
   const re = new RegExp(`(?<![\\p{L}\\p{N}])${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/gu, "\\s+")}(?![\\p{L}\\p{N}])`, "giu");
   return [...text.matchAll(re)].map((m) => [m.index, m.index + m[0].length]);
@@ -47,7 +58,9 @@ async function stylesOf(paragraph, text, from, to) {
     // Plusieurs fois le même mot : celui qui est à la même hauteur du texte.
     const at = (a / paragraph.text.length) * text.length;
     const [spot] = spots.sort((x, y) => Math.abs(x[0] - at) - Math.abs(y[0] - at));
-    if (spot) styles.push({ c: spot[0], d: spot[1], marks });
+    if (!spot) continue;
+    const [c, d] = wholeWords(text, spot);
+    if (!styles.some((s) => s.c < d && s.d > c)) styles.push({ c, d, marks });
   }
   return styles.sort((x, y) => y.c - x.c);
 }

@@ -24,11 +24,11 @@ export async function composeSlides(slides, title, onStep) {
     for (const shape of slide.shapes) {
       if (shape.image) {
         const image = await picture(shape.image);
-        if (image) page.items.push({ type: "image", ...image, x: shape.x, y: shape.y, width: shape.w, height: shape.h });
+        if (image) page.items.push({ type: "image", ...image, x: shape.x, y: shape.y, width: shape.w, height: shape.h, turn: turnOf(shape) });
       } else if (shape.ops) page.items.push({ type: "path", ops: shape.ops, fill: shape.fill, stroke: shape.stroke, width: shape.line });
       else if (shape.table) drawTable(page, shape);
       else if (shape.chart) drawChart(page, shape);
-      else if (shape.text) drawText(page, shape.text, shape);
+      else if (shape.text) drawTurned(page, shape.text, shape);
     }
     writer.addTextPage({ widthPt: width, heightPt: height, ...page, num: i + 1 });
     if (slide.title) writer.outline.push({ title: slide.title.slice(0, 200), page: i + 1, items: [] });
@@ -69,8 +69,21 @@ function fitText(text, w, h) {
   return laid;
 }
 
+// Rotation d'une forme autour de son centre, ou undefined si elle est droite.
+const turnOf = ({ x, y, w, h, turn: angle = 0, flipH, flipV }) => (angle || flipH || flipV ? { angle, x: x + w / 2, y: y + h / 2, flipH, flipV } : undefined);
+
+// Texte couché ou forme tournée : composé droit, puis tourné d'un bloc.
+function drawTurned(page, text, box) {
+  const angle = (box.turn || 0) + text.lean;
+  if (!angle) return drawText(page, text, box);
+  const [cx, cy] = [box.x + box.w / 2, box.y + box.h / 2];
+  const [w, h] = text.lean ? [box.h, box.w] : [box.w, box.h];
+  const flat = { items: [], links: [] };
+  drawText(flat, text, { x: cx - w / 2, y: cy - h / 2, w, h });
+  return page.items.push(...flat.items.map((item) => ({ ...item, turn: { angle, x: cx, y: cy } })));
+}
+
 function drawText(page, text, box) {
-  if (text.vertical) return; // texte couché : rare, illisible une fois remis droit
   const [left, top, right, bottom] = text.inset;
   const w = text.wrap ? Math.max(20, box.w - left - right) : 10_000;
   const h = box.h - top - bottom;

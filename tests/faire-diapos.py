@@ -42,4 +42,9 @@ for i, kind in enumerate((XL_CHART_TYPE.LINE, XL_CHART_TYPE.PIE, XL_CHART_TYPE.B
     data = CategoryChartData(); data.categories = ["North", "South", "East", "West"]; data.add_series("Trees", (12, 30, 21, 8))
     if i != 1: data.add_series("Birds", (5, 14, -6, 25))
     s.shapes.add_chart(kind, Inches(0.5 + 4.2 * i), Inches(2), Inches(4), Inches(4), data)
+s = d.slides.add_slide(d.slide_layouts[5]); s.shapes.title.text = "Turned"; fit(s)
+im = Image.new("RGB", (300, 100), "#2050c0"); im.paste("#e03030", (0, 0, 100, 100)); f = io.BytesIO(); im.save(f, "PNG")
+s.shapes.add_picture(f, Inches(1), Inches(3), Inches(3)).rotation = 90
+b = s.shapes.add_textbox(Inches(6), Inches(2), Inches(0.8), Inches(3)); b.text_frame.text = "Height in metres"; b.text_frame._txBody.bodyPr.set("vert", "vert270")
+b = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(8.5), Inches(3), Inches(3), Inches(1)); b.rotation = 30; b.text_frame.text = "Leaning label"
 d.save(os.path.join(out, "cours.pptx"))

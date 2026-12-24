@@ -61,6 +61,15 @@ function pdfHexString(text) {
 
 const num = (value) => Number(value.toFixed(2));
 
+// Un élément tourné (`turn` : degrés, centre, retournement) reçoit son repère.
+function turned(content, { angle, x, y, flipH, flipV }, heightPt) {
+  const [cos, sin] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
+  const [h, v] = [flipH ? -1 : 1, flipV ? -1 : 1];
+  const [a, b, c, d] = [cos * h, -sin * h, sin * v, cos * v];
+  const up = heightPt - y;
+  return `q ${[a, b, c, d].map((n) => Number(n.toFixed(5))).join(" ")} ${num(x - a * x - c * up)} ${num(up - b * x - d * up)} cm\n${content}Q\n`;
+}
+
 export class PdfWriter {
   constructor() {
     this.chunks = [];
@@ -212,6 +221,7 @@ export class PdfWriter {
     const images = [];
     let content = "";
     items.forEach((item) => {
+      const before = content;
       if (item.type === "image") {
         const id = this.imageObject(item);
         content += `q ${num(item.width)} 0 0 ${num(item.height)} ${num(item.x)} ${num(heightPt - item.y - item.height)} cm /Im${images.length} Do Q\n`;
@@ -227,6 +237,7 @@ export class PdfWriter {
         const { key } = this.textFont(item.font, simple, item.widthOf);
         content += `BT ${item.color || "0 0 0"} rg /${key} ${num(item.size)} Tf 1 0 0 1 ${num(item.x)} ${num(heightPt - item.y)} Tm ${simple ? pdfHexString(item.text) : `<${utf16Hex(item.text)}>`} Tj ET\n`;
       }
+      if (item.turn) content = before + turned(content.slice(before.length), item.turn, heightPt);
     });
     const bytes = encoder.encode(content);
     const contentId = this.nextId++;

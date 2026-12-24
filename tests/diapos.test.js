@@ -28,8 +28,8 @@ const ok = (name, pass, info = "") => console.log(pass ? "PASS" : "FAIL", name, 
     const { width, height } = (await doc.getPage(1)).getViewport({ scale: 1 });
     return { pages, links, ratio: width / height, outline: (await doc.getOutline()).map((o) => o.title) };
   });
-  ok("une page par diapositive, sans la masquée, au bon format", deck.pages.length === 5 && Math.abs(deck.ratio - 16 / 9) < 0.01, JSON.stringify(deck));
-  ok("titres → sommaire", deck.outline.join("|") === "Reverberation chambers|Why use a metal room?|How the test works|Results|More charts", deck.outline.join("|"));
+  ok("une page par diapositive, sans la masquée, au bon format", deck.pages.length === 6 && Math.abs(deck.ratio - 16 / 9) < 0.01, JSON.stringify(deck));
+  ok("titres → sommaire", deck.outline.join("|") === "Reverberation chambers|Why use a metal room?|How the test works|Results|More charts|Turned", deck.outline.join("|"));
   ok("puces, sous-puces et lien", /•\s*The walls reflect every wave\..*–\s*A rotating stirrer/.test(deck.pages[1]) && deck.links === 1, deck.pages[1]);
   ok("formes, groupe et exposant", /Generator.*Antenna.*Receiver/.test(deck.pages[2]) && /signal is weak/.test(deck.pages[2]) && /as r² grows/.test(deck.pages[2]), deck.pages[2]);
   ok("tableau et graphique", /Frequency.*Large/.test(deck.pages[3]) && /Rain.*Spring.*Summer/.test(deck.pages[3]), deck.pages[3]);
@@ -47,6 +47,15 @@ const ok = (name, pass, info = "") => console.log(pass ? "PASS" : "FAIL", name, 
     return { disc: at(2.8, 5.45), corner: at(1.36, 4.76), bar: at(0.95, 4.6) };
   });
   ok("image transparente posée sur son fond", colors.disc[0] > 170 && colors.disc[1] < 60 && Math.abs(colors.corner[2] - colors.bar[2]) < 12, JSON.stringify(colors));
+  await go(6);
+  const turned = await page.evaluate(async () => {
+    const { state } = await import("/src/state.js");
+    const { canvas, paragraphs } = state.pageState.get(6);
+    const at = (x, y) => [...canvas.getContext("2d").getImageData((x / 13.333) * canvas.width, (y / 7.5) * canvas.height, 1, 1).data].slice(0, 3);
+    return { top: at(2.5, 2.3), bottom: at(2.5, 4.7), texts: paragraphs.map((p) => p.text) };
+  });
+  ok("image tournée d'un quart de tour", turned.top[0] > 180 && turned.bottom[2] > 150 && turned.bottom[0] < 80, JSON.stringify(turned));
+  await page.screenshot({ path: `${IMAGES}/diapo-tournee.png` });
   await go(2);
   await page.keyboard.press("t");
   const lines = '.page-wrapper[data-page-num="2"] .overlay-line';
