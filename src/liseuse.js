@@ -421,6 +421,7 @@ function touchWord(el, event) {
       return node.isConnected;
     },
     getBoundingClientRect: () => range.getBoundingClientRect(),
+    preferAbove: mode === "both" || el.classList.contains("shows-both"),
     closest: (selector) => (selector === ".page-wrapper" ? { dataset: { pageNum: page } } : node.parentElement.closest(selector)),
     focus: () => el.focus({ preventScroll: true }),
   };
@@ -429,13 +430,30 @@ function touchWord(el, event) {
     word,
     anchor,
     "word",
-    { word, sentence: sentence.text, position: Math.max(0, offset - sentence.textStart) },
+    { word, sentence: sentence.text, position: Math.max(0, offset - sentence.textStart), onResult: (result) => markAnswer(el, result) },
     isProtectedWord(word, sentence.text) ? KEPT_WORD : null
   );
   return true;
 }
 
 // Mot surligné sans toucher au texte (API CSS Highlight, là où elle existe).
+// La traduction du mot s'allume en même temps que lui, quand les deux
+// langues sont affichées.
+function markAnswer(el, { range, sentenceTranslation }) {
+  if (!range || !window.Highlight || !CSS.highlights) return;
+  const walker = document.createTreeWalker(el.querySelector(".lis-translated"), NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const at = walker.currentNode.data.indexOf(sentenceTranslation.trim());
+    if (at === -1) continue;
+    const lead = sentenceTranslation.length - sentenceTranslation.trimStart().length;
+    const answer = document.createRange();
+    answer.setStart(walker.currentNode, at + range.start - lead);
+    answer.setEnd(walker.currentNode, at + range.end - lead);
+    CSS.highlights.get("lis-word")?.add(answer);
+    return;
+  }
+}
+
 function markWord(range) {
   if (!window.Highlight || !CSS.highlights) return;
   CSS.highlights.set("lis-word", new Highlight(range));

@@ -343,15 +343,16 @@ class BergamotTranslatorWorker {
 
         // Override these
         // [Lectio] Modifié (MPL-2.0, voir vendor/LICENCES-TIERS.md) : espace
-        // de travail 32 Mo au lieu de 128 et pas d'alignement mot à mot (Lectio
-        // traduit du texte brut et ne s'en sert pas). Mesuré dans WebKit : pic
-        // mémoire 398 Mo au lieu de 507 par modèle, traduction identique.
+        // de travail 32 Mo au lieu de 128 (mesuré dans WebKit : bien moins de
+        // mémoire par modèle, traduction identique). L'alignement mot à mot
+        // sert à retrouver un mot touché dans la phrase traduite.
         Object.assign(modelConfig, YAML.parse(`
             quiet: true
             quiet-translation: true
             max-length-break: 128
             mini-batch-words: 1024
             workspace: 32
+            alignment: soft
             max-length-factor: 2.0
         `));
 

@@ -332,8 +332,8 @@ function markReady(route) {
   listeners.forEach((listener) => listener());
 }
 
-async function translateRaw(text, sourceLang, targetLang) {
-  const response = await getTranslator().translate({ from: sourceLang, to: targetLang, text, html: false });
+async function translateRaw(text, sourceLang, targetLang, html = false) {
+  const response = await getTranslator().translate({ from: sourceLang, to: targetLang, text, html });
   return response?.target?.text ?? "";
 }
 
@@ -390,6 +390,53 @@ export async function translateText(text, sourceLang, targetLang, options = {}) 
   markReady(route);
   rememberTranslation(sourceLang, targetLang, text, translated);
   return keepInMemo(key, translated);
+}
+
+/**
+ * Quel mot traduit quel mot ? Chaque mot de la phrase est entouré d'une
+ * balise, que le moteur replace dans sa traduction d'après son alignement
+ * interne. Une seule traduction, et la carte vaut pour toute la phrase.
+ * @returns {Promise<{ target: string, links: { a, b, c, d }[] }>}
+ *   [a, b[ dans `text` correspond à [c, d[ dans `target` (une même source peut
+ *   donner plusieurs liens, ou aucun).
+ */
+const wordMaps = new Map();
+export async function mapWords(text, sourceLang, targetLang, options = {}) {
+  const key = `${sourceLang}:${targetLang}:${text}`;
+  if (wordMaps.has(key)) return wordMaps.get(key);
+  if (options.onEngineNeeded && !isEngineReady(sourceLang, targetLang)) await options.onEngineNeeded();
+  const escape = (part) => part.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const words = [];
+  let html = "";
+  let cursor = 0;
+  for (const match of text.matchAll(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)) {
+    const end = match.index + match[0].length;
+    html += `${escape(text.slice(cursor, match.index))}<u id="${words.length}">${escape(match[0])}</u>`;
+    words.push([match.index, end]);
+    cursor = end;
+  }
+  html += escape(text.slice(cursor));
+  const tagged = await run(() => translateRaw(html, sourceLang, targetLang, true), options.channel);
+
+  // Lu comme un document inerte : rien de ce texte n'entre dans la page.
+  const body = new DOMParser().parseFromString(tagged, "text/html").body;
+  const links = [];
+  let target = "";
+  const walk = (node, id) => {
+    if (node.nodeType === 3) {
+      if (words[id] && node.data.trim()) {
+        const lead = node.data.length - node.data.trimStart().length;
+        const c = target.length + lead;
+        links.push({ a: words[id][0], b: words[id][1], c, d: c + node.data.trim().length });
+      }
+      target += node.data;
+    } else node.childNodes.forEach((child) => walk(child, node.id || id));
+  };
+  walk(body, "");
+  const map = { target, links };
+  if (wordMaps.size >= 200) wordMaps.delete(wordMaps.keys().next().value);
+  wordMaps.set(key, map);
+  return map;
 }
 
 function keepInMemo(key, translated) {

@@ -264,7 +264,9 @@ function positionBubble() {
   const topbar = dom.topbar.getBoundingClientRect().bottom;
   const spaceBelow = window.innerHeight - rect.bottom - 90; // la réglette occupe le bas de l'écran
   const spaceAbove = rect.top - topbar;
-  const below = spaceBelow >= bubbleHeight + 14 || spaceBelow >= spaceAbove;
+  // `preferAbove` : ce qui suit le mot est justement sa traduction.
+  const above = anchor.preferAbove && spaceAbove >= bubbleHeight + 14;
+  const below = !above && (spaceBelow >= bubbleHeight + 14 || spaceBelow >= spaceAbove);
   // Écran trop bas (téléphone couché) : ni dessus ni dessous sans cacher le
   // mot — la bulle se met à côté, du côté le plus large.
   if (Math.max(spaceBelow, spaceAbove) < bubbleHeight + 14) {
@@ -420,6 +422,7 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
       );
       if (!isCurrent()) return;
       translated = result.translation;
+      context.onResult?.(result);
       if (result.sentenceTranslation) {
         showContext(result.sentenceTranslation, result.range, targetLang);
         dom.bubbleMeta.textContent = `${metaBase}${result.inContext ? "" : " · sens courant"}`;

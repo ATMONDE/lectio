@@ -7,14 +7,15 @@
 //   1. traduire la phrase complète (mise en mémoire : les autres mots de la
 //      même phrase n'auront plus à l'attendre) ;
 //   2. retrouver, dans cette traduction, le ou les mots qui correspondent au
-//      mot visé. Pour cela on retraduit la phrase en remplaçant le mot par
-//      un repère (« XXXX ») que le modèle recopie tel quel : ce qui, dans la
-//      première traduction, occupe la place du repère est la traduction du
-//      mot en contexte ;
-//   3. si le repérage échoue (mot outil sans équivalent, phrase trop
+//      mot visé, d'après l'alignement du moteur (mapWords) : une carte de
+//      toute la phrase, qui sert aussi aux mots touchés ensuite ;
+//   3. si le moteur n'a pas relié ce mot, on le cherche par sa traduction
+//      habituelle, puis en retraduisant la phrase avec un repère (« XXXX »)
+//      à sa place : ce qui occupe la place du repère est sa traduction ;
+//   4. si le repérage échoue (mot outil sans équivalent, phrase trop
 //      remaniée), on donne le sens le plus courant du mot, en le disant.
 // Méthode mesurée sur le vrai modèle — voir docs/handoff-technique.md.
-import { translateText } from "./translate.js";
+import { translateText, mapWords, isSuperseded } from "./translate.js";
 import { translateProtected } from "./protect.js";
 import { glossaryRevision } from "./glossary.js";
 
@@ -153,6 +154,34 @@ function findDirect(full, alone, relativePosition, targetLang) {
   return { start: best.start, end: best.end };
 }
 
+// Le mot d'après la carte de la phrase. Si la phrase affichée diffère de
+// celle de la carte (formule protégée, terme du glossaire), les mots trouvés
+// y sont cherchés tels quels, au plus près de leur place.
+function fromMap({ target, links }, index, word, full, targetLang) {
+  const stops = stopSets[targetLang] || new Set();
+  const end = index + word.length;
+  const tokens = links
+    .filter((link) => link.a < end && link.b > index)
+    .flatMap((link) => tokenize(target.slice(link.c, link.d)).map((t) => ({ key: t.key, start: t.start + link.c, end: t.end + link.c })))
+    .sort((x, y) => x.start - y.start);
+  while (tokens.length > 1 && stops.has(tokens[0].key)) tokens.shift();
+  while (tokens.length > 1 && stops.has(tokens[tokens.length - 1].key)) tokens.pop();
+  if (!tokens.length || (tokens.length === 1 && stops.has(tokens[0].key))) return null;
+  const range = { start: tokens[0].start, end: tokens[tokens.length - 1].end };
+  // Morceaux éloignés l'un de l'autre, ou passage trop long : pas fiable.
+  if (tokenize(target.slice(range.start, range.end)).length > 4) return null;
+  if (target === full) return range;
+
+  const found = target.slice(range.start, range.end);
+  const place = range.start / Math.max(1, target.length);
+  const spots = tokenize(full)
+    .map((t) => t.start)
+    .filter((start) => full.startsWith(found, start) && !/[\p{L}\p{N}]/u.test(full[start + found.length] || ""));
+  if (!spots.length) return null;
+  const start = spots.reduce((x, y) => (Math.abs(y / full.length - place) < Math.abs(x / full.length - place) ? y : x));
+  return { start, end: start + found.length };
+}
+
 const cache = new Map();
 
 /**
@@ -189,8 +218,16 @@ export async function translateWordInContext({ word, sentence, position, sourceL
   const isFunctionWord = stopSets[sourceLang]?.has(word.toLowerCase());
   let range = null;
   let alone = null;
+  let map = null;
   if (!isFunctionWord) {
-    // Premier essai, le plus sûr : la traduction habituelle du mot figure-t-elle
+    map = await mapWords(sentenceText, sourceLang, targetLang, options).catch((err) => {
+      if (isSuperseded(err)) throw err; // un autre mot a été touché entre-temps
+      return null;
+    });
+    if (map) range = fromMap(map, index, word, sentenceTranslation, targetLang);
+  }
+  if (!isFunctionWord && !range) {
+    // Sinon : la traduction habituelle du mot figure-t-elle
     // dans la phrase traduite (« ornament » → « ornement ») ? Si oui, c'est
     // elle. Sinon (« bank » → « banque » absent d'une phrase sur la rivière),
     // le sens est différent dans ce contexte : on le cherche par repère.
@@ -207,6 +244,15 @@ export async function translateWordInContext({ word, sentence, position, sourceL
       const without = (before + after).replace(/\s+/g, " ").trim();
       range = locate(sentenceTranslation, await translateText(without, sourceLang, targetLang, options), targetLang);
     }
+  }
+
+  // Passage qui prend toute la traduction d'autres mots de la phrase : ce
+  // n'est pas celle de celui-ci (« know » → « quoi dire »). Une partie
+  // seulement, c'est permis : « Old Letters » peut être relié en bloc.
+  if (range && map?.target === sentenceTranslation) {
+    const others = map.links.filter((link) => link.c < range.end && link.d > range.start);
+    const own = others.some((link) => link.a < index + word.length && link.b > index);
+    if (!own && others.length && others.every((link) => link.c >= range.start && link.d <= range.end)) range = null;
   }
 
   let result;

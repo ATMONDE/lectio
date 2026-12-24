@@ -389,6 +389,15 @@ Le moteur ne change pas ; c'est la façon de lui présenter le texte qui a été
 
 `CACHE_VERSION` : `lectio-shell-v34`.
 
+## Mot touché : alignement du moteur — le 24/12/2026
+
+- `mapWords` (`src/translate.js`) : chaque mot de la phrase est entouré d'une balise que le moteur replace dans sa traduction (`html: true`, `alignment: soft` dans `translator-worker.js`). Une traduction de plus par phrase (15 à 80 ms) donne la carte de tous ses mots.
+- Mesuré sur 40 mots ambigus : tous bien repérés, contre 37 avec l'ancien repère « XXXX », qui prenait parfois le mot voisin (« present » → « esprit actuel », « book » → « Veuillez réserver »). Il reste en secours, sauf si le passage trouvé prend toute la traduction d'autres mots.
+- Coût de l'alignement : 1 à 2 % de vitesse, mémoire inchangée (WebKit : 1 061 Mo au pic, dans la variation habituelle).
+- Liseuse : quand les deux langues sont affichées, la traduction du mot touché s'allume avec lui (`markAnswer`).
+
+`CACHE_VERSION` : `lectio-shell-v35`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :
