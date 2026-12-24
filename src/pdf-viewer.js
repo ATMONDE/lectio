@@ -4,7 +4,7 @@ import { dom } from "./dom.js";
 import { state, ZOOM_MIN, ZOOM_MAX } from "./state.js";
 import { saveDocument, saveDocumentFile, getDocument, getDocumentFile, listDocuments } from "./db.js";
 import { clamp, debounce } from "./utils.js";
-import { animate, spring } from "./fx.js";
+import { animate, spring, scrollMode } from "./fx.js";
 import { toast } from "./toast.js";
 import { recallScan, rememberScan } from "./memory.js";
 // Dépendances circulaires volontaires et sans risque (voir "Modularisation"
@@ -30,11 +30,23 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker.min.js", 
 // `new Function`, ce qui permettait à un PDF piégé d'exécuter du JavaScript
 // dans la page (CVE-2024-4367). C'est la parade recommandée par Mozilla, et
 // elle rend aussi pdf.js compatible avec une CSP sans 'unsafe-eval'.
+// Le worker de pdf.js (1 Mo) et le découpage en phrases se préparent pendant
+// que l'accueil est affiché : le premier document s'ouvre ≈ 0,15 s plus tôt.
+let warmWorker = null;
+setTimeout(() => {
+  if (state.pdfDoc) return;
+  warmWorker = new pdfjsLib.PDFWorker();
+  if ("Segmenter" in Intl) [...new Intl.Segmenter("en", { granularity: "sentence" }).segment("One. Two.")];
+}, 900);
+
 function loadPdf(data) {
+  const worker = warmWorker?.destroyed ? null : warmWorker;
+  warmWorker = null; // un worker par document : il s'éteint avec lui
   return trackStep(
     "analyse du fichier PDF",
     pdfjsLib.getDocument({
       data,
+      ...(worker ? { worker } : {}),
       isEvalSupported: false,
       enableXfa: false,
       // Safari (iPhone/iPad) : le décodage d'images de pdf.js via
@@ -347,6 +359,8 @@ async function closeCurrentDocument() {
   teardownObservers();
   state.pdfDoc = null;
   state.pageState = new Map();
+  clearTimeout(preloadTimer);
+  preloadHost.textContent = "";
   dom.pagesScroll.textContent = "";
   dom.thumbnailRail.textContent = "";
   releaseThumbnails();
@@ -404,6 +418,8 @@ export async function openViewer(startPage, { keepTranslations = false } = {}) {
     if (budget.warmEngineOnOpen) warmEngine();
   }
   previousState.forEach(releaseCanvas);
+  clearTimeout(preloadTimer);
+  preloadHost.textContent = "";
 
   dom.pagesScroll.textContent = "";
   showReader();
@@ -446,6 +462,7 @@ export async function openViewer(startPage, { keepTranslations = false } = {}) {
   if (doc !== state.pdfDoc || request !== viewerRequest) return;
   if (state.showThumbnails) buildThumbnails();
   await firstRender;
+  if (doc === state.pdfDoc && request === viewerRequest && state.readingMode === "paged") schedulePreload();
 }
 
 // Zoom et redimensionnement : même document, même page, nouvelle échelle.
@@ -521,24 +538,70 @@ export async function goToPage(num) {
       releaseCanvas(old);
       old.wrapper = null;
     }
+    const ready = takePreloaded(target);
 
     state.currentPage = target;
     updatePageUi();
     saveReadingProgress();
 
-    const wrapper = buildPageWrapper(target);
+    const wrapper = ready || buildPageWrapper(target);
     dom.pagesScroll.replaceChildren(wrapper);
     window.scrollTo({ top: 0, behavior: "auto" });
     // La page arrive du côté vers lequel on tourne.
     animate(wrapper, { opacity: [0, 1], x: [28 * direction, 0] }, spring(380, 34));
-    await renderPageIntoWrapper(target, wrapper);
+    if (!ready) await renderPageIntoWrapper(target, wrapper);
+    schedulePreload();
     return;
   }
 
   const wrapper = getPageState(target).wrapper;
   if (!wrapper) return;
-  scrollToWrapper(wrapper, Math.abs(target - state.currentPage) > 3 ? "auto" : "smooth");
+  scrollToWrapper(wrapper, Math.abs(target - state.currentPage) > 3 ? "auto" : scrollMode());
   setCurrentPage(target);
+}
+
+// ─── Page suivante dessinée d'avance (mode page par page) ──────────────
+// Tourner la page l'affiche alors aussitôt. Un seul canvas de plus ; rien
+// sur iPhone ni en mode économe, où chaque mégaoctet compte.
+const preloadHost = document.createElement("div");
+preloadHost.className = "page-preload";
+preloadHost.setAttribute("aria-hidden", "true");
+preloadHost.inert = true;
+dom.viewer.appendChild(preloadHost);
+let preloadTimer = null;
+
+function schedulePreload() {
+  clearTimeout(preloadTimer);
+  if (isIOS || !budget.prefetchPages) return;
+  const doc = state.pdfDoc;
+  const from = state.currentPage;
+  preloadTimer = setTimeout(() => {
+    const num = from + 1;
+    if (doc !== state.pdfDoc || state.readingMode !== "paged" || state.currentPage !== from || num > doc.numPages) return;
+    if (getPageState(num).wrapper) return;
+    const wrapper = buildPageWrapper(num);
+    preloadHost.replaceChildren(wrapper);
+    renderPageIntoWrapper(num, wrapper);
+  }, 300);
+}
+
+/** La page dessinée d'avance si c'est celle-là ; sinon libère ce qui l'était. */
+function takePreloaded(num) {
+  clearTimeout(preloadTimer);
+  const wrapper = preloadHost.firstElementChild;
+  if (!wrapper) return null;
+  const stored = Number(wrapper.dataset.pageNum);
+  const pState = getPageState(stored);
+  // Lecture du texte (scan, images) écartée tant que la page n'était pas à
+  // l'écran : elle est alors refaite normalement.
+  const unread = pState.ocrSkipped || (budget.autoImageText && pState.rendered && pState.nativeCount && pState.imageOcr === undefined);
+  if (stored === num && !unread && pState.wrapper === wrapper) return wrapper;
+  if (pState.wrapper === wrapper) {
+    releaseCanvas(pState);
+    pState.wrapper = null;
+  }
+  wrapper.remove();
+  return null;
 }
 
 function scrollToWrapper(wrapper, behavior) {
@@ -861,12 +924,16 @@ async function renderPageIntoWrapper(num, wrapper) {
 
     const overlayEl = document.createElement("div");
     overlayEl.className = "overlay-layer";
+    // Le texte d'origine reste la version lue par les lecteurs d'écran (la
+    // traduction suivie se lit dans la liseuse).
+    overlayEl.setAttribute("aria-hidden", "true");
     overlayEl.hidden = true;
     const inkEl = document.createElement("div");
     inkEl.className = "page-ink";
     inkEl.append(pdfCanvas, overlayEl);
     const textLayerEl = document.createElement("div");
     textLayerEl.className = "text-layer";
+    textLayerEl.lang = dom.sourceLangSelect.value;
     textLayerEl.classList.toggle("selection-mode", state.currentMode === "selection");
 
     wrapper.style.width = `${cssWidth}px`;

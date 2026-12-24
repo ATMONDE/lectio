@@ -31,6 +31,6 @@ export function toast(message, { action, onAction, duration = 3200, isError = fa
 
   container.appendChild(el);
   animate(el, { opacity: [0, 1], y: [16, 0], scale: [0.96, 1] }, spring(520, 32));
-  timer = setTimeout(dismiss, isError ? Math.max(duration, 6000) : duration);
+  timer = setTimeout(dismiss, isError || action ? Math.max(duration, 6000) : duration);
   return dismiss;
 }

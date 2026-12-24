@@ -32,6 +32,16 @@ export function pausableTimeout(ms, message) {
   };
 }
 
+// Annonce discrète aux lecteurs d'écran. Un message qui ne diffère que par
+// ses chiffres (« 12 % », « 13 % »…) n'est pas répété.
+let lastAnnounced = "";
+export function announce(message) {
+  const gist = message.replace(/[\d%\s]+/gu, " ");
+  if (gist === lastAnnounced) return;
+  lastAnnounced = gist;
+  document.getElementById("announcer").textContent = message;
+}
+
 export function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }

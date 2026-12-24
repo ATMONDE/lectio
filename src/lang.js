@@ -181,6 +181,7 @@ function positionPopover() {
 
 export function closeLangPopover() {
   if (dom.langPopover.hidden) return false;
+  if (dom.langPopover.contains(document.activeElement)) dom.langBtn.focus({ preventScroll: true });
   dom.langPopover.hidden = true;
   dom.langBtn.setAttribute("aria-expanded", "false");
   return true;

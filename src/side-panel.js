@@ -45,6 +45,7 @@ export async function openSidePanel(kind) {
   dom.sidePanelBody.textContent = "";
   dom.sidePanel.hidden = false;
   dom.scrim.hidden = false;
+  setBackgroundInert(true);
 
   if (wasClosed) {
     animate(dom.scrim, { opacity: [0, 1] }, { duration: 0.2 });
@@ -62,9 +63,17 @@ export async function openSidePanel(kind) {
   );
 }
 
+// Derrière le tiroir ouvert, rien n'est atteignable au clavier.
+function setBackgroundInert(inert) {
+  [dom.topbar, document.getElementById("main"), dom.dock].forEach((el) => {
+    el.inert = inert;
+  });
+}
+
 export async function closeSidePanel() {
   if (openKind === null) return;
   openKind = null;
+  setBackgroundInert(false);
   const focusTarget = returnFocusTo;
   returnFocusTo = null;
 

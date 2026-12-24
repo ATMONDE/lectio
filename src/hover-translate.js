@@ -10,8 +10,8 @@ import { openGlossaryDialog } from "./glossary-ui.js";
 import { loadEngine, isSuperseded, friendlyTranslationError, LANGUAGES } from "./translate.js";
 import { addHighlight } from "./db.js";
 import { setEngineStatus, showStatusBar, hideStatusBar } from "./status-bar.js";
-import { pausableTimeout, clamp } from "./utils.js";
-import { animate, spring } from "./fx.js";
+import { pausableTimeout, clamp, announce } from "./utils.js";
+import { animate, spring, scrollMode } from "./fx.js";
 import { toast } from "./toast.js";
 import { initSegmented } from "./segmented.js";
 import { getTextForMode, getSpansForMode, getWordContext } from "./text-layer.js";
@@ -232,6 +232,20 @@ function followAnchor() {
 window.addEventListener("scroll", followAnchor, { passive: true, capture: true });
 window.addEventListener("resize", followAnchor);
 
+// Au clavier : Tab mène du mot traduit aux actions de sa bulle, Maj+Tab en
+// revient (la bulle est loin du mot dans l'ordre de la page).
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Tab" || dom.bubble.hidden || dom.bubbleActions.hidden) return;
+  const buttons = [...dom.bubbleActions.querySelectorAll("button")].filter((b) => !b.hidden && !b.disabled);
+  if (!event.shiftKey && document.activeElement === anchor) {
+    event.preventDefault();
+    buttons[0]?.focus();
+  } else if (event.shiftKey && document.activeElement === buttons[0] && anchor?.focus) {
+    event.preventDefault();
+    anchor.focus({ preventScroll: true });
+  }
+});
+
 function positionBubble() {
   if (!anchor || narrowScreen.matches) {
     dom.bubble.style.left = "";
@@ -250,6 +264,18 @@ function positionBubble() {
   const spaceBelow = window.innerHeight - rect.bottom - 90; // la réglette occupe le bas de l'écran
   const spaceAbove = rect.top - topbar;
   const below = spaceBelow >= bubbleHeight + 14 || spaceBelow >= spaceAbove;
+  // Écran trop bas (téléphone couché) : ni dessus ni dessous sans cacher le
+  // mot — la bulle se met à côté, du côté le plus large.
+  if (Math.max(spaceBelow, spaceAbove) < bubbleHeight + 14) {
+    const roomRight = window.innerWidth - rect.right;
+    const beside = roomRight >= rect.left ? rect.right + 14 : rect.left - bubbleWidth - 14;
+    if (beside >= margin && beside + bubbleWidth <= window.innerWidth - margin) {
+      dom.bubble.dataset.side = "beside";
+      dom.bubble.style.left = `${beside}px`;
+      dom.bubble.style.top = `${clamp(rect.top - bubbleHeight / 2, topbar + 4, Math.max(topbar + 4, window.innerHeight - bubbleHeight - 8))}px`;
+      return;
+    }
+  }
   const top = below ? rect.bottom + 12 : rect.top - bubbleHeight - 12;
 
   dom.bubble.dataset.side = below ? "below" : "above";
@@ -268,7 +294,7 @@ function revealAnchorAboveSheet() {
     const sheetTop = dom.bubble.getBoundingClientRect().top;
     const rect = anchor.getBoundingClientRect();
     const hidden = rect.bottom - (sheetTop - 14);
-    if (hidden > 0) window.scrollBy({ top: hidden + 10, behavior: "smooth" });
+    if (hidden > 0) window.scrollBy({ top: hidden + 10, behavior: scrollMode() });
   });
 }
 
@@ -331,6 +357,7 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
   if (kept) {
     dom.bubble.classList.remove("is-loading");
     dom.bubbleText.textContent = kept;
+    announce(kept);
     positionBubble();
     return;
   }
@@ -341,6 +368,7 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
     dom.bubble.classList.remove("is-loading");
     dom.bubbleMeta.textContent = `${metaBase} · ton glossaire`;
     dom.bubbleText.textContent = fixed;
+    announce(fixed);
     state.lastTranslation = { sourceText: text, translatedText: fixed, sourceLang, targetLang, page: pageOf(anchorEl) };
     dom.bubbleHighlightBtn.hidden = !state.currentDocumentId;
     setKeepButton(false);
@@ -402,6 +430,7 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
 
     dom.bubble.classList.remove("is-loading");
     dom.bubbleText.textContent = translated || "(traduction vide)";
+    announce(translated || "Pas de traduction.");
 
     if (translated) {
       state.lastTranslation = { sourceText: text, translatedText: translated, sourceLang, targetLang, page: pageOf(anchorEl) };
@@ -420,6 +449,7 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
     dom.bubble.classList.remove("is-loading");
     dom.bubble.classList.add("bubble-error");
     dom.bubbleText.textContent = friendlyTranslationError(err);
+    announce(dom.bubbleText.textContent);
     positionBubble();
   }
 }
@@ -435,6 +465,8 @@ export function hideBubble() {
   requestId += 1; // toute traduction encore en cours n'écrira plus rien
   clearTimeout(state.hoverTimer);
   if (!dom.bubble.hidden) window.speechSynthesis?.cancel();
+  // Au clavier, on revient sur le mot traduit.
+  if (dom.bubble.contains(document.activeElement) && anchor?.isConnected) anchor.focus?.({ preventScroll: true });
   dom.bubble.hidden = true;
   anchor = null;
   pin([]);

@@ -19,7 +19,10 @@ function offerUpdate() {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker
+    // Première visite : l'installation hors connexion attend que la page soit au repos.
+    const whenIdle = navigator.serviceWorker.controller ? (fn) => fn() : (fn) => setTimeout(fn, 2500);
+    whenIdle(() =>
+      navigator.serviceWorker
       .register("./sw.js")
       .then((reg) => {
         registration = reg;
@@ -35,7 +38,7 @@ if ("serviceWorker" in navigator) {
           });
         });
       })
-      .catch((err) => console.warn("Service worker non enregistré (normal en file://) :", err));
+      .catch((err) => console.warn("Service worker non enregistré (normal en file://) :", err)));
 
     // La nouvelle version a pris la main (après « Recharger ») : on recharge.
     // (Seulement à la demande de l'utilisateur : à la toute première visite,

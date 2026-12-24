@@ -2,6 +2,7 @@
 // écouteurs d'évènements à l'import (voir "Modularisation" dans
 // docs/handoff-technique.md) ; ce fichier ne fait que les charger et
 // afficher l'écran d'accueil.
+import { scrollMode } from "./fx.js";
 import "./appearance.js";
 import "./lang.js";
 import "./pwa-update.js";
@@ -32,7 +33,7 @@ import { toast } from "./toast.js";
 // La lettrine de la barre du haut ramène au pupitre.
 dom.homeBtn.addEventListener("click", () => {
   if (state.pdfDoc) closeDocument();
-  else window.scrollTo({ top: 0, behavior: "smooth" });
+  else window.scrollTo({ top: 0, behavior: scrollMode() });
 });
 
 showHome();

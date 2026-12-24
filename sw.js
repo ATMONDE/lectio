@@ -16,7 +16,7 @@
 // et incrémenter CACHE_VERSION. Un fichier oublié ici n'est pas disponible
 // au premier lancement hors connexion (c'était le cas de tous les modules
 // issus de la modularisation jusqu'à la v3).
-const CACHE_VERSION = "lectio-shell-v27";
+const CACHE_VERSION = "lectio-shell-v29";
 
 const APP_SHELL = [
   "./",
@@ -26,7 +26,6 @@ const APP_SHELL = [
   "./vendor/bergamot/translator.js",
   "./vendor/bergamot/worker/translator-worker.js",
   "./vendor/bergamot/worker/bergamot-translator-worker.js",
-  "./vendor/bergamot/worker/bergamot-translator-worker.wasm",
   "./vendor/pdf.min.js",
   "./vendor/pdf.worker.min.js",
   "./vendor/tesseract.min.js",
@@ -84,6 +83,11 @@ const APP_SHELL = [
 // l'interface garde sa typographie hors connexion.
 const FONT_ORIGINS = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"];
 
+// Moteur de traduction (2 Mo) : gardé au premier usage, et d'une version du
+// site à l'autre. À renommer si le fichier change.
+const ENGINE_CACHE = "lectio-engine-v1";
+const isEngine = (url) => url.pathname.endsWith("/bergamot-translator-worker.wasm");
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
@@ -108,7 +112,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys();
-      await Promise.all(keys.filter((key) => key !== CACHE_VERSION).map((key) => caches.delete(key)));
+      await Promise.all(keys.filter((key) => key.startsWith("lectio-shell-") && key !== CACHE_VERSION).map((key) => caches.delete(key)));
       await self.clients.claim();
     })()
   );
@@ -129,28 +133,28 @@ self.addEventListener("fetch", (event) => {
   // leur propre cache dans translate.js — surtout pas en double ici.
   if (isSameOrigin && url.pathname.startsWith("/models/")) return;
 
-  event.respondWith(isSameOrigin ? networkFirst(request) : cacheFirst(request));
+  if (isSameOrigin && url.pathname.startsWith("/api/")) return;
+
+  // Fichiers du site : le cache d'abord (l'application s'ouvre sans attendre
+  // le réseau). Ils forment un tout, installé ensemble sous CACHE_VERSION :
+  // une nouvelle version arrive par une nouvelle CACHE_VERSION et le bandeau
+  // « Recharger ». La mise en ligne la rend unique à chaque publication.
+  if (isSameOrigin && isEngine(url)) event.respondWith(cacheFirst(request, ENGINE_CACHE));
+  else event.respondWith(isSameOrigin ? shellFirst(request) : cacheFirst(request, CACHE_VERSION));
 });
 
-async function networkFirst(request) {
+async function shellFirst(request) {
   const cache = await caches.open(CACHE_VERSION);
-  try {
-    const response = await fetch(request);
-    if (response && response.ok) cache.put(request, response.clone());
-    return response;
-  } catch (err) {
-    const cached = await cache.match(request, { ignoreSearch: request.mode === "navigate" });
-    if (cached) return cached;
-    if (request.mode === "navigate") {
-      const fallback = await cache.match("./index.html");
-      if (fallback) return fallback;
-    }
-    throw err;
-  }
+  const navigate = request.mode === "navigate";
+  const cached = (await cache.match(request, { ignoreSearch: navigate })) || (navigate && (await cache.match("./index.html")));
+  if (cached) return cached;
+  const response = await fetch(request);
+  if (response.ok) cache.put(request, response.clone());
+  return response;
 }
 
-async function cacheFirst(request) {
-  const cache = await caches.open(CACHE_VERSION);
+async function cacheFirst(request, cacheName) {
+  const cache = await caches.open(cacheName);
   const cached = await cache.match(request);
   if (cached) return cached;
 

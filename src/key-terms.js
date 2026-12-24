@@ -217,4 +217,5 @@ export async function openKeyTerms() {
 
 dialog.addEventListener("close", () => {
   session += 1;
+  if (document.activeElement === document.body) dom.settingsBtn.focus({ preventScroll: true });
 });

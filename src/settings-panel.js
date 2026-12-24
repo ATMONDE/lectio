@@ -62,10 +62,10 @@ export function renderSettingsPanel() {
           <p class="settings-label">Encre</p>
           <p class="settings-hint" id="ink-name"></p>
         </div>
-        <div class="ink-swatches" role="radiogroup" aria-label="Couleur de l'encre">
+        <div class="ink-swatches" role="group" aria-label="Couleur de l'encre">
           ${INKS.map(
-            (ink) => `<button type="button" class="ink-swatch" role="radio" data-ink="${ink.value}"
-              aria-checked="${appearance.ink === ink.value}" aria-label="${ink.label}" title="${ink.label}"></button>`
+            (ink) => `<button type="button" class="ink-swatch" data-ink="${ink.value}"
+              aria-pressed="${appearance.ink === ink.value}" aria-label="${ink.label}" title="${ink.label}"></button>`
           ).join("")}
         </div>
       </div>
@@ -201,7 +201,7 @@ export function renderSettingsPanel() {
   const syncInk = (value) => {
     inkName.textContent = INKS.find((ink) => ink.value === value)?.label || "";
     dom.sidePanelBody.querySelectorAll(".ink-swatch").forEach((swatch) => {
-      swatch.setAttribute("aria-checked", String(swatch.dataset.ink === value));
+      swatch.setAttribute("aria-pressed", String(swatch.dataset.ink === value));
     });
   };
   syncInk(appearance.ink);

@@ -556,6 +556,41 @@ export async function translateParagraph(paragraph, sourceLang, targetLang, opti
   return translateProtected(paragraph.text, sourceLang, targetLang, { ...options, known: paragraphRanges(paragraph), markers: true });
 }
 
+/**
+ * Traduit une suite de paragraphes en gardant un peu d'avance, pour que le
+ * moteur groupe les phrases ; `onEach(texte, i)` est appelé dans l'ordre.
+ * S'arrête (et retourne false) dès que `wanted()` devient faux.
+ */
+export async function translateParagraphs(paragraphs, sourceLang, targetLang, { ahead = 2, wanted = () => true, onEach, ...options }) {
+  const started = [];
+  // Le traducteur n'a pas pu se charger : les paragraphes déjà lancés ne
+  // recommencent pas le chargement chacun à leur tour.
+  const load = options.onEngineNeeded;
+  let failure = null;
+  if (load) {
+    options.onEngineNeeded = async () => {
+      if (failure) throw failure;
+      try {
+        await load();
+      } catch (err) {
+        failure = err;
+        throw err;
+      }
+    };
+  }
+  for (let i = 0; i < paragraphs.length; i += 1) {
+    for (let k = started.length; k <= Math.min(paragraphs.length - 1, i + ahead); k += 1) {
+      const job = translateParagraph(paragraphs[k], sourceLang, targetLang, options);
+      job.catch(() => {}); // l'erreur est relancée quand son tour arrive
+      started.push(job);
+    }
+    const text = await started[i];
+    if (!wanted()) return false;
+    onEach?.(text, i);
+  }
+  return true;
+}
+
 /** Un mot touché qui est en fait une formule, du code, une adresse… */
 export function isProtectedWord(word, sentence = "") {
   const w = (word || "").trim();

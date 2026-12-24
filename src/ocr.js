@@ -8,6 +8,25 @@
 import { freeCanvas, registerEngine, useEngine } from "./device.js";
 const TESSERACT_LANG = { en: "eng", fr: "fra", es: "spa", de: "deu", it: "ita", nl: "nld", ru: "rus" };
 
+// Chargé à la première page scannée seulement : la plupart des documents
+// n'en ont pas besoin.
+let tesseractScript = null;
+function loadTesseract() {
+  if (window.Tesseract) return Promise.resolve();
+  tesseractScript ||= new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = new URL("../vendor/tesseract.min.js", import.meta.url).href;
+    script.onload = resolve;
+    script.onerror = () => {
+      tesseractScript = null;
+      script.remove();
+      reject(new Error("La reconnaissance de texte n'a pas pu être chargée."));
+    };
+    document.head.appendChild(script);
+  });
+  return tesseractScript;
+}
+
 // Un seul worker Tesseract par langue, gardé en vie entre deux pages :
 // en créer un par page (comportement d'avant) rechargeait le moteur et les
 // données de langue à chaque fois. Les reconnaissances sont mises en file —
@@ -27,6 +46,7 @@ function getWorker(lang) {
         // l'ancien worker n'avait pas démarré : rien à arrêter
       }
     }
+    await loadTesseract();
     return Tesseract.createWorker(lang, 1, {
       logger: (m) => {
         if (m.status === "recognizing text" && typeof m.progress === "number") {

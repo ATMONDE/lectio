@@ -1132,6 +1132,22 @@ main {
   box-shadow: var(--shadow-page);
   scroll-margin-top: calc(var(--topbar-h) + 16px);
 }
+/* Défilement continu : le navigateur ignore les pages loin de l'écran. (Pas
+   d'animation non plus sur les pages en attente : 2 800 barres animées
+   faisaient tomber un document de 200 pages à 3 images par seconde.) */
+.page-wrapper:has(> .page-skeleton) {
+  content-visibility: auto;
+}
+/* Page suivante, dessinée d'avance hors de la vue. */
+.page-preload {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
 .page-ink {
   position: relative;
   width: 100%;
@@ -1168,12 +1184,10 @@ main {
   min-height: 5px;
   border-radius: 99px;
   background: color-mix(in oklch, var(--text) 9%, transparent);
-  animation: breathe 1.6s ease-in-out infinite;
 }
 .page-skeleton i:nth-child(1) { width: 46%; height: 2.6%; margin-bottom: 4%; }
 .page-skeleton i:nth-child(4n) { width: 72%; }
 .page-skeleton i:nth-child(5n) { width: 88%; margin-bottom: 3%; }
-.page-skeleton i:nth-child(odd) { animation-delay: 0.2s; }
 .page-skeleton-num {
   position: absolute;
   right: 5%;
@@ -2102,7 +2116,7 @@ body[data-view="home"] .status-pill {
 .ink-swatch:hover {
   transform: scale(1.1);
 }
-.ink-swatch[aria-checked="true"]::after {
+.ink-swatch[aria-pressed="true"]::after {
   content: "";
   position: absolute;
   inset: -5px;
@@ -2595,7 +2609,7 @@ body[data-view="home"] .toasts {
   display: none;
 }
 [data-mode="translated"] .lis-text.is-pending .lis-original {
-  opacity: 0.42;
+  color: var(--text-muted);
 }
 [data-mode="both"] .lis-text:not(.is-pending) .lis-original,
 .lis-text.shows-both:not(.is-pending) .lis-original {
@@ -3514,5 +3528,47 @@ body[data-view="reader"] .install-card {
   .status-pill,
   .thumbnail-rail {
     display: none !important;
+  }
+}
+
+/* Mot atteint au clavier : jamais caché sous la réglette. */
+.text-block {
+  scroll-margin: 80px 0 100px;
+}
+.gloss[data-side="beside"] .gloss-caret {
+  display: none;
+}
+
+/* ─── Au doigt : des cibles d'au moins 40 px ────────────────────────── */
+@media (pointer: coarse) {
+  .btn-small,
+  .mini-btn,
+  .link-btn {
+    min-height: 40px;
+  }
+  .mini-btn,
+  .book-delete {
+    width: 40px;
+    height: 40px;
+  }
+  .highlight-page {
+    padding: 13px 0;
+  }
+  .toast button {
+    margin: -12px -10px;
+    padding: 12px 10px;
+  }
+  input[type="range"] {
+    height: 40px;
+  }
+  .switch::before {
+    content: "";
+    position: absolute;
+    inset: -8px -4px;
+  }
+  .gloss-btn,
+  .dock .btn-icon,
+  #page-input {
+    min-height: 40px;
   }
 }

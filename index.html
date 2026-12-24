@@ -151,6 +151,9 @@
     <svg class="icon" aria-hidden="true"><use href="#i-liseuse" /></svg><span>Liseuse</span>
   </button>
 
+  <!-- Annonces pour les lecteurs d'écran : une phrase à la fois, sans les pourcentages -->
+  <p id="announcer" class="visually-hidden" role="status" aria-live="polite"></p>
+
   <main id="main" tabindex="-1">
     <!-- ───────── Le pupitre (accueil) ───────── -->
     <section id="home" class="home" aria-labelledby="home-title">
@@ -284,9 +287,9 @@
       <legend class="visually-hidden">Ce que je veux traduire</legend>
       <span class="seg-thumb" aria-hidden="true"></span>
       <label><input type="radio" name="hover-mode" value="word" checked /><span>Mot</span></label>
-      <label><input type="radio" name="hover-mode" value="sentence" /><span><span class="seg-long seg-mid">Phrase</span><span class="seg-short seg-mid-short" aria-hidden="true">Phr.</span></span></label>
-      <label><input type="radio" name="hover-mode" value="paragraph" /><span><span class="seg-long">Paragraphe</span><span class="seg-short" aria-hidden="true">¶</span></span></label>
-      <label><input type="radio" name="hover-mode" value="selection" /><span><span class="seg-long">Sélection</span><span class="seg-short" aria-hidden="true">Sél.</span></span></label>
+      <label><input type="radio" name="hover-mode" value="sentence" aria-label="Phrase" /><span><span class="seg-long seg-mid">Phrase</span><span class="seg-short seg-mid-short" aria-hidden="true">Phr.</span></span></label>
+      <label><input type="radio" name="hover-mode" value="paragraph" aria-label="Paragraphe" /><span><span class="seg-long">Paragraphe</span><span class="seg-short" aria-hidden="true">¶</span></span></label>
+      <label><input type="radio" name="hover-mode" value="selection" aria-label="Sélection" /><span><span class="seg-long">Sélection</span><span class="seg-short" aria-hidden="true">Sél.</span></span></label>
     </fieldset>
 
     <div class="dock-group dock-zoom">
@@ -312,7 +315,7 @@
   </div>
 
   <!-- État des tâches longues : téléchargement du traducteur, OCR, traduction complète -->
-  <div id="engine-status" class="status-pill" role="status" aria-live="polite" hidden>
+  <div id="engine-status" class="status-pill" hidden>
     <div id="engine-progress-track" class="status-track"><div id="engine-progress-bar"></div></div>
     <span id="engine-status-text"></span>
     <button id="engine-status-close" class="status-close" type="button" aria-label="Fermer ce message" hidden>
@@ -321,7 +324,7 @@
   </div>
 
   <!-- La glose : la traduction, posée près du passage -->
-  <div id="translation-bubble" class="gloss" role="status" aria-live="polite" hidden>
+  <div id="translation-bubble" class="gloss" role="group" aria-label="Traduction" hidden>
     <span class="gloss-grip" aria-hidden="true"></span>
     <span class="gloss-caret" aria-hidden="true"></span>
     <p id="gloss-meta" class="gloss-meta"></p>
@@ -390,7 +393,7 @@
 
   <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 
-  <dialog id="confirm-dialog" class="dialog">
+  <dialog id="confirm-dialog" class="dialog" aria-labelledby="confirm-title">
     <form method="dialog">
       <h2 id="confirm-title"></h2>
       <p id="confirm-text"></p>
@@ -549,9 +552,9 @@
     </form>
   </dialog>
 
-  <dialog id="legal-dialog" class="dialog dialog-wide">
+  <dialog id="legal-dialog" class="dialog dialog-wide" aria-labelledby="legal-title">
     <form method="dialog">
-      <h2>Mentions et crédits</h2>
+      <h2 id="legal-title">Mentions et crédits</h2>
       <div class="legal">
         <h3>Auteur</h3>
         <p>Lectio est conçu et développé par <strong>Mamadou Djouldé DIALLO</strong>.</p>
@@ -591,9 +594,9 @@
     </form>
   </dialog>
 
-  <dialog id="shortcuts-dialog" class="dialog dialog-wide">
+  <dialog id="shortcuts-dialog" class="dialog dialog-wide" aria-labelledby="shortcuts-title">
     <form method="dialog">
-      <h2>Raccourcis clavier</h2>
+      <h2 id="shortcuts-title">Raccourcis clavier</h2>
       <dl class="shortcuts">
         <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Page précédente / suivante</dd></div>
         <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></dt><dd>Mot · phrase · paragraphe · sélection</dd></div>
@@ -605,6 +608,7 @@
         <div><dt><kbd>O</kbd></dt><dd>Ouvrir un PDF</dd></div>
         <div><dt><kbd>B</kbd> <kbd>C</kbd> <kbd>,</kbd></dt><dd>Bibliothèque · carnet · réglages</dd></div>
         <div><dt><kbd>Tab</kbd> puis <kbd>←</kbd> <kbd>→</kbd></dt><dd>Parcourir les mots au clavier, <kbd>Entrée</kbd> pour traduire</dd></div>
+        <div><dt><kbd>F2</kbd></dt><dd>Corriger un mot mal lu (page scannée)</dd></div>
         <div><dt><kbd>Échap</kbd></dt><dd>Fermer la glose ou le tiroir</dd></div>
       </dl>
       <div class="dialog-actions">
@@ -614,11 +618,9 @@
   </dialog>
 
   <!-- Motion (animations à ressort) — copie locale, voir vendor/ -->
-  <script src="vendor/motion.js"></script>
+  <script defer src="vendor/motion.js"></script>
   <!-- pdf.js 3.11.174 (Mozilla, open source) — copie locale, identique au paquet npm -->
-  <script src="vendor/pdf.min.js"></script>
-  <!-- Tesseract.js 7.0.0 (OCR, open source) — copie locale ; utilisé sur les pages sans texte natif -->
-  <script src="vendor/tesseract.min.js"></script>
+  <script defer src="vendor/pdf.min.js"></script>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

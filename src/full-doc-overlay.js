@@ -18,7 +18,7 @@
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { loadEngine, friendlyTranslationError } from "./translate.js";
-import { translateParagraph, keepReason, paragraphRanges, plainText, MARK_RE } from "./protect.js";
+import { translateParagraphs, keepReason, paragraphRanges, plainText, MARK_RE } from "./protect.js";
 import { saveSetting, getSetting } from "./db.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
 import { toast } from "./toast.js";
@@ -153,16 +153,19 @@ async function applyFullPageOverlay(num) {
 
     const translated = [];
     statusTimer = setTimeout(() => showStatusBar(`Traduction de la page ${num}…`, 0), 600);
-    for (let i = 0; i < paragraphs.length; i += 1) {
-      if (!stillWanted()) {
-        return; // désactivé, page libérée ou langue changée : on s'arrête proprement
-      }
-      const text = await trackStep(`traduction de la page ${num}`, translateParagraph(paragraphs[i], sourceLang, targetLang, { onEngineNeeded }));
-      translated.push(text);
-      if (!dom.engineStatus.hidden) showStatusBar(`Traduction de la page ${num}…`, ((i + 1) / paragraphs.length) * 100);
-      // Chaque paragraphe s'écrit dès qu'il est prêt.
-      if (stillWanted() && text != null) drawParagraph(pState, page, i, text, true);
-    }
+    await trackStep(
+      `traduction de la page ${num}`,
+      translateParagraphs(paragraphs, sourceLang, targetLang, {
+        onEngineNeeded,
+        wanted: stillWanted, // désactivé, page libérée ou langue changée : on s'arrête proprement
+        // Chaque paragraphe s'écrit dès qu'il est prêt.
+        onEach: (text, i) => {
+          translated.push(text);
+          if (!dom.engineStatus.hidden) showStatusBar(`Traduction de la page ${num}…`, ((i + 1) / paragraphs.length) * 100);
+          if (text != null) drawParagraph(pState, page, i, text, true);
+        },
+      })
+    );
     clearTimeout(statusTimer);
     if (!stillWanted()) return;
     pState.translated = translated;
@@ -285,10 +288,7 @@ async function prefetchAhead(fromPage) {
       const page = await doc.getPage(num);
       const textContent = await page.getTextContent();
       const model = buildPageModel(textContent, page.getViewport({ scale: 1 }), sourceLang, null);
-      for (const paragraph of model) {
-        if (!wanted()) return;
-        await translateParagraph(paragraph, sourceLang, targetLang);
-      }
+      if (!(await translateParagraphs(model, sourceLang, targetLang, { wanted }))) return;
       prefetched.add(key);
     } catch (err) {
       console.warn(`Préparation de la page ${num} interrompue :`, err);

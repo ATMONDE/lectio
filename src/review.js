@@ -165,6 +165,7 @@ function finish(all) {
   moreBtn.textContent = stillDue > 0 ? "Continuer" : "Réviser quand même";
   moreBtn.dataset.everything = stillDue > 0 ? "" : "1";
   moreBtn.hidden = !all.length;
+  doneEl.querySelector('form button').focus({ preventScroll: true });
   animate(doneEl, { opacity: [0, 1], y: [10, 0] }, { duration: 0.3 });
 }
 
@@ -192,8 +193,16 @@ dialog.addEventListener("keydown", (event) => {
   } else if (card.classList.contains("is-revealed") && (event.key === "1" || event.key === "ArrowLeft")) answer(false);
   else if (card.classList.contains("is-revealed") && (event.key === "2" || event.key === "ArrowRight")) answer(true);
 });
+// Le bouton d'origine était dans un tiroir refermé depuis : on revient au
+// bouton qui ouvre ce tiroir.
+function restoreFocus() {
+  const home = document.getElementById("review-home-btn");
+  const target = document.body.dataset.view === "home" ? home : document.getElementById("highlights-btn");
+  if (document.activeElement === document.body && target?.offsetParent) target.focus({ preventScroll: true });
+}
 dialog.addEventListener("close", () => {
   window.speechSynthesis?.cancel();
   current = null;
   onClose?.();
+  restoreFocus();
 });

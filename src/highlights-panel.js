@@ -65,7 +65,8 @@ export async function renderHighlightsPanel() {
       closeSidePanel();
       await goToPage(highlight.page);
     });
-    item.querySelector('[data-action="delete"]').addEventListener("click", async () => {
+    item.querySelector('[data-action="delete"]').addEventListener("click", async (event) => {
+      const position = [...dom.sidePanelBody.querySelectorAll('[data-action="delete"]')].indexOf(event.currentTarget);
       await deleteHighlight(highlight.id);
       document.dispatchEvent(new CustomEvent("lectio:highlights-changed"));
       // Suppression réversible : pas de boîte de confirmation pour un geste aussi courant.
@@ -77,7 +78,9 @@ export async function renderHighlightsPanel() {
           if (!dom.sidePanel.hidden) renderHighlightsPanel();
         },
       });
-      renderHighlightsPanel();
+      await renderHighlightsPanel();
+      const left = dom.sidePanelBody.querySelectorAll('[data-action="delete"]');
+      (left[Math.min(position, left.length - 1)] || dom.sidePanelClose).focus({ preventScroll: true });
     });
     const note = item.querySelector(".highlight-note");
     note.addEventListener("change", async () => {

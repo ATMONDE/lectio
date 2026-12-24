@@ -322,6 +322,25 @@ Nouveau module **`src/protect.js`** :
 
 `CACHE_VERSION` : `lectio-shell-v27`.
 
+## Vitesse et accessibilité — le 24/12/2026
+
+Mesures (téléphone émulé, processeur ralenti 4 fois, PDF de 200 pages) :
+
+| | Avant | Après |
+|---|---|---|
+| Tourner la page | 190 ms | ≈ 45 ms |
+| Défilement continu | 3 images/s | 30 images/s |
+| Première recherche / suivantes | 3,3 s / 0,85 s | 0,9 s / 0,25 s |
+| « Tout traduire », par page | ≈ 4 s | ≈ 2 s |
+| Réouverture du site (réseau à 400 ms) | 3,9 s | ≈ 0,35 s |
+
+- **Le service worker effaçait les modèles de traduction à chaque mise à jour du site** (il supprimait tous les caches sauf le sien) : il ne touche plus qu'aux `lectio-shell-*`.
+- Fichiers du site servis depuis l'appareil d'abord. **Chaque publication doit changer `CACHE_VERSION`** : la mise en ligne y ajoute le numéro du commit (`mise-en-ligne.yml`, étape « Numéroter la version »). Moteur (2 Mo) gardé au premier usage dans `lectio-engine-v1`.
+- Traduction par lots de 8 phrases (`pump`), paragraphes lancés en avance (`translateParagraphs`) ; page suivante dessinée d'avance (`schedulePreload`, sauf iPhone et mode économe) ; worker pdf.js démarré sur l'accueil ; Tesseract chargé au premier scan ; pages en attente non animées et `content-visibility`.
+- Accessibilité : bulle à côté du mot quand l'écran est couché ; annonces regroupées (`announce`) ; modes nommés ; focus rendu à la fermeture ; fond inerte derrière le tiroir ; Tab du mot vers sa bulle ; F2 pour corriger un mot mal lu ; cibles d'au moins 40 px au doigt ; « réduire les animations » respecté par le défilement.
+
+`CACHE_VERSION` : `lectio-shell-v29`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

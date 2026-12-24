@@ -9,10 +9,11 @@
 // traduites, elles aussi, par le même moteur que « Tout traduire ».
 //
 // Les pages se préparent une à une, en avance sur la lecture.
+import { scrollMode } from "./fx.js";
 import { state } from "./state.js";
 import { dom } from "./dom.js";
 import { LANGUAGES, loadEngine, friendlyTranslationError } from "./translate.js";
-import { translateParagraph, keepReason, paragraphRanges, plainText } from "./protect.js";
+import { translateParagraph, translateParagraphs, keepReason, paragraphRanges, plainText } from "./protect.js";
 import { drawPage, modelOfPage } from "./page-model.js";
 import { findImageRegions } from "./text-layer.js";
 import { formulaChips, splitMarked, chipOf, pageGeometry, ensureFonts, composeParagraph, paintParagraph } from "./full-doc-overlay.js";
@@ -209,10 +210,13 @@ async function buildPage(own, sheet) {
 }
 
 async function translateBlocks(own, sheet) {
-  for (const block of sheet.blocks) {
-    if (own !== session || !wantsTranslation()) return;
-    if (block.type === "text" && block.translation == null) await translateBlock(own, block);
-  }
+  const todo = sheet.blocks.filter((block) => block.type === "text" && block.translation == null);
+  const complete = await translateParagraphs(todo.map((block) => block.paragraph), own.from, own.to, {
+    onEngineNeeded: () => prepareEngine(own),
+    wanted: () => own === session && wantsTranslation(),
+    onEach: (text, i) => showTranslation(own, sheet, todo[i], text),
+  });
+  if (!complete) return;
   sheet.translated = true;
   hideStatus();
 }
@@ -220,8 +224,11 @@ async function translateBlocks(own, sheet) {
 async function translateBlock(own, block) {
   const text = await translateParagraph(block.paragraph, own.from, own.to, { onEngineNeeded: () => prepareEngine(own) });
   if (own !== session) return;
+  showTranslation(own, own.pages.get(Number(block.el?.closest(".lis-page")?.dataset.page)), block, text);
+}
+
+function showTranslation(own, sheet, block, text) {
   block.translation = text ?? markedOriginal(block.paragraph);
-  const sheet = own.pages.get(Number(block.el?.closest(".lis-page")?.dataset.page));
   if (sheet) place(sheet, () => fillText(own, block));
 }
 
@@ -782,7 +789,7 @@ async function startListening() {
         const rect = block.el.getBoundingClientRect();
         const frame = scroller.getBoundingClientRect();
         if (rect.top < frame.top + 20 || rect.bottom > frame.bottom - 90) {
-          scroller.scrollBy({ top: rect.top - frame.top - frame.height * 0.25, behavior: "smooth" });
+          scroller.scrollBy({ top: rect.top - frame.top - frame.height * 0.25, behavior: scrollMode() });
         }
         for (const part of speechParts(plainText(text || "", block.paragraph))) {
           if (!alive()) return;

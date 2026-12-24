@@ -1,5 +1,6 @@
 // Colonne de miniatures : toutes les pages du document, rendues à la
 // demande (seulement quand elles approchent de la zone visible).
+import { scrollMode } from "./fx.js";
 import { freeCanvas } from "./device.js";
 import { dom } from "./dom.js";
 import { state } from "./state.js";
@@ -118,12 +119,12 @@ export function highlightActiveThumbnail(num) {
   if (vertical) {
     const top = active.offsetTop - rail.offsetTop;
     if (top < rail.scrollTop || top + active.offsetHeight > rail.scrollTop + rail.clientHeight) {
-      rail.scrollTo({ top: top - rail.clientHeight / 2 + active.offsetHeight / 2, behavior: "smooth" });
+      rail.scrollTo({ top: top - rail.clientHeight / 2 + active.offsetHeight / 2, behavior: scrollMode() });
     }
   } else {
     const left = active.offsetLeft - rail.offsetLeft;
     if (left < rail.scrollLeft || left + active.offsetWidth > rail.scrollLeft + rail.clientWidth) {
-      rail.scrollTo({ left: left - rail.clientWidth / 2 + active.offsetWidth / 2, behavior: "smooth" });
+      rail.scrollTo({ left: left - rail.clientWidth / 2 + active.offsetWidth / 2, behavior: scrollMode() });
     }
   }
 }

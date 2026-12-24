@@ -13,7 +13,7 @@ import { releasePage } from "./pdf-viewer.js";
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { drawPage, modelOfPage } from "./page-model.js";
-import { translateParagraph } from "./protect.js";
+import { translateParagraphs } from "./protect.js";
 import { LANGUAGES, loadEngine, friendlyTranslationError } from "./translate.js";
 import { composeParagraph, paintParagraph, pageGeometry, ensureFonts } from "./full-doc-overlay.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
@@ -231,12 +231,11 @@ async function exportPage(doc, num, sourceLang, targetLang, writer, { bilingual 
     // On compose TOUT avant de peindre : les couleurs sont relevées sur la
     // page d'origine, pas sur une page déjà partiellement recouverte.
     const all = [];
-    for (let i = 0; i < model.length; i += 1) {
-      if (cancelled) return;
-      // `null` : paragraphe laissé tel quel (formule, code, chiffres…).
-      const text = known ? known[i] : await translateParagraph(model[i], sourceLang, targetLang, { onEngineNeeded });
-      if (text != null) all.push(composeParagraph(pseudo, geometry, i, text));
-    }
+    // `null` : paragraphe laissé tel quel (formule, code, chiffres…).
+    const onEach = (text, i) => text != null && all.push(composeParagraph(pseudo, geometry, i, text));
+    if (known) known.forEach(onEach);
+    else await translateParagraphs(model, sourceLang, targetLang, { onEngineNeeded, onEach, wanted: () => !cancelled, ahead: 5 });
+    if (cancelled) return;
     all.forEach((ops) => {
       paintParagraph(ctx, ops);
       textOps.push(...ops.filter((op) => op.text).map((op) => ({ ...op, text: op.plain ?? op.text })));

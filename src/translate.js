@@ -30,6 +30,7 @@ export const LANGUAGES = {
 const MODEL_CACHE = "lectio-models-v2";
 const OLD_MODEL_CACHES = ["lectio-models-v1"]; // modèles gardés sur l'appareil (hors connexion)
 const MEMO_MAX = 6000;
+const MAX_TOGETHER = 8; // phrases traduites d'un même calcul
 const JOB_TIMEOUT_MS = 90_000;
 
 const readyPairs = new Set(); // « fr-en »… : modèles chargés dans le moteur
@@ -171,7 +172,7 @@ class LectioBacking extends TranslatorBacking {
 let translator = null;
 function getTranslator() {
   if (!translator) {
-    const options = { pivotLanguage: "en", downloadTimeout: 0, workers: 1, batchSize: 4 };
+    const options = { pivotLanguage: "en", downloadTimeout: 0, workers: 1, batchSize: MAX_TOGETHER };
     translator = new BatchTranslator(
       {
         ...options,
@@ -217,11 +218,19 @@ async function pump() {
   if (busy) return;
   busy = true;
   while (queue.length) {
-    const job = queue.shift();
+    // Une demande de l'utilisateur passe seule et d'abord ; le travail de
+    // fond part par lots, que le moteur traduit d'un seul calcul (≈ 2 fois
+    // plus rapide sur une page entière, même texte).
+    const jobs = [queue.shift()];
+    while (!jobs[0].channel && queue.length && !queue[0].channel && jobs.length < MAX_TOGETHER) jobs.push(queue.shift());
+    const settle = (job) =>
+      Promise.resolve()
+        .then(job.task)
+        .then(job.resolve, job.reject);
     try {
-      job.resolve(await useEngine("translator", () => withJobTimeout(Promise.resolve().then(job.task))));
+      await useEngine("translator", () => withJobTimeout(Promise.all(jobs.map(settle))));
     } catch (err) {
-      job.reject(err);
+      jobs.forEach((job) => job.reject(err)); // sans effet sur ceux déjà rendus
     }
   }
   busy = false;
@@ -352,6 +361,7 @@ export async function loadEngine(sourceLang, targetLang, onProgress) {
  *   remplacent (seule la dernière est calculée) et sont prioritaires.
  *   Une demande remplacée rejette avec une erreur `isSuperseded(err)`.
  */
+const engineLoads = new Map(); // paire → chargement en cours
 export async function translateText(text, sourceLang, targetLang, options = {}) {
   const route = resolveRoute(sourceLang, targetLang);
   if (route === null) throw unsupportedPairError(sourceLang, targetLang);
@@ -366,7 +376,14 @@ export async function translateText(text, sourceLang, targetLang, options = {}) 
 
   // `onEngineNeeded` : appelé seulement s'il faut vraiment le moteur — c'est
   // là que l'appelant le charge en affichant sa progression.
-  if (options.onEngineNeeded && !isEngineReady(sourceLang, targetLang)) await options.onEngineNeeded();
+  if (options.onEngineNeeded && !isEngineReady(sourceLang, targetLang)) {
+    // Plusieurs phrases demandées ensemble : un seul chargement.
+    const pair = `${sourceLang}:${targetLang}`;
+    if (!engineLoads.has(pair)) {
+      engineLoads.set(pair, Promise.resolve(options.onEngineNeeded()).finally(() => engineLoads.delete(pair)));
+    }
+    await engineLoads.get(pair);
+  }
   if (memo.has(key)) return memo.get(key);
 
   const translated = await run(() => translateRaw(text, sourceLang, targetLang), options.channel);
@@ -463,18 +480,20 @@ export async function translateLongText(text, sourceLang, targetLang, options = 
     // Numéros, symboles, ponctuation seule : rien à traduire.
     /\p{L}/u.test(sentence) ? (await translateText(sentence, sourceLang, targetLang, options)) || sentence : sentence;
 
-  const parts = [];
-  for (const group of groupForContext(sentences, sourceLang)) {
-    const solos = [];
-    for (const sentence of group) solos.push(await translateOne(sentence));
-    if (group.length === 1) {
-      parts.push(solos[0]);
-      continue;
-    }
+  const translateGroup = async (group) => {
+    if (group.length === 1) return translateOne(group[0]);
     const source = group.join(" ");
-    const joint = await translateText(source, sourceLang, targetLang, options);
-    parts.push(contextTranslationIsComplete(joint, solos, source) ? joint : solos.join(" "));
-  }
-  return parts.join(" ");
+    const [joint, ...solos] = await all([() => translateText(source, sourceLang, targetLang, options), ...group.map((s) => () => translateOne(s))]);
+    return contextTranslationIsComplete(joint, solos, source) ? joint : solos.join(" ");
+  };
+  // Travail de fond : tout est demandé d'un coup, le moteur groupe. Dans la
+  // bulle (canal), une demande remplace la précédente : l'une après l'autre.
+  const all = async (tasks) => {
+    if (!options.channel) return Promise.all(tasks.map((task) => task()));
+    const results = [];
+    for (const task of tasks) results.push(await task());
+    return results;
+  };
+  return (await all(groupForContext(sentences, sourceLang).map((group) => () => translateGroup(group)))).join(" ");
 }
 

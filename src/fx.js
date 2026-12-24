@@ -11,6 +11,12 @@ export function prefersReducedMotion() {
   return reducedMotion.matches;
 }
 
+/** Défilement piloté par le code : immédiat si les animations sont réduites
+ *  (la règle CSS seule n'arrête pas `behavior: "smooth"`). */
+export function scrollMode() {
+  return reducedMotion.matches ? "auto" : "smooth";
+}
+
 /** Ressort par défaut de Lectio : vif, presque sans rebond. */
 export function spring(stiffness = 460, damping = 34) {
   return { type: "spring", stiffness, damping };

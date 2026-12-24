@@ -1,5 +1,6 @@
 // Rechercher dans le document, et parcourir son sommaire (la table des
 // matières intégrée au PDF, quand il en a une).
+import { scrollMode } from "./fx.js";
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { icon } from "./utils.js";
@@ -9,6 +10,7 @@ import { closeSidePanel } from "./side-panel.js";
 
 const MAX_RESULTS = 300;
 const CONTEXT_CHARS = 48;
+const READ_AHEAD = 12; // pages lues en avance pendant une recherche
 const pageTextCache = new WeakMap(); // pdfDoc -> Map(numéro de page -> texte)
 let lastQuery = "";
 let searchRun = 0;
@@ -17,9 +19,17 @@ let searchRun = 0;
 // On garde la correspondance des positions pour pouvoir surligner le texte
 // d'origine dans l'extrait affiché.
 function fold(text) {
+  // Texte sans accent (l'essentiel d'un document anglais) : rien à décomposer,
+  // les positions sont les mêmes.
+  if (/^[\x00-\x7f]*$/.test(text)) return { folded: text.toLowerCase(), map: null };
   let folded = "";
   const map = [];
   for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) < 128) {
+      folded += text[i].toLowerCase();
+      map.push(i);
+      continue;
+    }
     const base = text[i].normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase();
     for (const char of base) {
       folded += char;
@@ -29,27 +39,36 @@ function fold(text) {
   return { folded, map };
 }
 
-async function pageText(doc, num) {
+// Texte d'une page, prêt à chercher : { text, folded, map }. La demande est
+// gardée telle quelle (promesse), pour lire plusieurs pages en avance sans
+// jamais lire la même deux fois.
+const EMPTY = { text: "", folded: "", map: null };
+function pageText(doc, num) {
   if (!pageTextCache.has(doc)) pageTextCache.set(doc, new Map());
   const cache = pageTextCache.get(doc);
-  if (!cache.has(num)) {
-    const live = state.pageState.get(num);
-    let text = "";
-    try {
-      const content = await (await doc.getPage(num)).getTextContent();
-      text = content.items.map((item) => item.str + (item.hasEOL ? " " : "")).join("");
-    } catch {
-      // page illisible : simplement ignorée
-    }
-    // Page scannée : on cherche dans le texte reconnu, s'il l'a déjà été.
-    if (!text.trim() && live?.paragraphs?.length) text = live.paragraphs.map((p) => p.text).join(" ");
-    text = text.replace(/\s+/g, " ");
-    // Une page scannée pas encore lue n'est pas retenue comme vide : elle
-    // sera cherchée de nouveau quand sa reconnaissance aura eu lieu.
-    if (!text.trim()) return "";
-    cache.set(num, text);
-  }
+  if (!cache.has(num)) cache.set(num, readPageText(doc, num, cache));
   return cache.get(num);
+}
+
+async function readPageText(doc, num, cache) {
+  const live = state.pageState.get(num);
+  let text = "";
+  try {
+    const content = await (await doc.getPage(num)).getTextContent();
+    text = content.items.map((item) => item.str + (item.hasEOL ? " " : "")).join("");
+  } catch {
+    // page illisible : simplement ignorée
+  }
+  // Page scannée : on cherche dans le texte reconnu, s'il l'a déjà été.
+  if (!text.trim() && live?.paragraphs?.length) text = live.paragraphs.map((p) => p.text).join(" ");
+  text = text.replace(/\s+/g, " ");
+  // Une page scannée pas encore lue n'est pas retenue comme vide : elle
+  // sera cherchée de nouveau quand sa reconnaissance aura eu lieu.
+  if (!text.trim()) {
+    cache.delete(num);
+    return EMPTY;
+  }
+  return { text, ...fold(text) };
 }
 
 export async function renderSearchPanel() {
@@ -112,15 +131,15 @@ async function runSearch(rawQuery, status, results) {
   let pagesWithHits = 0;
 
   for (let num = 1; num <= doc.numPages; num += 1) {
-    const text = await pageText(doc, num);
+    for (let next = num + 1; next <= Math.min(doc.numPages, num + READ_AHEAD); next += 1) pageText(doc, next);
+    const { text, folded, map } = await pageText(doc, num);
     if (run !== searchRun || doc !== state.pdfDoc) return; // une autre recherche a pris la main
-    const { folded, map } = fold(text);
     let from = 0;
     let hitsOnPage = 0;
     let index;
     while ((index = folded.indexOf(needle, from)) !== -1 && count < MAX_RESULTS) {
-      const start = map[index];
-      const end = map[index + needle.length - 1] + 1;
+      const start = map ? map[index] : index;
+      const end = (map ? map[index + needle.length - 1] : index + needle.length - 1) + 1;
       results.appendChild(resultButton(num, text, start, end, query));
       count += 1;
       hitsOnPage += 1;
@@ -182,7 +201,7 @@ async function revealOnPage(num, query) {
       return;
     }
     spans.forEach((span) => span.classList.add("is-found"));
-    spans[0].scrollIntoView({ block: "center", behavior: "smooth" });
+    spans[0].scrollIntoView({ block: "center", behavior: scrollMode() });
     setTimeout(() => spans.forEach((span) => span.classList.remove("is-found")), 2600);
   };
   tryHighlight();

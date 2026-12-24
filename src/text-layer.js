@@ -801,7 +801,10 @@ function finishLayer(textLayerEl, model) {
   // Un seul arrêt de tabulation par page (puis ← → entre les mots) : avec
   // un arrêt par mot, il fallait des centaines de Tab pour traverser une page.
   const first = textLayerEl.querySelector(".text-block");
-  if (first) first.tabIndex = 0;
+  if (first) {
+    first.tabIndex = 0;
+    first.setAttribute("role", "button");
+  }
   bindTextLayer(textLayerEl);
   // Prévient les modules qui décorent la page (passages gardés du carnet).
   textLayerEl.dispatchEvent(new CustomEvent("lectio:textlayer", { bubbles: true }));
@@ -839,7 +842,10 @@ function bindTextLayer(textLayerEl) {
   textLayerEl.addEventListener("keydown", (event) => {
     const span = wordOf(event);
     if (!span) return;
-    if (event.key === "Enter" || event.key === " ") {
+    if (event.key === "F2" && span._ocrWord) {
+      event.preventDefault();
+      startWordCorrection(span);
+    } else if (event.key === "Enter" || event.key === " ") {
       if (state.currentMode === "selection") return;
       event.preventDefault();
       onWordActivate(span);
@@ -852,7 +858,9 @@ function bindTextLayer(textLayerEl) {
       event.preventDefault();
       event.stopPropagation(); // ← → ne doivent pas aussi tourner la page
       span.tabIndex = -1;
+      span.removeAttribute("role");
       target.tabIndex = 0;
+      target.setAttribute("role", "button"); // « Entrée » traduit le mot
       target.focus();
     }
   });

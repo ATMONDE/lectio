@@ -3,6 +3,7 @@
 import { dom } from "./dom.js";
 import { LANGUAGES } from "./translate.js";
 import { animate, spring } from "./fx.js";
+import { announce } from "./utils.js";
 
 // `dismissible` : affiche la croix sur une tâche longue qu'on peut annuler.
 // Plusieurs tâches partagent la pastille (téléchargement, lecture d'une page,
@@ -21,6 +22,7 @@ export function showStatusBar(message, progress = null, isError = false, dismiss
     dom.engineProgressBar.style.width = `${Math.min(100, Math.max(0, progress))}%`;
   }
   dom.engineStatusText.textContent = message;
+  announce(message);
   if (wasHidden) animate(dom.engineStatus, { opacity: [0, 1], y: [12, 0] }, spring(480, 34));
   return shownId;
 }
