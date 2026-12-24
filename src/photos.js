@@ -6,7 +6,7 @@ import { budget, freeCanvas } from "./device.js";
 export const isPhoto = (file) => /^image\/(?!svg)/u.test(file.type) || /\.(?:jpe?g|png|webp|heic|heif|avif)$/iu.test(file.name);
 const PAGE_WIDTH_PT = 595; // largeur d'une page A4
 
-async function decode(file) {
+export async function decode(file) {
   try {
     return await createImageBitmap(file, { imageOrientation: "from-image" });
   } catch {

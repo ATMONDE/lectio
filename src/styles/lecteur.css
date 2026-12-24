@@ -1,0 +1,499 @@
+/* ─── 7. Le lecteur ─────────────────────────────────────────────────── */
+.viewer {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  padding: 24px clamp(8px, 2.4vw, 28px) 140px;
+}
+
+.thumbnail-rail {
+  position: sticky;
+  top: calc(var(--topbar-h) + 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 124px;
+  max-height: calc(100dvh - var(--topbar-h) - 40px);
+  padding: 4px 10px 12px 4px;
+  overflow-y: auto;
+  flex-shrink: 0;
+  scrollbar-width: thin;
+}
+.thumb-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 5px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  transition: background-color 0.15s;
+}
+.thumb-item:hover {
+  background: var(--accent-wash);
+}
+.thumb-canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 0.72;
+  border-radius: 2px;
+  background: var(--page);
+  box-shadow: var(--shadow-1);
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: outline-color 0.15s;
+}
+.thumb-item span {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.thumb-item.thumb-active .thumb-canvas {
+  outline-color: var(--accent);
+}
+.thumb-item.thumb-active span {
+  color: var(--accent-strong);
+  font-weight: 500;
+}
+
+.pages-scroll {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  overflow-x: auto;
+  /* Laisse respirer l'ombre des pages malgré overflow-x. */
+  padding: 4px 4px 40px;
+  margin: -4px -4px -40px;
+}
+
+.page-wrapper {
+  position: relative;
+  flex-shrink: 0;
+  margin-inline: auto;
+  border-radius: 2px;
+  background: var(--page);
+  box-shadow: var(--shadow-page);
+  scroll-margin-top: calc(var(--topbar-h) + 16px);
+}
+/* Défilement continu : le navigateur ignore les pages loin de l'écran. (Pas
+   d'animation non plus sur les pages en attente : 2 800 barres animées
+   faisaient tomber un document de 200 pages à 3 images par seconde.) */
+.page-wrapper:has(> .page-skeleton) {
+  content-visibility: auto;
+}
+/* Page suivante, dessinée d'avance hors de la vue. */
+.page-preload {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.page-ink {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.pdf-canvas {
+  display: block;
+  border-radius: 2px;
+}
+
+/* « Teinter les pages » : le PDF épouse le thème au lieu d'éblouir. */
+:root[data-theme="sepia"][data-tint="on"] .page-ink,
+:root[data-theme="sepia"][data-tint="on"] .thumb-canvas {
+  filter: sepia(0.42) brightness(0.97);
+}
+:root[data-theme="night"][data-tint="on"] .page-ink,
+:root[data-theme="night"][data-tint="on"] .thumb-canvas {
+  filter: invert(0.88) hue-rotate(180deg);
+}
+
+/* Page en attente : quelques lignes fantômes plutôt qu'un sablier. */
+.page-skeleton {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2.6%;
+  padding: 12% 11%;
+  overflow: hidden;
+}
+.page-skeleton i {
+  display: block;
+  height: 1.4%;
+  min-height: 5px;
+  border-radius: 99px;
+  background: color-mix(in oklab, var(--text) 9%, transparent);
+}
+.page-skeleton i:nth-child(1) { width: 46%; height: 2.6%; margin-bottom: 4%; }
+.page-skeleton i:nth-child(4n) { width: 72%; }
+.page-skeleton i:nth-child(5n) { width: 88%; margin-bottom: 3%; }
+.page-skeleton-num {
+  position: absolute;
+  right: 5%;
+  bottom: 3.5%;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.page-error {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: var(--danger);
+  font-size: 14px;
+  text-align: center;
+}
+
+/* Couche de traduction complète (sur-couche non destructive) */
+.overlay-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.overlay-line {
+  position: absolute;
+  transition: opacity 0.18s var(--ease-out);
+}
+/* Appui long sur un paragraphe (ou Alt maintenue) : l'original reparaît. */
+.overlay-line.is-peeking,
+.peek-all .overlay-line {
+  opacity: 0;
+}
+/* Le cache apparaît d'un coup (jamais d'ancien et de nouveau texte mêlés) ;
+   seule la traduction s'écrit de gauche à droite. */
+/* Lignes serrées : tous les textes passent au-dessus de tous les caches, pour
+   que la ligne suivante ne rogne pas le bas des g, p, q. */
+.overlay-layer {
+  isolation: isolate;
+}
+.overlay-line > span {
+  position: absolute;
+  z-index: 1;
+  white-space: nowrap;
+  transform-origin: left center;
+  animation: ink-in 0.45s var(--ease-out) backwards;
+  animation-delay: inherit;
+}
+/* En attente de traduction : un reflet passe sur le texte d'origine. */
+.overlay-line.is-pending {
+  background: linear-gradient(100deg, transparent 20%, var(--lit) 50%, transparent 80%) 0 0 / 220% 100%;
+  animation: sweep 1.3s linear infinite;
+}
+
+/* Couche de mots : invisibles, alignés sur le rendu, ils portent
+   le survol, le tap, le clavier et la sélection. */
+.text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+}
+.text-block {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: pointer;
+  border-radius: 2px;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.text-block::selection {
+  background: color-mix(in oklab, var(--accent) 32%, transparent);
+  color: transparent;
+}
+.text-block.is-lit {
+  background: var(--lit);
+}
+/* Un écran tactile garde le « survol » du dernier mot touché. */
+@media (hover: hover) {
+  .text-layer:not(.selection-mode) .text-block:hover {
+    background: var(--lit);
+  }
+}
+/* Comble l'espace entre deux mots d'un même passage surligné. */
+.text-block.is-lit::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 100%;
+  width: var(--gap, 0px);
+  height: 100%;
+  background: var(--lit);
+}
+.text-block:focus-visible {
+  background: var(--lit);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.text-layer.selection-mode .text-block {
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: auto;
+}
+/* Passage gardé dans le carnet : un trait fin sous les mots, à sa place
+   dans la page. (Masqué sous la traduction complète : il soulignerait des
+   mots d'une autre langue.) */
+.text-block.is-kept {
+  /* Sous la ligne de base (la boîte d'un mot s'arrête à la ligne de base). */
+  box-shadow: 0 3px 0 -1px color-mix(in oklab, var(--accent) 60%, transparent);
+}
+.text-block.is-kept:not(.is-kept-end)::before {
+  content: "";
+  position: absolute;
+  bottom: -3px;
+  left: calc(100% - 1px);
+  width: calc(var(--gap, 0px) + 2px);
+  height: 2px;
+  background: color-mix(in oklab, var(--accent) 60%, transparent);
+}
+body.fulldoc-on .text-block.is-kept,
+body.fulldoc-on .text-block.is-kept::before {
+  box-shadow: none;
+  background: none;
+}
+.specimen-end {
+  white-space: nowrap;
+}
+.text-block-uncertain {
+  border-bottom: 2px dotted var(--accent);
+}
+.word-correction-input {
+  position: absolute;
+  z-index: 3;
+  padding: 0 2px;
+  border: 1.5px solid var(--accent);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--sans);
+  box-shadow: var(--shadow-1);
+}
+
+/* ─── 8. La réglette (dock) ─────────────────────────────────────────── */
+.dock {
+  position: fixed;
+  /* Centré sans transform : les animations (Motion) pilotent transform. */
+  left: 0;
+  right: 0;
+  width: max-content;
+  margin-inline: auto;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 16px);
+  padding: 6px;
+  border: 1px solid var(--rule);
+  border-radius: 18px;
+  background: color-mix(in oklab, var(--surface) 92%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.5);
+  backdrop-filter: blur(16px) saturate(1.5);
+  box-shadow: var(--shadow-2);
+}
+.dock-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.dock-group + .dock-group,
+.dock-modes + .dock-group,
+.dock-group + .dock-modes {
+  margin-left: 4px;
+}
+.dock-zoom,
+.dock-view {
+  padding-left: 8px;
+  border-left: 1px solid var(--rule);
+}
+
+.page-field {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 0 4px;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+#page-input {
+  width: 4.2ch;
+  min-height: 30px;
+  padding: 0 2px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: color-mix(in oklab, var(--text) 6%, transparent);
+  font-weight: 500;
+  text-align: center;
+  box-sizing: content-box;
+}
+#page-input:hover,
+#page-input:focus {
+  border-color: var(--accent);
+  background: var(--page);
+  outline: none;
+}
+.page-total {
+  color: var(--text-muted);
+}
+
+.zoom-value {
+  min-width: 52px;
+  min-height: 30px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.zoom-value:hover {
+  background: var(--accent-wash);
+  color: var(--text);
+}
+
+/* Sélecteur segmenté (modes, thème…) : un curseur glisse sous le choix. */
+.segmented {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--text) 7%, transparent);
+}
+.segmented label {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  cursor: pointer;
+}
+.segmented input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.segmented label > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  transition: color 0.2s;
+}
+.segmented input:checked + span {
+  color: var(--accent-strong);
+}
+.segmented label:hover > span {
+  color: var(--text);
+}
+.segmented input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.seg-thumb {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  height: calc(100% - 6px);
+  width: 0;
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+.seg-thumb.is-placed {
+  transition: transform 0.38s cubic-bezier(0.3, 1.35, 0.5, 1), width 0.3s var(--ease-out);
+}
+:root[data-theme="night"] .seg-thumb {
+  background: color-mix(in oklab, var(--text) 14%, var(--surface));
+}
+.seg-short {
+  display: none;
+}
+
+/* ─── 9. Pastille d'état ────────────────────────────────────────────── */
+.status-pill {
+  position: fixed;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 62px);
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 9px 14px;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--desk);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: var(--shadow-2);
+}
+body[data-view="home"] .status-pill {
+  bottom: max(20px, env(safe-area-inset-bottom));
+}
+.status-track {
+  width: 64px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: color-mix(in oklab, var(--desk) 25%, transparent);
+  flex-shrink: 0;
+}
+#engine-progress-bar {
+  width: 0%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--desk);
+  transition: width 0.25s ease;
+}
+.status-pill.status-error {
+  background: var(--danger);
+  color: var(--on-accent);
+  border-radius: var(--radius-l);
+}
+.status-pill.status-error .status-track {
+  display: none;
+}
+.status-pill.status-error #engine-status-text::before {
+  content: "⚠ ";
+}
+.status-close {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-right: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  flex-shrink: 0;
+}
+.status-close .icon {
+  width: 14px;
+  height: 14px;
+}

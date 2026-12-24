@@ -1,0 +1,31 @@
+/* ─── 13. Animations ────────────────────────────────────────────────── */
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes breathe {
+  50% { opacity: 0.45; }
+}
+@keyframes dots {
+  0% { content: ""; }
+  25% { content: "."; }
+  50% { content: ".."; }
+  75% { content: "..."; }
+}
+@keyframes nudge {
+  0%, 100% { transform: none; }
+  50% { transform: translate(-3px, -3px); }
+}
+@keyframes bob {
+  50% { transform: translateY(-6px) rotate(-4deg); }
+}
+@keyframes ink-in {
+  from { opacity: 0; clip-path: inset(-20% 100% -20% 0); }
+  to { opacity: 1; clip-path: inset(-20% 0 -20% 0); }
+}
+@keyframes sweep {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.97); }
+}

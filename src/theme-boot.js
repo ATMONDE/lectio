@@ -13,7 +13,7 @@
     theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "paper";
   }
   root.dataset.theme = theme;
-  root.dataset.ink = prefs.ink || "bordeaux";
+  root.dataset.ink = !prefs.ink || prefs.ink === "bordeaux" || prefs.ink === "indigo" ? "onde" : prefs.ink;
   // Déjà venu : l'accueil s'ouvre directement sur ses documents.
   try {
     if (localStorage.getItem("lectio:has-docs")) root.dataset.returning = "on";

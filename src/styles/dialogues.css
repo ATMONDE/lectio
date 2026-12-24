@@ -1,0 +1,268 @@
+/* ─── 12. Dépôt de fichier, toasts, dialogues ───────────────────────── */
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: color-mix(in oklab, var(--desk) 88%, transparent);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.drop-frame {
+  display: grid;
+  place-items: center;
+  gap: 18px;
+  width: min(520px, 100%);
+  aspect-ratio: 1.5;
+  border: 2px dashed var(--accent);
+  border-radius: 24px;
+  background: var(--accent-wash);
+  font-family: var(--serif);
+  font-size: 26px;
+  font-style: italic;
+  color: var(--accent-strong);
+  align-content: center;
+}
+.drop-mark {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 14px 14px 14px 4px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 46px;
+  animation: bob 1.4s ease-in-out infinite;
+}
+
+.toasts {
+  position: fixed;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 62px);
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  pointer-events: none;
+}
+body[data-view="home"] .toasts {
+  bottom: max(20px, env(safe-area-inset-bottom));
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--desk);
+  font-size: 13.5px;
+  font-weight: 500;
+  box-shadow: var(--shadow-2);
+  pointer-events: auto;
+}
+.toast.toast-error {
+  background: var(--danger);
+  color: var(--on-accent);
+}
+.toast button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.dialog {
+  width: min(420px, calc(100vw - 32px));
+  padding: 24px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-2);
+}
+.dialog-wide {
+  width: min(520px, calc(100vw - 32px));
+}
+.dialog::backdrop {
+  background: hsl(var(--shadow-color) / 0.45);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+.dialog[open] {
+  animation: pop-in 0.28s var(--ease-out);
+}
+.dialog h2 {
+  font-family: var(--serif);
+  font-size: 23px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.dialog p {
+  margin-top: 10px;
+  color: var(--text-muted);
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+/* ─── Export : choix de la mise en page, puis PDF prêt ─────────────── */
+.export-dialog {
+  width: min(460px, calc(100vw - 24px));
+}
+.choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 18px 0 0;
+  padding: 0;
+  border: 0;
+}
+.choice-list legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+.choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-m);
+  background: var(--page);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s;
+}
+.choice-compact {
+  padding: 9px 14px;
+}
+.choice > input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.choice:has(> input:checked) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.choice:has(> input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.choice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.choice-text strong {
+  font-size: 14px;
+}
+.choice-text small {
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.choice-range {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.choice-range input {
+  width: 64px;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-s, 6px);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+}
+/* Petites pages dessinées : une seule, ou une paire original / traduction. */
+.choice-art {
+  display: flex;
+  flex: none;
+  gap: 3px;
+  width: 44px;
+  justify-content: center;
+}
+.choice-art i {
+  width: 20px;
+  height: 27px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  background:
+    repeating-linear-gradient(to bottom, transparent 0 4px, var(--rule-strong) 4px 5px) 4px 5px / 12px 17px no-repeat,
+    var(--surface);
+}
+.choice-art-pair i:last-child,
+.choice-art-single i {
+  background:
+    repeating-linear-gradient(to bottom, transparent 0 4px, var(--accent) 4px 5px) 4px 5px / 12px 17px no-repeat,
+    var(--surface);
+}
+.export-note {
+  font-size: 12.5px;
+}
+.export-ready-mark {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.export-ready-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 18px;
+}
+.export-ready-actions .btn {
+  justify-content: center;
+  min-height: 44px;
+}
+@media (max-width: 480px) {
+  .export-dialog[open] {
+    margin: auto 0 0;
+    width: 100%;
+    max-width: 100%;
+    border-radius: var(--radius-l) var(--radius-l) 0 0;
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+  }
+}
+
+/* Formule recopiée de la page d'origine dans une ligne traduite : posée
+   sur la ligne de base sans agrandir la ligne. */
+.overlay-chip {
+  position: relative;
+  display: inline-block;
+  height: 0;
+  vertical-align: baseline;
+}
+.overlay-chip img {
+  position: absolute;
+  left: 0;
+  max-width: none;
+  pointer-events: none;
+}

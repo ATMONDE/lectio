@@ -1,24 +1,29 @@
 # Système de design de Lectio
 
-**L'idée** : un livre annoté. Du papier, une seule encre, et la traduction qui s'écrit dans la marge.
+**L'idée** : un livre annoté, dans la maison Atmonde. La page est **Nuit / Bleu onde / Blanc** ; le prune de Lectio ne reste que sur son icône (charte : dépôt `ATMONDE/atmonde`, `docs/marque/README.md`).
 
 ## Principes
 
 1. **L'icône avant le mot.** Pas de texte explicatif dans l'interface ; le nom et le raccourci viennent dans l'infobulle (`src/tips.js` : survol, clavier, appui long). Toute icône seule porte un `aria-label` et un `title`.
 2. **Le document avant l'interface.** On revient sur son livre ouvert, pas sur une présentation.
-3. **Une seule couleur d'accent**, choisie par l'utilisateur (`--ink-h`, `--ink-c`).
+3. **Une seule couleur d'accent**, le bleu onde, que le lecteur peut changer.
+4. **Aucune couleur hors de `src/design/tokens.css`.** `tests/design.test.js` le vérifie, avec les contrastes de chaque thème et de chaque encre.
 
 ## Fondations
 
 | | Jetons | Fichier |
 |---|---|---|
-| Couleurs | `--desk` bureau, `--surface`, `--page` papier, `--text`, `--text-muted`, `--rule`, `--accent`, `--danger` | `src/style.css` |
-| Espaces (base 4) | `--s1` 4 · `--s2` 8 · `--s3` 12 · `--s4` 16 · `--s5` 24 · `--s6` 32 · `--s7` 48 · `--s8` 72 | `src/design.css` |
-| Texte | `--t-micro` 11,5 · `--t-small` 13 · `--t-body` 14,5 · `--t-read` 16 · `--t-title` 24 · `--t-display` fluide | `src/design.css` |
-| Rayons | `--radius-s` 6 · `--radius-m` 10 · `--radius-l` 16 | `src/style.css` |
+| Couleurs | `--desk` bureau, `--surface`, `--page` papier, `--text`, `--text-muted`, `--rule`, `--accent` (aplats), `--accent-text` (écriture), `--danger`, `--ok` | `src/design/tokens.css` |
+| Espaces (base 4) | `--s1` 4 · `--s2` 8 · `--s3` 12 · `--s4` 16 · `--s5` 24 · `--s6` 32 · `--s7` 48 · `--s8` 72 | `src/design/tokens.css` |
+| Texte | `--t-micro` 11,5 · `--t-small` 13 · `--t-body` 14,5 · `--t-read` 16 · `--t-title` 24 · `--t-display` fluide | `src/design/tokens.css` |
+| Rayons | `--radius-s` 6 · `--radius-m` 10 · `--radius-l` 16 | `src/design/tokens.css` |
 | Mouvement | `--quick` 0,15 s · `--calm` 0,32 s · `--ease-out` ; « réduire les animations » respecté | les deux |
 
-Polices (`src/fonts.css`, servies par Lectio) : **Newsreader** pour ce qui se lit, **Karla** pour l'interface, **DM Mono** pour les chiffres. Thèmes : papier, sépia, nuit ; cinq encres.
+Polices (`src/fonts.css`, servies par Lectio) : **Newsreader** pour ce qui se lit, **Karla** pour l'interface, **DM Mono** pour les chiffres. Thèmes : clair, sépia, nuit ; cinq encres.
+
+## Feuilles de style
+
+Un fichier par partie de l'écran dans `src/styles/`, chargés dans cet ordre par `index.html` : `base`, `boutons`, `barre`, `accueil`, `lecteur`, `bulle`, `tiroir`, `dialogues`, `liseuse`, `revision`, `glossaire`, `animations`, `ecrans` (téléphone, doigt), `systeme` (composants communs, en dernier). Un nouveau fichier s'ajoute aussi à `APP_SHELL` (`sw.js`).
 
 ## Trois formats
 

@@ -11,7 +11,7 @@ for i in $(seq 1 40); do
 done
 echo "attendu $want, en ligne $got"
 bad=0
-for file in index.html src/*; do
+for file in index.html manifest.webmanifest $(find src -type f); do
   for try in 1 2 3; do curl -s --max-time 20 "$site/$file" | cmp -s - "$file" && continue 2; sleep 2; done
   echo "différent : $file"; bad=1
 done

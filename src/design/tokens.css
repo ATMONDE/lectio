@@ -1,0 +1,127 @@
+/* ═══ Jetons de Lectio ══════════════════════════════════════════════════
+   Le SEUL fichier où une couleur est écrite (vérifié par tests/design.test.js).
+   Lectio est un produit d'Atmonde : la page est Nuit / Bleu onde / Blanc.
+   Son prune ne vit plus que sur son icône, ou au choix du lecteur.
+   Mêmes valeurs que la marque mère : dépôt ATMONDE/atmonde, src/design/tokens.css.
+   ═════════════════════════════════════════════════════════════════════ */
+:root {
+  color-scheme: light;
+
+  /* ─── Marque ─── */
+  --nuit: #0b1221;
+  --onde: #3b5bff;
+  --blanc: #ffffff;
+  --lectio: #7a1f5d; /* l'icône de Lectio, et elle seule */
+
+  /* ─── Encre : l'accent. Quatre valeurs, voir « Encres » plus bas ─── */
+  --accent: var(--onde); /* aplats : boutons, soulignés, contours */
+  --accent-text: #2f4be0; /* l'encre quand elle écrit */
+  --accent-strong: #2439b8; /* texte survolé */
+  --accent-press: #2f4be0; /* bouton survolé */
+  --on-accent: var(--blanc);
+  --accent-wash: color-mix(in oklab, var(--accent) 9%, var(--surface));
+  --accent-tint: color-mix(in oklab, var(--accent) 16%, var(--surface));
+  --lit: color-mix(in oklab, var(--accent) 24%, transparent);
+
+  /* ─── Rôles ─── */
+  --desk: #f4f6fb; /* le fond, autour des pages */
+  --surface: #ffffff; /* barres, tiroirs, bulles */
+  --page: #ffffff;
+  --text: var(--nuit);
+  --text-muted: #4a5368;
+  --rule: #e0e4ee;
+  --rule-strong: #7b849a;
+  --danger: #b42318;
+  --ok: #14804a;
+  --shadow-color: 221 50% 9%;
+
+  --shadow-1: 0 1px 2px hsl(var(--shadow-color) / 0.08), 0 2px 8px -2px hsl(var(--shadow-color) / 0.1);
+  --shadow-2: 0 1px 1px hsl(var(--shadow-color) / 0.06), 0 8px 20px -8px hsl(var(--shadow-color) / 0.22),
+    0 24px 48px -24px hsl(var(--shadow-color) / 0.22);
+  --shadow-page: 0 1px 1px hsl(var(--shadow-color) / 0.08), 0 14px 30px -18px hsl(var(--shadow-color) / 0.3),
+    0 40px 70px -50px hsl(var(--shadow-color) / 0.35);
+
+  /* ─── Polices ─── */
+  --serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --sans: "Karla", ui-sans-serif, system-ui, sans-serif;
+  --mono: "DM Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* ─── Formes ─── */
+  --radius-s: 6px;
+  --radius-m: 10px;
+  --radius-l: 16px;
+  --topbar-h: 56px;
+  --gloss-scale: 1; /* taille de la bulle de traduction, réglable */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* ─── Échelles ─── */
+  /* Espaces : base 4 */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --s8: 72px;
+  /* Texte */
+  --t-micro: 11.5px;
+  --t-small: 13px;
+  --t-body: 14.5px;
+  --t-read: 16px;
+  --t-title: 24px;
+  --t-display: clamp(40px, 6.2vw, 84px);
+  /* Cibles, mouvement */
+  --touch: 44px;
+  --quick: 0.15s;
+  --calm: 0.32s;
+}
+
+/* ─── Thèmes ─── */
+/* Sépia : un confort de lecture, volontairement chaud. */
+:root[data-theme="sepia"] {
+  --desk: #eadcc5;
+  --surface: #f7ecd9;
+  --page: #faf0de;
+  --text: #33241a;
+  --text-muted: #63503f;
+  --rule: #d6c3a4;
+  --rule-strong: #86705a;
+  --shadow-color: 30 40% 18%;
+}
+:root[data-theme="night"] {
+  color-scheme: dark;
+  --accent-text: #94a6ff;
+  --accent-strong: #b9c5ff;
+  --accent-press: #5470ff;
+  --desk: var(--nuit);
+  --surface: #151e33;
+  --page: #1a2540;
+  --text: #f3f5fa;
+  --text-muted: #b6bfd1;
+  --rule: #263149;
+  --rule-strong: #7683a0;
+  --danger: #ff9b8f;
+  --ok: #4cc38a;
+  --shadow-color: 221 60% 3%;
+}
+
+/* ─── Encres : au choix du lecteur (Réglages). « onde » est celle de la
+   marque ; les autres se déduisent d'une teinte et d'une force. ─── */
+[data-ink="prune"] { --h: 340; --c: 0.15; }
+[data-ink="foret"] { --h: 158; --c: 0.09; }
+[data-ink="terre"] { --h: 48; --c: 0.12; }
+[data-ink="ardoise"] { --h: 245; --c: 0.035; }
+:root:not([data-ink="onde"]) {
+  --accent: oklch(40% var(--c) var(--h));
+  --accent-text: var(--accent);
+  --accent-strong: oklch(34% var(--c) var(--h));
+  --accent-press: var(--accent-strong);
+}
+:root[data-theme="night"]:not([data-ink="onde"]) {
+  --accent: oklch(76% var(--c) var(--h));
+  --accent-strong: oklch(84% calc(var(--c) * 0.8) var(--h));
+  --on-accent: var(--nuit);
+}
+.ink-swatch { --swatch: oklch(42% var(--c) var(--h)); }
+.ink-swatch[data-ink="onde"] { --swatch: var(--onde); }

@@ -37,4 +37,4 @@ function serve() {
     server.listen(0, () => resolve({ url: `http://localhost:${server.address().port}/`, close: () => server.close() }));
   });
 }
-module.exports = { serve, PDF: path.join(TMP, "pdf"), IMAGES: path.join(TMP, "images"), SAMPLE: path.join(ROOT, "samples", "exemple-of-studies.pdf") };
+module.exports = { serve, PDF: path.join(TMP, "pdf"), IMAGES: path.join(TMP, "images"), DOCUMENTS: path.join(TMP, "documents"), SAMPLE: path.join(ROOT, "samples", "exemple-of-studies.pdf") };

@@ -79,8 +79,30 @@ export async function writeZip(entries, { type = "application/zip", onProgress }
   return new Blob([...parts, directory, end], { type });
 }
 
-/** Retourne Map(nom → Blob). Refuse tout ce qui n'est pas une archive saine. */
-export async function readZip(blob) {
+// Fichier compressé d'une archive venue d'ailleurs (Word, EPUB). La taille est
+// surveillée : une archive piégée peut se déplier en milliers de Go.
+const MAX_INFLATED = 200 * 1024 * 1024;
+async function inflate(blob, budget) {
+  const reader = blob.stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  const parts = [];
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return new Blob(parts);
+    budget.left -= value.length;
+    if (budget.left < 0) {
+      reader.cancel().catch(() => {});
+      throw new Error("Archive trop volumineuse.");
+    }
+    parts.push(value);
+  }
+}
+
+/**
+ * Retourne Map(nom → Blob). Refuse tout ce qui n'est pas une archive saine.
+ * `wanted(nom)` : accepte aussi les fichiers compressés, pour ces noms-là.
+ */
+export async function readZip(blob, { wanted = null } = {}) {
+  const budget = { left: MAX_INFLATED };
   const bad = () => new Error("Fichier de sauvegarde illisible.");
   const tailStart = Math.max(0, blob.size - 22 - 0xffff);
   const tail = new DataView(await blob.slice(tailStart).arrayBuffer());
@@ -102,11 +124,16 @@ export async function readZip(blob) {
     const extra = directory.getUint16(at + 30, true) + directory.getUint16(at + 32, true);
     const local = directory.getUint32(at + 42, true);
     const name = new TextDecoder().decode(new Uint8Array(directory.buffer, at + 46, nameLength));
-    if (method !== 0 || local + 30 > start) throw bad();
+    if (wanted && !wanted(name)) {
+      at += 46 + nameLength + extra;
+      continue;
+    }
+    if ((method !== 0 && !(wanted && method === 8)) || local + 30 > start) throw bad();
     const header = new DataView(await blob.slice(local, local + 30).arrayBuffer());
     const from = local + 30 + header.getUint16(26, true) + header.getUint16(28, true);
     if (from + length > start) throw bad();
-    files.set(name, blob.slice(from, from + length));
+    const data = blob.slice(from, from + length);
+    files.set(name, method === 8 ? await inflate(data, budget) : data);
     at += 46 + nameLength + extra;
   }
   return files;

@@ -550,12 +550,14 @@ Quatorze écrans, trois formats, clair et nuit. Corrigé :
 
 Le compte Vercel est limité à 100 mises en ligne par 24 h, tous projets confondus. Seul un envoi sur `main` en déclenche une pour Lectio. On travaille donc sur la branche (`git push origin HEAD:<branche>`), et `tests/publier.sh` (qui pousse aussi `main`) ne sert que pour un lot complet : une à deux fois par jour.
 
-## Lot v52 — en préparation
+## Lot v52
 
 - `src/links.js` : liens d'un PDF. À la souris, un clic suit le lien ; au doigt, la bulle traduit et montre un bouton (page ou site). Adresses écrites en clair reconnues. Seuls `http(s)` et `mailto` s'ouvrent, à part et sans référent. « Retour » après un renvoi.
 - Export PDF : liens et sommaire (signets) gardés, sommaire traduit, limités aux pages exportées.
 - Liseuse et EPUB : listes en retrait, éléments rapprochés.
 - `src/photos.js` : une ou plusieurs photos deviennent un document scanné (rotation, ombres effacées si c'est du papier clair, affiches intactes). Ouvrir, glisser, coller, ou « Partager → Lectio » sur Android (`share_target`, `receiveShare` dans `sw.js`). Pas de redressement de la perspective.
+- Documents autres que PDF : `src/convert.js` compose des blocs en vrai PDF (texte, tableaux, images, liens, sommaire) ; un lecteur par format rend ces blocs : `read-docx.js`, `read-html.js` (HTML et EPUB), `read-text.js` (texte, Markdown). Un nouveau format = un nouveau lecteur. Les scripts et images distantes d'un document ne sont jamais chargés ; la taille décompressée est limitée (`zip.js`). Non lus : .doc, .odt, .rtf, EPUB protégés (DRM).
+- Couleurs alignées sur la charte d'Atmonde (Nuit, Bleu onde, Blanc). Toutes dans `src/design/tokens.css`. L'ancienne feuille unique est découpée dans `src/styles/` (voir `docs/design.md`). Les mélanges se font en `oklab` : en `oklch`, un bleu mêlé à du blanc vire au rose. L'ancienne encre « bordeaux », enregistrée d'office, devient « onde » ; le prune se choisit dans les Réglages.
 
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 

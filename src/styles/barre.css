@@ -1,0 +1,249 @@
+/* ─── 4. Barre du haut ──────────────────────────────────────────────── */
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 16px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.update-banner button {
+  padding: 3px 12px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: var(--topbar-h);
+  padding: 0 max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+  background: color-mix(in oklab, var(--desk) 86%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  border-bottom: 1px solid transparent;
+  transition: border-color 0.2s;
+}
+body[data-view="reader"] .topbar,
+body.is-scrolled .topbar {
+  border-bottom-color: var(--rule);
+}
+
+/* Le logotype : une lettrine rubriquée suivie du mot, comme une initiale
+   de manuscrit. */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 4px 6px 4px 2px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  font-family: var(--serif);
+  line-height: 1;
+  flex-shrink: 0;
+}
+.brand-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-right: 3px;
+  border-radius: 7px 7px 7px 2px;
+  background: var(--lectio);
+  color: var(--blanc);
+  font-size: 22px;
+  font-weight: 600;
+  font-style: italic;
+  transition: transform 0.3s var(--ease-out);
+}
+.brand:hover .brand-mark {
+  transform: rotate(-6deg);
+}
+.brand-name {
+  font-size: 22px;
+  font-weight: 500;
+  font-style: italic;
+  letter-spacing: -0.01em;
+  transform: translateY(3px);
+}
+
+.doc-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+.doc-heading-rule {
+  width: 1px;
+  height: 22px;
+  background: var(--rule-strong);
+  opacity: 0.5;
+  flex-shrink: 0;
+}
+.doc-title {
+  overflow: hidden;
+  font-family: var(--serif);
+  font-size: 16.5px;
+  font-style: italic;
+  color: var(--text-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+body[data-view="home"] .reader-only {
+  display: none;
+}
+body[data-view="reader"] .brand-name {
+  display: none;
+}
+.topbar-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 6px;
+  background: var(--rule);
+}
+
+.lang-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 13.5px;
+  font-weight: 600;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.lang-chip:hover,
+.lang-chip[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+}
+.lang-chip .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--text-muted);
+}
+.lang-chip-target {
+  color: var(--accent-strong);
+}
+.lang-chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--rule-strong);
+}
+.lang-chip-dot.is-ready {
+  border-color: transparent;
+  background: var(--ok);
+}
+.lang-chip-dot.is-loading {
+  border-color: var(--accent);
+  border-right-color: transparent;
+  animation: spin 0.8s linear infinite;
+}
+
+.read-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  pointer-events: none;
+}
+#read-progress-bar {
+  width: 100%;
+  height: 100%;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.25s var(--ease-out);
+}
+
+/* ─── 5. Popover des langues ────────────────────────────────────────── */
+.popover {
+  position: fixed;
+  z-index: 45;
+  width: min(380px, calc(100vw - 24px));
+  padding: 16px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+}
+.lang-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: end;
+  gap: 8px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+select {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 30px 0 11px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-m);
+  background: var(--page)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23777' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='m1.5 1.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E")
+    no-repeat right 10px center;
+  font-weight: 600;
+  appearance: none;
+}
+.swap-btn {
+  margin-bottom: 1px;
+  transition: transform 0.35s var(--ease-out), background-color 0.15s;
+}
+.swap-btn:active {
+  transform: rotate(180deg) !important;
+}
+.engine-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--rule);
+}
+.engine-state {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.engine-state strong {
+  color: var(--text);
+}

@@ -4,18 +4,20 @@
 // premier affichage (voir theme-boot.js).
 
 const STORAGE_KEY = "lectio:appearance";
-const THEME_COLORS = { paper: "#f5f0e6", sepia: "#e9dcc3", night: "#17131a" };
+const DEFAULT_INK = "onde"; // le bleu d'Atmonde, voir design/tokens.css
+// Anciennes valeurs : « bordeaux » était enregistré sans avoir été choisi.
+const RETIRED_INKS = new Set(["bordeaux", "indigo"]);
 
 export const THEMES = [
   { value: "auto", label: "Auto" },
-  { value: "paper", label: "Papier" },
+  { value: "paper", label: "Clair" },
   { value: "sepia", label: "Sépia" },
   { value: "night", label: "Nuit" },
 ];
 
 export const INKS = [
-  { value: "bordeaux", label: "Bordeaux" },
-  { value: "indigo", label: "Indigo" },
+  { value: "onde", label: "Bleu onde" },
+  { value: "prune", label: "Prune" },
   { value: "foret", label: "Forêt" },
   { value: "terre", label: "Terre de Sienne" },
   { value: "ardoise", label: "Ardoise" },
@@ -30,7 +32,8 @@ export function getAppearance() {
   } catch {
     // stockage indisponible (navigation privée stricte) : valeurs par défaut
   }
-  return { theme: prefs.theme || "auto", ink: prefs.ink || "bordeaux", tint: prefs.tint !== false };
+  const ink = !prefs.ink || RETIRED_INKS.has(prefs.ink) ? DEFAULT_INK : prefs.ink;
+  return { theme: prefs.theme || "auto", ink, tint: prefs.tint !== false };
 }
 
 export function resolvedTheme() {
@@ -56,7 +59,7 @@ export function applyAppearance() {
   root.dataset.theme = theme;
   root.dataset.ink = ink;
   root.dataset.tint = tint ? "on" : "off";
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEME_COLORS[theme]);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(root).getPropertyValue("--desk").trim());
   document.dispatchEvent(new CustomEvent("lectio:appearance"));
 }
 

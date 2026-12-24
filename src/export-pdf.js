@@ -340,6 +340,8 @@ const measureCtx = document.createElement("canvas").getContext("2d");
 // Caractères hors Latin-1 présents dans l'encodage WinAnsi des PDF.
 const WIN_ANSI = { "€": 0x80, "…": 0x85, "Œ": 0x8c, "‘": 0x91, "’": 0x92, "“": 0x93, "”": 0x94, "–": 0x96, "—": 0x97, "œ": 0x9c, "Ÿ": 0x9f };
 
+const WIN_ANSI_CHARS = new Map(Object.entries(WIN_ANSI).map(([char, code]) => [code, char]));
+
 const inWinAnsi = (char) => {
   const code = char.codePointAt(0);
   return code < 0x80 || (code >= 0xa0 && code <= 0xff) || char in WIN_ANSI;
@@ -397,6 +399,7 @@ export class PdfWriter {
     this.pageOf = new Map(); // page d'origine → sa page (traduite) dans ce fichier
     this.links = []; // écrits à la fin, quand toutes les pages sont connues
     this.outline = [];
+    this.fonts = new Map();
     this.nextId = 8; // 1 = catalogue, 2 = arbre des pages, 3 à 7 = polices
     this.write("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n", true);
   }
@@ -450,6 +453,10 @@ export class PdfWriter {
     const contentBytes = encoder.encode(content);
     this.object(contentId, `<< /Length ${contentBytes.length} >>`, contentBytes);
 
+    this.addPageObject({ pageId, contentId, widthPt, heightPt, links, source, resources: `/XObject << /Im0 ${imageId} 0 R >> /Font << /F1 3 0 R /F2 4 0 R >>` });
+  }
+
+  addPageObject({ pageId, contentId, widthPt, heightPt, links, source, resources }) {
     const annots = links.flatMap((link) =>
       link.boxes.map((box) => {
         const id = this.nextId++;
@@ -459,7 +466,7 @@ export class PdfWriter {
     );
     this.object(
       pageId,
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(widthPt)} ${num(heightPt)}] /Resources << /XObject << /Im0 ${imageId} 0 R >> /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentId} 0 R${annots.length ? ` /Annots [${annots.join(" ")}]` : ""} >>`
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(widthPt)} ${num(heightPt)}] /Resources << ${resources} >> /Contents ${contentId} 0 R${annots.length ? ` /Annots [${annots.join(" ")}]` : ""} >>`
     );
     if (source) this.pageOf.set(source, `${pageId} 0 R`);
     this.pageRefs.push(`${pageId} 0 R`);
@@ -491,6 +498,53 @@ export class PdfWriter {
     const ids = write(this.outline, root);
     this.object(root, `<< /Type /Outlines /First ${ids[0]} 0 R /Last ${ids.at(-1)} 0 R /Count ${ids.length} >>`);
     return root;
+  }
+
+  // Polices d'une page de vrai texte (document converti). Latin : police
+  // ordinaire. Ailleurs (russe, grec…) : codes Unicode, comme F2.
+  textFont(name, simple, widthOf) {
+    const key = `${name}${simple ? "" : "U"}`;
+    const known = this.fonts.get(key);
+    if (known) return known;
+    const id = this.nextId++;
+    this.fonts.set(key, { key, id });
+    if (simple) {
+      const chars = Array.from({ length: 224 }, (_, i) => WIN_ANSI_CHARS.get(i + 32) || String.fromCharCode(i + 32));
+      this.object(id, `<< /Type /Font /Subtype /Type1 /BaseFont /${name} /Encoding /WinAnsiEncoding /FirstChar 32 /LastChar 255 /Widths [${chars.map((c) => Math.round(widthOf(c) * 1000)).join(" ")}] >>`);
+    } else {
+      const inner = this.nextId++;
+      const descriptor = this.nextId++;
+      const widths = Array.from({ length: 0x530 - 0x20 }, (_, i) => Math.round(widthOf(String.fromCharCode(i + 0x20)) * 1000));
+      this.object(id, `<< /Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /Identity-H /DescendantFonts [${inner} 0 R] /ToUnicode 6 0 R >>`);
+      this.object(inner, `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${descriptor} 0 R /DW 500 /W [32 [${widths.join(" ")}] 8192 [${Array.from({ length: 112 }, (_, i) => Math.round(widthOf(String.fromCharCode(0x2000 + i)) * 1000)).join(" ")}]] >>`);
+      this.object(descriptor, `<< /Type /FontDescriptor /FontName /${name} /Flags ${/Courier/.test(name) ? 33 : 34} /FontBBox [-168 -218 1000 898] /ItalicAngle ${/Italic|Oblique/.test(name) ? -15 : 0} /Ascent 891 /Descent -216 /CapHeight 662 /StemV ${/Bold/.test(name) ? 139 : 84} >>`);
+    }
+    return this.fonts.get(key);
+  }
+
+  /** Page de vrai texte : `items` de type text, rule ou image (origine en haut). */
+  addTextPage({ widthPt, heightPt, items, links = [], num: source }) {
+    const images = [];
+    let content = "";
+    items.forEach((item) => {
+      if (item.type === "image") {
+        const id = this.nextId++;
+        this.object(id, `<< /Type /XObject /Subtype /Image /Width ${item.widthPx} /Height ${item.heightPx} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${item.jpeg.length} >>`, item.jpeg);
+        content += `q ${num(item.width)} 0 0 ${num(item.height)} ${num(item.x)} ${num(heightPt - item.y - item.height)} cm /Im${images.length} Do Q\n`;
+        images.push(`/Im${images.length} ${id} 0 R`);
+      } else if (item.type === "rule") {
+        content += `${num(item.gray ?? 0.6)} G 0.6 w ${num(item.x)} ${num(heightPt - item.y)} m ${num(item.x2)} ${num(heightPt - item.y2)} l S\n`;
+      } else {
+        const simple = isWinAnsi(item.text);
+        const { key } = this.textFont(item.font, simple, item.widthOf);
+        content += `BT ${item.color || "0 0 0"} rg /${key} ${num(item.size)} Tf 1 0 0 1 ${num(item.x)} ${num(heightPt - item.y)} Tm ${simple ? pdfHexString(item.text) : `<${utf16Hex(item.text)}>`} Tj ET\n`;
+      }
+    });
+    const bytes = encoder.encode(content);
+    const contentId = this.nextId++;
+    this.object(contentId, `<< /Length ${bytes.length} >>`, bytes);
+    const pageId = this.nextId++;
+    this.addPageObject({ pageId, contentId, widthPt, heightPt, links, source, resources: `/XObject << ${images.join(" ")} >> /Font << ${[...this.fonts.values()].map((f) => `/${f.key} ${f.id} 0 R`).join(" ")} >>` });
   }
 
   finish(title) {

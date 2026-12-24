@@ -163,7 +163,7 @@ export async function renderShelf() {
   dom.shelf.textContent = "";
   const add = document.createElement("li");
   add.className = "book book-add";
-  add.innerHTML = `<button type="button" class="book-open" aria-label="Ouvrir un PDF ou des photos"><span class="book-cover">${icon("plus")}</span></button>`;
+  add.innerHTML = `<button type="button" class="book-open" aria-label="Ouvrir un document ou des photos"><span class="book-cover">${icon("plus")}</span></button>`;
   add.firstElementChild.addEventListener("click", () => dom.fileInput.click());
   if (docs.length) dom.shelf.appendChild(add);
   docs.forEach((doc) => {

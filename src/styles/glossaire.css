@@ -1,0 +1,310 @@
+/* ─── Termes clés du document ───────────────────────────────────────── */
+.terms-dialog {
+  display: none;
+  width: min(640px, calc(100vw - 24px));
+  max-height: min(86vh, 760px);
+  padding: 18px 22px 20px;
+}
+.terms-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.dialog .terms-summary {
+  margin: 4px 0 0;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.dialog .terms-status {
+  margin: 14px 0 0;
+  font-family: var(--serif);
+  font-style: italic;
+  color: var(--accent-text);
+}
+.terms-list {
+  flex: 1;
+  min-height: 0;
+  margin: 12px -8px 0;
+  padding: 0 8px;
+  overflow-y: auto;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+.term-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.term-src {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.term-src small {
+  margin-left: 2px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.term-tgt {
+  font-family: var(--serif);
+  font-size: 16px;
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+.term-row.is-fixed .term-tgt {
+  color: var(--accent-text);
+}
+.term-badge {
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--accent) 14%, transparent);
+  color: var(--accent-text);
+  font-family: var(--sans, inherit);
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* Autre traduction rencontrée dans le document : un toucher la fixe. */
+.term-other {
+  min-height: 28px;
+  margin-left: 6px;
+  padding: 2px 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 14px;
+}
+.term-other:hover {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+@media (pointer: coarse) {
+  .term-other {
+    min-height: 40px;
+    padding: 2px 14px;
+  }
+}
+.term-wait {
+  color: var(--text-muted);
+}
+.term-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+@media (max-width: 480px) {
+  .terms-dialog[open] {
+    margin: auto 0 0;
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 88vh;
+    border-radius: var(--radius-l) var(--radius-l) 0 0;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+  .term-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .term-tgt {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .term-actions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+/* ─── Glossaire ─────────────────────────────────────────────────────── */
+.text-input {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-m);
+  background: var(--page);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px; /* pas de zoom automatique sur iPhone */
+}
+.text-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.glossary-field {
+  margin-top: 16px;
+}
+.glossary-list {
+  display: flex;
+  flex-direction: column;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+.glossary-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--rule);
+}
+.glossary-edit {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 9px 2px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.glossary-src {
+  font-weight: 600;
+}
+.glossary-arrow {
+  color: var(--text-muted);
+}
+.glossary-tgt {
+  color: var(--accent-text);
+  font-family: var(--serif);
+  font-style: italic;
+}
+.glossary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.shortcuts {
+  display: flex;
+  flex-direction: column;
+  margin: 16px 0 0;
+}
+.shortcuts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px dashed var(--rule);
+}
+.shortcuts dt {
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.shortcuts dd {
+  margin: 0;
+  font-size: 14px;
+  text-align: right;
+}
+kbd {
+  display: inline-block;
+  min-width: 24px;
+  padding: 2px 6px;
+  border: 1px solid var(--rule-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--page);
+  font-family: var(--mono);
+  font-size: 12px;
+  text-align: center;
+  color: var(--text);
+}
+
+/* Carte d'installation */
+.install-card {
+  position: fixed;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  z-index: 38;
+  width: min(380px, calc(100vw - 24px));
+  padding: 20px 20px 16px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+}
+.install-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.install-head h2 {
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 500;
+  font-style: italic;
+}
+.install-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.install-card > p {
+  margin-top: 10px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.install-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.install-steps li {
+  position: relative;
+  padding-left: 32px;
+  font-size: 14.5px;
+  line-height: 1.45;
+  counter-increment: step;
+}
+.install-steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.install-steps .install-note {
+  padding-left: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  counter-increment: none;
+}
+.install-steps .install-note::before {
+  content: none;
+}
+.install-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+body[data-view="reader"] .install-card {
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 70px);
+}

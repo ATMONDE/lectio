@@ -59,9 +59,9 @@ const PHOTOS = ["IMG_2041.jpg", "IMG_2042.jpg"].map((name) => `${IMAGES}/${name}
     return { title: state.currentDocMeta.title, px: [...state.pageState.get(1).canvas.getContext("2d").getImageData(20, 20, 1, 1).data] };
   });
   ok("collée : titre gardé, couleurs intactes", poster.title === "Affiche concert" && poster.px[2] > poster.px[0] + 25 && poster.px[0] < 60, JSON.stringify(poster));
-  await page.setInputFiles("#file-input", { name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("bonjour") });
+  await page.setInputFiles("#file-input", { name: "archive.zip", mimeType: "application/zip", buffer: Buffer.from("PK") });
   await page.waitForSelector(".toast-error");
-  ok("autre fichier : refus clair", /PDF et les photos/.test(await page.locator(".toast-error").innerText()));
+  ok("autre fichier : refus clair", /PDF, Word, EPUB, textes et photos/.test(await page.locator(".toast-error").innerText()));
   await page.context().close();
 
   page = await fresh();

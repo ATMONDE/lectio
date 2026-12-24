@@ -130,7 +130,7 @@ export const constrained = isIOS || lowMemory || isPhone || safeMode;
 export const veryConstrained = safeMode;
 // « Allégé » : la feuille de style remplace les effets coûteux en mémoire
 // graphique (flous d'arrière-plan, filtres sur les pages) par des équivalents
-// plats — voir style.css, :root[data-lite="on"].
+// plats — voir styles/, :root[data-lite="on"].
 document.documentElement.dataset.lite = constrained ? "on" : "off";
 export { isIOS };
 

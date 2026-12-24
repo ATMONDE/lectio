@@ -32,7 +32,7 @@ p.item { margin-left: 1.4em; text-indent: -1.1em; }
 p.o { color: #555; font-size: 0.9em; margin-bottom: 0.25em; }
 h1.o, h2.o { color: #555; font-weight: normal; margin-bottom: 0.1em; }
 h1.o + h1, h2.o + h2 { margin-top: 0; }
-p.o + p { padding-left: 0.8em; border-left: 2px solid #7a1f5c; }
+p.o + p { padding-left: 0.8em; border-left: 2px solid #3b5bff; }
 em { font-style: italic; }
 figure { margin: 1.2em 0; text-align: center; }
 figure img { max-width: 100%; }

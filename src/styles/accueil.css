@@ -1,0 +1,522 @@
+/* ─── 6. Le pupitre (accueil) ───────────────────────────────────────── */
+main {
+  outline: none;
+}
+
+.home {
+  width: min(1120px, 100%);
+  margin: 0 auto;
+  padding: clamp(28px, 6vw, 72px) clamp(18px, 4vw, 40px) 48px;
+}
+
+.home-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  align-items: center;
+  gap: clamp(28px, 5vw, 72px);
+}
+
+.kicker {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.kicker span {
+  color: var(--accent-text);
+}
+
+.home-title {
+  margin-top: 18px;
+  font-family: var(--serif);
+  font-size: clamp(38px, 5.6vw, 68px);
+  font-weight: 400;
+  line-height: 1.02;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.home-title em {
+  font-weight: 400;
+}
+.home-title .rubric {
+  color: var(--accent-text);
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-thickness: 0.045em;
+  text-underline-offset: 0.16em;
+  text-decoration-color: color-mix(in oklab, var(--accent) 45%, transparent);
+}
+
+.home-lede {
+  max-width: 34em;
+  margin-top: 22px;
+  font-family: var(--serif);
+  font-size: clamp(17px, 1.5vw, 19.5px);
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.home-cta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  margin-top: 30px;
+}
+.home-sample {
+  font-size: 13.5px;
+}
+/* Mode économe : bouton de lecture d'une page scannée, posé sur la page. */
+.ocr-offer {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 2;
+  display: grid;
+  gap: 4px;
+  width: min(280px, 80%);
+  padding: 16px 18px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  color: var(--text);
+  font-size: 14px;
+  text-align: center;
+  transform: translate(-50%, -50%);
+}
+.ocr-offer strong {
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 500;
+}
+.ocr-offer span {
+  color: var(--text-muted);
+}
+.incident-note {
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: color-mix(in oklab, var(--danger) 10%, transparent);
+}
+.home-cta-hint {
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+
+/* Le spécimen : une feuille posée de travers sur le pupitre. */
+.specimen {
+  position: relative;
+  margin: 0;
+  justify-self: center;
+  width: min(430px, 100%);
+}
+.specimen-sheet {
+  position: relative;
+  padding: 34px 34px 22px;
+  border-radius: 3px;
+  background: var(--page);
+  box-shadow: var(--shadow-page);
+  transform: rotate(1.6deg);
+  transition: transform 0.5s var(--ease-out);
+}
+.specimen:hover .specimen-sheet,
+.specimen:focus-within .specimen-sheet {
+  transform: rotate(0.4deg) translateY(-3px);
+}
+.specimen-sheet::before {
+  /* Marge tracée à la mine, comme sur un feuillet réglé. */
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 20px;
+  width: 1px;
+  background: color-mix(in oklab, var(--accent) 28%, transparent);
+}
+.specimen-folio {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.specimen-text {
+  font-family: var(--serif);
+  font-size: clamp(21px, 2.1vw, 25px);
+  /* Interligne large : la place de la glose interlinéaire. */
+  line-height: 2.15;
+  color: var(--text);
+}
+.lettrine {
+  float: left;
+  margin: 0.2em 0.1em 0 0;
+  font-size: 3.5em;
+  font-weight: 500;
+  line-height: 0.74;
+  color: var(--accent-text);
+}
+.sw {
+  position: relative;
+  display: inline-block;
+  line-height: 1.2;
+  border-radius: 3px;
+  cursor: help;
+  white-space: nowrap;
+  transition: background-color 0.15s;
+}
+.sw::after {
+  content: attr(data-gloss);
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  font-size: 0.6em;
+  font-style: italic;
+  line-height: 1;
+  color: var(--accent-strong);
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, 5px);
+  transition: opacity 0.18s, transform 0.3s var(--ease-out);
+  pointer-events: none;
+}
+.sw.is-lit,
+.sw:focus-visible {
+  background: var(--lit);
+  outline: none;
+}
+.sw.is-lit::after,
+.sw:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, -2px);
+}
+.specimen-margin {
+  position: relative;
+  margin-top: 14px;
+  padding: 12px 0 0 22px;
+  border-top: 1px solid var(--rule);
+  font-family: var(--serif);
+  font-size: 15.5px;
+  font-style: italic;
+  line-height: 1.45;
+  color: var(--accent-strong);
+}
+.specimen-margin-mark {
+  position: absolute;
+  left: 0;
+  top: 11px;
+  font-style: normal;
+  opacity: 0.6;
+}
+.specimen-source {
+  margin-top: 14px;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  text-align: right;
+}
+.specimen-hint {
+  margin: 18px 0 0 28px;
+  font-family: var(--serif);
+  font-size: 15px;
+  font-style: italic;
+  color: var(--text-muted);
+}
+.specimen-hint-arrow {
+  display: inline-block;
+  margin-right: 4px;
+  font-style: normal;
+  color: var(--accent-text);
+  animation: nudge 2.4s ease-in-out infinite;
+}
+
+/* L'étagère */
+.shelf-section {
+  margin-top: clamp(48px, 7vw, 84px);
+}
+.section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rule-strong);
+}
+.section-title {
+  font-family: var(--serif);
+  font-size: 24px;
+  font-weight: 500;
+  font-style: italic;
+  letter-spacing: -0.01em;
+}
+.section-count {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.shelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 30px 22px;
+  margin: 0;
+  padding: 26px 0 0;
+  list-style: none;
+}
+.book {
+  position: relative;
+  min-width: 0;
+}
+.book-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.book-cover {
+  position: relative;
+  display: block;
+  aspect-ratio: 0.72;
+  overflow: hidden;
+  border-radius: 2px 5px 5px 2px;
+  background: var(--page);
+  box-shadow: var(--shadow-page);
+  transform-origin: bottom left;
+  transition: transform 0.4s var(--ease-out), box-shadow 0.3s;
+}
+.book-cover::before {
+  /* La charnière du livre. */
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 1;
+  width: 9px;
+  background: linear-gradient(90deg, hsl(0 0% 0% / 0.16), hsl(0 0% 0% / 0.02) 60%, hsl(0 0% 100% / 0.12));
+}
+.book-open:hover .book-cover,
+.book-open:focus-visible .book-cover {
+  transform: translateY(-6px) rotate(-1.4deg);
+}
+.book-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+:root[data-theme="night"] .book-cover img {
+  filter: brightness(0.82);
+}
+.book-cover-type {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+  padding: 16px 14px 14px 20px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: var(--serif);
+}
+.book-cover-type b {
+  font-size: 54px;
+  font-weight: 400;
+  font-style: italic;
+  line-height: 0.8;
+}
+.book-cover-type span {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13.5px;
+  line-height: 1.25;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+/* Le signet : sa longueur dit où tu en es dans le livre. */
+.book-ribbon {
+  position: absolute;
+  top: 0;
+  right: 16px;
+  z-index: 2;
+  width: 13px;
+  height: calc(16px + var(--progress, 0) * 0.5 * 100%);
+  background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 6px), 0 100%);
+  box-shadow: 0 1px 2px hsl(0 0% 0% / 0.3);
+}
+.book-cover-type + .book-ribbon {
+  background: var(--on-accent);
+}
+.book-title {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 12px;
+  font-family: var(--serif);
+  font-size: 15.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.book-meta {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.book-delete {
+  position: absolute;
+  top: 6px;
+  left: 14px;
+  z-index: 3;
+  width: 30px;
+  min-height: 30px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--danger);
+  box-shadow: var(--shadow-1);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.book-delete .icon {
+  width: 16px;
+  height: 16px;
+}
+.book:hover .book-delete,
+.book-delete:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .book-delete {
+    opacity: 1;
+  }
+  /* Pas de glisser-déposer ni de survol sur un écran tactile. */
+  .home-cta-hint {
+    display: none;
+  }
+}
+
+/* Les trois principes, numérotés comme des notes de marge */
+.principles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(20px, 4vw, 48px);
+  margin-top: clamp(48px, 7vw, 84px);
+  padding-top: 26px;
+  border-top: 1px solid var(--rule-strong);
+}
+.principle {
+  position: relative;
+  padding-left: 34px;
+}
+.principle-num {
+  position: absolute;
+  left: 0;
+  top: -3px;
+  font-family: var(--serif);
+  font-size: 21px;
+  font-style: italic;
+  color: var(--accent-text);
+}
+.principle h3 {
+  font-family: var(--serif);
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.principle p {
+  margin-top: 7px;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.home-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 56px;
+  padding-top: 20px;
+  border-top: 1px solid var(--rule);
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.home-foot-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+}
+.home-foot-credit {
+  line-height: 1.6;
+}
+.home-foot-credit a,
+.legal a {
+  color: var(--accent-strong);
+  text-underline-offset: 3px;
+}
+.home-foot-credit strong {
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 500;
+  font-style: italic;
+  color: var(--text);
+}
+
+.legal {
+  max-height: min(60dvh, 520px);
+  margin-top: 6px;
+  padding-right: 6px;
+  overflow-y: auto;
+}
+.legal h3 {
+  margin-top: 18px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.legal p,
+.legal li {
+  margin-top: 7px;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--text);
+}
+.legal ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.settings-credit {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+/* ─── Signature de la marque mère ─── */
+.signature {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  color: var(--text);
+  text-decoration: none;
+}
+.signature span {
+  opacity: 0.7;
+}
+.signature-symbol {
+  width: 28px;
+  height: 24px;
+}
+.signature-word {
+  width: 82px;
+  height: 10px;
+  fill: currentColor;
+}
+.atmonde-m { stroke: var(--onde); }
+.atmonde-a { stroke: currentColor; }

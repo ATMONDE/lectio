@@ -3,28 +3,6 @@
    couleur d'encre. Trois formats : téléphone (< 720), tablette (720-1179),
    ordinateur (≥ 1180). Référence : docs/design.md.
    ═════════════════════════════════════════════════════════════════════ */
-:root {
-  /* Espaces : base 4 */
-  --s1: 4px;
-  --s2: 8px;
-  --s3: 12px;
-  --s4: 16px;
-  --s5: 24px;
-  --s6: 32px;
-  --s7: 48px;
-  --s8: 72px;
-  /* Texte */
-  --t-micro: 11.5px;
-  --t-small: 13px;
-  --t-body: 14.5px;
-  --t-read: 16px;
-  --t-title: 24px;
-  --t-display: clamp(40px, 6.2vw, 84px);
-  /* Cibles, mouvement */
-  --touch: 44px;
-  --quick: 0.15s;
-  --calm: 0.32s;
-}
 
 /* ─── Boutons ─── */
 .btn-ghost {
@@ -78,7 +56,7 @@
 }
 .tip kbd {
   padding: 1px 6px;
-  border: 1px solid color-mix(in oklch, var(--surface) 35%, transparent);
+  border: 1px solid color-mix(in oklab, var(--surface) 35%, transparent);
   border-radius: 5px;
   background: none;
   color: inherit;
@@ -127,7 +105,7 @@
 .promises .icon {
   width: 22px;
   height: 22px;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* Le bureau : livre ouvert + carte */
@@ -336,7 +314,7 @@
 .book-add .book-open:hover .book-cover,
 .book-add .book-open:focus-visible .book-cover {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
   transform: none;
 }
 .review-chip {
@@ -350,9 +328,12 @@
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  gap: var(--s1) var(--s5);
   margin-top: var(--s7);
   padding-top: var(--s3);
+}
+.home-foot-links {
+  margin-left: auto;
 }
 .home-foot-links {
   gap: 2px;
@@ -371,7 +352,7 @@
   height: 21px;
 }
 .dock-liseuse {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 @media (min-width: 720px) {
   .dock-liseuse {
@@ -476,7 +457,7 @@ body.fulldoc-on .margin-notes {
 .settings-tile .icon {
   width: 22px;
   height: 22px;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .settings-tile:hover:not(:disabled) {
   border-color: var(--accent);
@@ -581,7 +562,7 @@ body.fulldoc-on .margin-notes {
   width: 40px;
   height: 40px;
   margin-bottom: var(--s4);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .password-dialog .dialog-actions {
   margin-top: var(--s4);
