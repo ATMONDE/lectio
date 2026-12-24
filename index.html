@@ -459,8 +459,8 @@
       </button>
       <h2 id="liseuse-title" class="lis-title"></h2>
       <span id="liseuse-page" class="lis-count" aria-live="off"></span>
-      <button id="liseuse-toc" class="btn btn-icon" type="button" aria-expanded="false" aria-controls="liseuse-outline" aria-label="Sommaire" title="Sommaire" hidden>
-        <svg class="icon" aria-hidden="true"><use href="#i-list" /></svg>
+      <button id="liseuse-toc" class="btn btn-icon" type="button" aria-expanded="false" aria-controls="liseuse-outline" aria-label="Chercher, sommaire" title="Chercher, sommaire (/)">
+        <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
       </button>
       <button id="liseuse-listen" class="btn btn-icon" type="button" aria-pressed="false" aria-label="Écouter le texte" title="Écouter le texte">
         <svg class="icon" aria-hidden="true"><use href="#i-speak" /></svg>
@@ -468,7 +468,15 @@
       <button id="liseuse-smaller" class="btn btn-icon lis-a" type="button" aria-label="Texte plus petit" title="Texte plus petit"><span aria-hidden="true">A−</span></button>
       <button id="liseuse-larger" class="btn btn-icon lis-a is-big" type="button" aria-label="Texte plus grand" title="Texte plus grand"><span aria-hidden="true">A+</span></button>
     </header>
-    <nav id="liseuse-outline" class="lis-outline" aria-label="Sommaire" hidden></nav>
+    <div id="liseuse-outline" class="lis-outline" hidden>
+      <form class="search-form" role="search">
+        <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
+        <input type="search" id="liseuse-search" placeholder="Chercher…" autocomplete="off" enterkeyhint="search" aria-label="Chercher dans le texte et sa traduction" />
+      </form>
+      <p id="liseuse-search-status" class="search-status" role="status"></p>
+      <div id="liseuse-hits" class="search-results"></div>
+      <nav id="liseuse-toc-list" aria-label="Sommaire"></nav>
+    </div>
     <div id="liseuse-body" class="lis-body" tabindex="-1"></div>
     <button id="liseuse-status" class="lis-status" type="button" role="status" hidden></button>
     <fieldset id="liseuse-mode" class="segmented lis-modes">

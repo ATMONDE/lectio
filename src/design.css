@@ -611,6 +611,20 @@ body.fulldoc-on .margin-notes {
   box-shadow: var(--shadow-2);
 }
 
+.lis-outline .search-form {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: calc(-1 * var(--s2)) calc(-1 * var(--s2)) var(--s2);
+  padding: var(--s2) var(--s3);
+}
+.lis-outline .search-status {
+  margin: 0 var(--s2) var(--s1);
+}
+.lis-outline .search-status:empty {
+  display: none;
+}
+
 /* ═══ Téléphone ═══ */
 @media (max-width: 719px) {
   .desk {

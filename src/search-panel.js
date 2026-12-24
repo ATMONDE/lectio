@@ -8,7 +8,7 @@ import { icon } from "./utils.js";
 import { goToPage } from "./pdf-viewer.js";
 import { closeSidePanel } from "./side-panel.js";
 
-const MAX_RESULTS = 300;
+export const MAX_RESULTS = 300;
 const CONTEXT_CHARS = 48;
 const READ_AHEAD = 12; // pages lues en avance pendant une recherche
 const pageTextCache = new WeakMap(); // pdfDoc -> Map(numéro de page -> texte)
@@ -18,7 +18,7 @@ let searchRun = 0;
 // Comparaison insensible à la casse et aux accents (« ecole » trouve « École »).
 // On garde la correspondance des positions pour pouvoir surligner le texte
 // d'origine dans l'extrait affiché.
-function fold(text) {
+export function fold(text) {
   // Texte sans accent (l'essentiel d'un document anglais) : rien à décomposer,
   // les positions sont les mêmes.
   if (/^[\x00-\x7f]*$/.test(text)) return { folded: text.toLowerCase(), map: null };
@@ -99,11 +99,20 @@ export async function renderSearchPanel() {
   let timer = null;
   input.addEventListener("input", () => {
     clearTimeout(timer);
-    timer = setTimeout(() => runSearch(input.value, status, results), 180);
+    timer = setTimeout(() => {
+      timer = null;
+      runSearch(input.value, status, results);
+    }, 180);
   });
-  input.addEventListener("keydown", (event) => {
-    // Entrée : aller au premier résultat.
-    if (event.key === "Enter") results.querySelector(".search-hit")?.click();
+  input.addEventListener("keydown", async (event) => {
+    if (event.key !== "Enter") return;
+    // Entrée : aller au premier résultat (du mot tapé, même tout juste).
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+      await runSearch(input.value, status, results);
+    }
+    results.querySelector(".search-hit")?.click();
   });
 
   if (lastQuery.trim().length >= 2) runSearch(lastQuery, status, results);
@@ -112,6 +121,44 @@ export async function renderSearchPanel() {
     input.focus({ preventScroll: true });
     input.select();
   });
+}
+
+/** Positions d'un mot dans un texte préparé par fold(). */
+export function matchesIn({ folded, map }, needle, max = Infinity) {
+  const found = [];
+  let index = needle ? folded.indexOf(needle) : -1;
+  while (index !== -1 && found.length < max) {
+    const last = index + needle.length - 1;
+    found.push([map ? map[index] : index, (map ? map[last] : last) + 1]);
+    index = folded.indexOf(needle, last + 1);
+  }
+  return found;
+}
+
+/**
+ * Cherche dans tout le document, page après page. `extra(num, needle)` peut
+ * ajouter des résultats à une page (traductions affichées dans la liseuse).
+ */
+export async function findInDocument(doc, query, { alive, onHit, onProgress, extra }) {
+  const needle = fold(query).folded;
+  let count = 0;
+  let pages = 0;
+  for (let num = 1; num <= doc.numPages && count < MAX_RESULTS; num += 1) {
+    for (let next = num + 1; next <= Math.min(doc.numPages, num + READ_AHEAD); next += 1) pageText(doc, next);
+    const page = await pageText(doc, num);
+    if (!alive()) return { count, pages, complete: false };
+    const hits = matchesIn(page, needle).map(([start, end]) => ({ num, text: page.text, start, end }));
+    hits.push(...(extra?.(num, needle) || []));
+    const kept = hits.slice(0, MAX_RESULTS - count);
+    kept.forEach(onHit);
+    count += kept.length;
+    if (kept.length) pages += 1;
+    if (num % 20 === 0) {
+      onProgress?.(num);
+      await new Promise((resolve) => setTimeout(resolve, 0)); // laisse l'interface respirer
+    }
+  }
+  return { count, pages, complete: alive() };
 }
 
 async function runSearch(rawQuery, status, results) {
@@ -124,44 +171,30 @@ async function runSearch(rawQuery, status, results) {
   }
 
   const doc = state.pdfDoc;
-  const needle = fold(query).folded;
   results.textContent = "";
   status.textContent = "Recherche…";
-  let count = 0;
-  let pagesWithHits = 0;
-
-  for (let num = 1; num <= doc.numPages; num += 1) {
-    for (let next = num + 1; next <= Math.min(doc.numPages, num + READ_AHEAD); next += 1) pageText(doc, next);
-    const { text, folded, map } = await pageText(doc, num);
-    if (run !== searchRun || doc !== state.pdfDoc) return; // une autre recherche a pris la main
-    let from = 0;
-    let hitsOnPage = 0;
-    let index;
-    while ((index = folded.indexOf(needle, from)) !== -1 && count < MAX_RESULTS) {
-      const start = map ? map[index] : index;
-      const end = (map ? map[index + needle.length - 1] : index + needle.length - 1) + 1;
-      results.appendChild(resultButton(num, text, start, end, query));
-      count += 1;
-      hitsOnPage += 1;
-      from = index + needle.length;
-    }
-    if (hitsOnPage) pagesWithHits += 1;
-    if (num % 20 === 0) {
-      status.textContent = `Recherche… page ${num} sur ${doc.numPages}`;
-      await new Promise((resolve) => setTimeout(resolve, 0)); // laisse l'interface respirer
-    }
-    if (count >= MAX_RESULTS) break;
-  }
+  const { count, pages, complete } = await findInDocument(doc, query, {
+    alive: () => run === searchRun && doc === state.pdfDoc, // sinon, une autre recherche a pris la main
+    onHit: ({ num, text, start, end }) =>
+      results.appendChild(
+        hitButton(num, text, start, end, () => {
+          closeSidePanel();
+          revealOnPage(num, query);
+        })
+      ),
+    onProgress: (num) => (status.textContent = `Recherche… page ${num} sur ${doc.numPages}`),
+  });
+  if (!complete) return;
 
   if (!count) {
     status.textContent = `Aucun résultat pour « ${query} ».`;
     return;
   }
   const more = count >= MAX_RESULTS ? " (les premiers)" : "";
-  status.textContent = `${count} résultat${count > 1 ? "s" : ""}${more} sur ${pagesWithHits} page${pagesWithHits > 1 ? "s" : ""}`;
+  status.textContent = `${count} résultat${count > 1 ? "s" : ""}${more} sur ${pages} page${pages > 1 ? "s" : ""}`;
 }
 
-function resultButton(num, text, start, end, query) {
+export function hitButton(num, text, start, end, onClick) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "search-hit";
@@ -176,10 +209,7 @@ function resultButton(num, text, start, end, query) {
   mark.textContent = text.slice(start, end);
   snippet.append(`${start > CONTEXT_CHARS ? "…" : ""}${before}`, mark, `${after}${end + CONTEXT_CHARS < text.length ? "…" : ""}`);
   button.append(page, snippet);
-  button.addEventListener("click", () => {
-    closeSidePanel();
-    revealOnPage(num, query);
-  });
+  button.addEventListener("click", onClick);
   return button;
 }
 

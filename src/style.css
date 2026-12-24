@@ -2445,8 +2445,8 @@ body[data-view="home"] .toasts {
 @media (max-width: 480px) {
   .export-dialog[open] {
     margin: auto 0 0;
-    width: 100vw;
-    max-width: 100vw;
+    width: 100%;
+    max-width: 100%;
     border-radius: var(--radius-l) var(--radius-l) 0 0;
     padding-bottom: max(20px, env(safe-area-inset-bottom));
   }
@@ -2470,8 +2470,8 @@ body[data-view="home"] .toasts {
 /* ─── Liseuse ───────────────────────────────────────────────────────── */
 .liseuse {
   --lis-size: 19px;
-  width: 100vw;
-  max-width: 100vw;
+  width: 100%;
+  max-width: 100%;
   height: 100vh;
   height: 100dvh;
   max-height: none;
@@ -2627,7 +2627,8 @@ body[data-view="home"] .toasts {
   background: var(--accent-wash);
   box-shadow: 0 0 0 8px var(--accent-wash);
 }
-::highlight(lis-word) {
+::highlight(lis-word),
+::highlight(lis-found) {
   background: var(--lit);
 }
 .lis-chip {

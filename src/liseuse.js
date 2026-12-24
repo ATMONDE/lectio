@@ -22,7 +22,7 @@ import { onGlossaryChange } from "./glossary.js";
 import { freeCanvas, constrained, trackStep } from "./device.js";
 import { getSetting, saveSetting } from "./db.js";
 import { goToPage, releasePage, updateMeta } from "./pdf-viewer.js";
-import { destinationPage } from "./search-panel.js";
+import { destinationPage, findInDocument, matchesIn, hitButton, fold, MAX_RESULTS } from "./search-panel.js";
 import { hideBubble, triggerTranslation, KEPT_WORD } from "./hover-translate.js";
 import { initSegmented } from "./segmented.js";
 import { toast } from "./toast.js";
@@ -95,15 +95,17 @@ export function openLiseuse() {
 const toasts = document.getElementById("toasts");
 // Échap ferme d'abord la bulle, puis la liseuse.
 view.addEventListener("cancel", (event) => {
-  if (event.target !== view || dom.bubble.hidden) return;
+  if (event.target !== view || (dom.bubble.hidden && toc.hidden)) return;
   event.preventDefault();
-  hideBubble();
+  if (dom.bubble.hidden) showToc(false);
+  else hideBubble();
 });
 view.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || dom.bubble.hidden) return;
+  if (event.key !== "Escape" || (dom.bubble.hidden && toc.hidden)) return;
   event.preventDefault();
   event.stopPropagation();
-  hideBubble();
+  if (dom.bubble.hidden) showToc(false);
+  else hideBubble();
 });
 view.addEventListener("close", (closing) => {
   if (closing.target !== view) return;
@@ -535,19 +537,43 @@ function resumeAt(own, sheet) {
   scroller.addEventListener(type, () => session && (session.mark = null), { passive: true })
 );
 
-// ─── Sommaire ──────────────────────────────────────────────────────────
+// ─── Chercher et sommaire ──────────────────────────────────────────────
 const tocBtn = document.getElementById("liseuse-toc");
 const toc = document.getElementById("liseuse-outline");
-function showToc(open) {
+const tocList = document.getElementById("liseuse-toc-list");
+const searchInput = document.getElementById("liseuse-search");
+const searchStatus = document.getElementById("liseuse-search-status");
+const hitList = document.getElementById("liseuse-hits");
+let searchRun = 0;
+let searchTimer = null;
+
+function showToc(open, { focus = true } = {}) {
+  if (toc.hidden === !open) return;
   toc.hidden = !open;
   tocBtn.setAttribute("aria-expanded", String(open));
+  // Au doigt, le clavier ne s'ouvre pas tout seul par-dessus le sommaire.
+  if (open && (!tocList.childElementCount || window.matchMedia("(pointer: fine)").matches)) {
+    searchInput.focus({ preventScroll: true });
+    searchInput.select();
+  } else if (!open && focus && toc.contains(document.activeElement)) scroller.focus({ preventScroll: true });
 }
+
+function resetSearch() {
+  searchRun += 1;
+  clearTimeout(searchTimer);
+  searchInput.value = "";
+  searchStatus.textContent = "";
+  hitList.textContent = "";
+  tocList.hidden = false;
+  CSS.highlights?.delete("lis-found");
+}
+
 async function loadOutline(own) {
-  tocBtn.hidden = true;
-  showToc(false);
+  resetSearch();
+  showToc(false, { focus: false });
+  tocList.textContent = "";
   const outline = (await own.doc.getOutline().catch(() => null)) || [];
   if (own !== session || !outline.length) return;
-  toc.textContent = "";
   const add = (items, depth) =>
     items.forEach((item) => {
       const button = document.createElement("button");
@@ -564,14 +590,115 @@ async function loadOutline(own) {
         prepare(num);
         scroller.scrollTop = sheet.section.offsetTop;
       });
-      toc.appendChild(button);
+      tocList.appendChild(button);
       if (item.items?.length && depth < 3) add(item.items, depth + 1);
     });
   add(outline, 0);
-  tocBtn.hidden = false;
 }
+
+// Cherche dans l'original de tout le document, et dans la traduction des
+// pages déjà préparées : on cherche dans la langue qu'on est en train de lire.
+async function search() {
+  const own = session;
+  const query = searchInput.value.trim();
+  const run = (searchRun += 1);
+  hitList.textContent = "";
+  searchStatus.textContent = "";
+  tocList.hidden = query.length >= 2;
+  CSS.highlights?.delete("lis-found");
+  if (!own || query.length < 2) return;
+  const { count, complete } = await findInDocument(own.doc, query, {
+    alive: () => own === session && run === searchRun,
+    extra: (num, needle) =>
+      (own.pages.get(num)?.blocks || []).flatMap((block) => {
+        if (block.type !== "text" || block.translation == null || own.from === own.to) return [];
+        if (fold(block.paragraph.text).folded.includes(needle)) return []; // déjà trouvé dans l'original
+        const text = plainText(block.translation, block.paragraph);
+        return matchesIn(fold(text), needle).map(([start, end]) => ({ num, text, start, end, block }));
+      }),
+    onHit: (hit) => hitList.appendChild(hitButton(hit.num, hit.text, hit.start, hit.end, () => showHit(own, hit))),
+  });
+  if (complete) searchStatus.textContent = count ? `${count}${count >= MAX_RESULTS ? "+" : ""} résultat${count > 1 ? "s" : ""}` : "Aucun résultat";
+}
+
+// Va au passage trouvé et surligne le mot. La page peut ne pas être prête :
+// on y va tout de suite, le mot se place dès qu'elle l'est.
+async function showHit(own, hit) {
+  const run = searchRun;
+  showToc(false);
+  const sheet = own.pages.get(hit.num);
+  if (own !== session || !sheet) return;
+  own.mark = null;
+  scroller.scrollTop = sheet.section.offsetTop;
+  prepare(hit.num);
+  for (let i = 0; i < 200 && sheet.state !== "ready"; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+  if (own !== session || run !== searchRun || sheet.state !== "ready") return;
+
+  const flat = (text) => fold(text.replace(/\s+/gu, " ")).folded;
+  const texts = sheet.blocks.filter((block) => block.type === "text");
+  const word = flat(hit.text.slice(hit.start, hit.end));
+  // Avec quelques lettres autour, on retrouve le bon passage s'il y en a plusieurs.
+  let block = hit.block && texts.includes(hit.block) ? hit.block : null;
+  for (const margin of block ? [] : [20, 8, 0]) {
+    const around = flat(hit.text.slice(Math.max(0, hit.start - margin), hit.end + margin)).trim();
+    block = texts.find((candidate) => flat(candidate.paragraph.text).includes(around));
+    if (block) break;
+  }
+  if (!block) return; // dans un tableau ou une diapositive : la page est affichée
+  const side = hit.block ? ".lis-translated" : ".lis-original";
+  if (!hit.block && mode === "translated" && own.from !== own.to) block.el.classList.add("shows-both");
+  if (hit.block && mode === "original") block.el.classList.add("shows-both");
+
+  // Le mot, à sa place : le n-ième du paragraphe.
+  const whole = hit.block ? plainText(block.translation, block.paragraph) : block.paragraph.text;
+  const near = flat(hit.text.slice(hit.start, hit.end + 12));
+  const at = Math.max(0, flat(whole).indexOf(near));
+  let rank = matchesIn({ folded: flat(whole).slice(0, at), map: null }, word).length;
+  let range = null;
+  const walker = document.createTreeWalker(block.el.querySelector(side), NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const found = matchesIn(fold(walker.currentNode.data), fold(hit.text.slice(hit.start, hit.end)).folded);
+    if (!found.length) continue;
+    const [start, end] = found[Math.min(rank, found.length - 1)];
+    range = document.createRange();
+    range.setStart(walker.currentNode, start);
+    range.setEnd(walker.currentNode, end);
+    if (rank < found.length) break;
+    rank -= found.length;
+  }
+  if (range && window.Highlight && CSS.highlights) CSS.highlights.set("lis-found", new Highlight(range));
+  const box = (range || block.el).getBoundingClientRect();
+  scroller.scrollTop += box.top - scroller.getBoundingClientRect().top - scroller.clientHeight * 0.3;
+}
+
+searchInput.form.addEventListener("submit", (event) => event.preventDefault());
+searchInput.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    searchTimer = null;
+    search();
+  }, 180);
+});
+searchInput.addEventListener("keydown", async (event) => {
+  if (event.key !== "Enter") return;
+  // Entrée tapée avant la fin de l'attente : on cherche d'abord ce mot-ci.
+  if (searchTimer) {
+    clearTimeout(searchTimer);
+    searchTimer = null;
+    await search();
+  }
+  hitList.querySelector("button")?.click();
+});
 tocBtn.addEventListener("click", () => showToc(toc.hidden));
 scroller.addEventListener("pointerdown", () => showToc(false));
+view.addEventListener("keydown", (event) => {
+  const find = (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "f";
+  if (!find && (event.key !== "/" || event.target.closest("input[type=search], textarea"))) return;
+  event.preventDefault();
+  event.stopPropagation();
+  showToc(true);
+  searchInput.focus({ preventScroll: true });
+});
 
 function updatePosition() {
   if (!session) return;

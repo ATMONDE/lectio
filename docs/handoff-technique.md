@@ -380,6 +380,15 @@ Le moteur ne change pas ; c'est la façon de lui présenter le texte qui a été
 
 `CACHE_VERSION` : `lectio-shell-v33`.
 
+## Recherche dans la liseuse — le 24/12/2026
+
+- Une loupe (« / » ou Ctrl+F) ouvre recherche et sommaire dans le même panneau. `findInDocument` (`src/search-panel.js`) est partagé avec la recherche principale ; la liseuse y ajoute les traductions des pages déjà préparées (`extra`).
+- `showHit` : retrouve le paragraphe par les lettres autour du mot, montre l'original s'il était caché, surligne avec `CSS.highlights` (`lis-found`). Mot trouvé dans un tableau ou une diapositive : la page est affichée, sans surlignage.
+- Entrée tapée avant la fin de l'attente cherche d'abord le mot en cours (elle ouvrait un résultat de la recherche précédente), ici et dans le panneau principal.
+- Largeurs en `100%` et non `100vw` : sur ordinateur, la place réservée à la barre de défilement coupait 15 px à droite.
+
+`CACHE_VERSION` : `lectio-shell-v34`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :
