@@ -15,6 +15,7 @@ import { trackStep, constrained, veryConstrained, isIOS, useEngine, registerEngi
 import { BatchTranslator, TranslatorBacking } from "../vendor/bergamot/translator.js";
 // Dépendance circulaire volontaire (utilisée seulement dans des fonctions).
 import { recallTranslation, rememberTranslation } from "./memory.js";
+import { readableError } from "./utils.js";
 import "./ocr.js";
 
 export const LANGUAGES = {
@@ -51,9 +52,9 @@ let registryPromise = null;
 function registry() {
   registryPromise ||= fetch(new URL("./translation-models.json", import.meta.url))
     .then((response) => response.json())
-    .catch((err) => {
+    .catch((cause) => {
       registryPromise = null;
-      throw err;
+      throw new Error("Téléchargement du modèle impossible (catalogue)", { cause });
     });
   return registryPromise;
 }
@@ -106,13 +107,25 @@ async function fetchModelFile(url, checksum) {
 
   // Même fichier déjà en route (nouvel essai) : on attend celui-là.
   if (!downloads.has(url)) {
-    downloads.set(url, downloadModelFile(cache, url, checksum).finally(() => downloads.delete(url)));
+    downloads.set(url, keepModelFile(cache, url, checksum).finally(() => downloads.delete(url)));
   }
   const direct = await downloads.get(url);
   if (direct) return direct.slice(0);
   const stored = await cache.match(url);
   if (!stored) throw new Error("Modèle introuvable dans le cache après téléchargement");
   return stored.arrayBuffer();
+}
+
+// Mémoire de l'appareil pleine : le traducteur sert quand même, sans être
+// gardé pour la prochaine fois.
+async function keepModelFile(cache, url, checksum) {
+  try {
+    return await downloadModelFile(cache, url, checksum);
+  } catch (err) {
+    if (err?.name !== "QuotaExceededError") throw err;
+    console.warn("Plus de place pour garder le traducteur sur l'appareil.");
+    return downloadModelFile(null, url, checksum);
+  }
 }
 
 // Range le fichier dans le cache (et ne retourne rien), ou retourne ses
@@ -253,7 +266,7 @@ let failCurrentJob = null;
 function engineError(err) {
   const message = String(err?.message || err);
   if (/WebAssembly|initiali[sz]e|wasm/i.test(message)) {
-    return new Error("Le moteur de traduction n'a pas pu démarrer sur cet appareil. Recharge la page puis réessaie.");
+    return readableError("Le moteur de traduction n'a pas pu démarrer sur cet appareil. Recharge la page puis réessaie.");
   }
   return err instanceof Error ? err : new Error(message);
 }
@@ -274,7 +287,7 @@ function withJobTimeout(promise) {
         clearTimeout(timer);
         timer = setTimeout(() => {
           resetTranslator();
-          reject(new Error("Le traducteur ne répond plus. Réessaie : il va redémarrer."));
+          reject(readableError("Le traducteur ne répond plus. Réessaie : il va redémarrer."));
         }, JOB_TIMEOUT_MS);
       };
       extendJob();
@@ -320,7 +333,7 @@ function unsupportedPairError(sourceLang, targetLang) {
   const names = Object.values(LANGUAGES)
     .map(({ label }) => label)
     .join(", ");
-  return new Error(
+  return readableError(
     `Paire non prise en charge pour l'instant : ${sourceLang} → ${targetLang}. Langues disponibles : ${names}.`
   );
 }
@@ -461,15 +474,18 @@ export function isSuperseded(err) {
 }
 
 /** Message d'erreur lisible par un humain (jamais une trace technique). */
-export function friendlyTranslationError(err) {
+export function friendlyTranslationError(err, fallback = "Traduction indisponible pour le moment. Réessaie.") {
   const message = err?.message || "";
-  if (!navigator.onLine) {
-    return "Tu es hors connexion et ce traducteur n'a pas encore été téléchargé sur cet appareil.";
+  if (err?.readable) return message;
+  if (err?.name === "QuotaExceededError") return "Il n'y a plus de place sur cet appareil.";
+  // Seuls les vrais échecs de téléchargement accusent le traducteur.
+  if (/Could not fetch|Téléchargement du modèle|Modèle introuvable/i.test(message)) {
+    return navigator.onLine
+      ? "Le traducteur n'a pas pu être téléchargé. Vérifie ta connexion, puis réessaie."
+      : "Tu es hors connexion et ce traducteur n'a pas encore été téléchargé sur cet appareil.";
   }
-  if (/Failed to fetch|NetworkError|Load failed|Could not fetch|Téléchargement du modèle|integrity/i.test(message)) {
-    return "Le traducteur n'a pas pu être téléchargé. Vérifie ta connexion, puis réessaie.";
-  }
-  return message || "Traduction indisponible pour le moment.";
+  if (err instanceof RangeError || /out of memory|allocation failed/i.test(message)) return "Mémoire insuffisante sur cet appareil.";
+  return fallback;
 }
 
 const segmenters = new Map();

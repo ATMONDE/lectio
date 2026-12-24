@@ -15,7 +15,7 @@ export function pausableTimeout(ms, message) {
   let timer = null;
   let fail;
   const expired = new Promise((_, reject) => {
-    fail = () => reject(new Error(message));
+    fail = () => reject(readableError(message));
   });
   expired.catch(() => {});
   const resume = () => {
@@ -104,4 +104,9 @@ export function downloadTextFile(filename, content, mime = "text/plain") {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Erreur dont le message est écrit pour l'utilisateur (montré tel quel). */
+export function readableError(message) {
+  return Object.assign(new Error(message), { readable: true });
 }

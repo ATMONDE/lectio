@@ -918,7 +918,7 @@ function speak(text, lang) {
     const voice = window.speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith(lang));
     if (voice) utterance.voice = voice;
     utterance.onend = resolve;
-    utterance.onerror = (event) => (event.error === "canceled" || event.error === "interrupted" ? resolve() : reject(new Error(event.error)));
+    utterance.onerror = (event) => (event.error === "canceled" || event.error === "interrupted" ? resolve() : reject(Object.assign(new Error(event.error), { voiceless: /unavailable/.test(event.error) })));
     window.speechSynthesis.speak(utterance);
   });
 }
@@ -976,7 +976,7 @@ async function startListening() {
     if (!alive()) return;
     console.warn("Lecture à voix haute interrompue :", err);
     stopListening();
-    showStatus(`Aucune voix ${LANGUAGES[lang]?.label.toLowerCase() || ""} disponible sur cet appareil.`, true);
+    showStatus(err.voiceless ? `Aucune voix ${LANGUAGES[lang]?.label.toLowerCase() || ""} disponible sur cet appareil.` : "La lecture s'est arrêtée. Réessaie.", true);
   }
 }
 listenBtn.addEventListener("click", () => (speaking ? stopListening() : startListening()));

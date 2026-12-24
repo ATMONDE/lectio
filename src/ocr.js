@@ -6,6 +6,7 @@
 // renderOcrTextLayer() dans text-layer.js.
 
 import { freeCanvas, registerEngine, useEngine } from "./device.js";
+import { readableError } from "./utils.js";
 const TESSERACT_LANG = { en: "eng", fr: "fra", es: "spa", de: "deu", it: "ita", nl: "nld", ru: "rus" };
 
 // Chargé à la première page scannée seulement : la plupart des documents
@@ -22,7 +23,7 @@ function loadTesseract() {
     script.onerror = () => {
       tesseractScript = null;
       script.remove();
-      reject(new Error("La reconnaissance de texte n'a pas pu être chargée."));
+      reject(readableError("La reconnaissance de texte n'a pas pu être chargée."));
     };
     document.head.appendChild(script);
   });

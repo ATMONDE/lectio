@@ -158,7 +158,8 @@ async function exportDocument({ bilingual = false, from = 1, to = null } = {}, m
     deliver(blob, name, `${count} page${count > 1 ? "s" : ""}${bilingual ? " en version bilingue" : ""} · ${formatSize(blob.size)}`, { type: maker.type, title: maker.ready });
   } catch (err) {
     console.error("Export impossible :", err);
-    showStatusBar(`L'export a échoué. ${friendlyTranslationError(err)}`, null, true);
+    const why = friendlyTranslationError(err, "Réessaie, ou choisis moins de pages.");
+    showStatusBar(`L'export a échoué. ${why}`, null, true);
   } finally {
     exporting = false;
     dom.exportBtn.disabled = false;

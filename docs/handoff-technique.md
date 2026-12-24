@@ -476,6 +476,15 @@ Un mot demande plusieurs calculs à la suite sur le canal « gloss ». Les derni
 
 `CACHE_VERSION` : `lectio-shell-v44`.
 
+## Des pannes bien expliquées — le 24/12/2026
+
+- `friendlyTranslationError(err, secours)` n'accuse le traducteur que si son téléchargement a échoué. Un message destiné à l'utilisateur se crée avec `readableError` (`src/utils.js`) ; tout autre message technique est remplacé par la phrase de secours, jamais montré.
+- Appareil plein (`QuotaExceededError`) : le modèle est utilisé sans être gardé (`keepModelFile`), la traduction marche quand même.
+- Lecture à voix haute : « Aucune voix » seulement si la voix manque vraiment.
+- Test `pannes` : traducteur injoignable, autre panne, appareil plein, reprise après plantage, voix simulée, noms des boutons.
+
+`CACHE_VERSION` : `lectio-shell-v45`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :
