@@ -361,6 +361,13 @@ async function translateRaw(text, sourceLang, targetLang, html = false) {
   return response?.target?.text ?? "";
 }
 
+/** Poids du traducteur d'une paire, en octets (0 si inconnu). */
+export async function engineSize(sourceLang, targetLang) {
+  const entries = await registry().catch(() => ({}));
+  const files = (resolveRoute(sourceLang, targetLang) || []).flatMap((key) => Object.values(entries[key.replace("-", "")] || {}));
+  return files.reduce((sum, file) => sum + (file.size || 0), 0);
+}
+
 /** Télécharge (si besoin) et charge les modèles d'une paire, avec progression. */
 export async function loadEngine(sourceLang, targetLang, onProgress) {
   const route = resolveRoute(sourceLang, targetLang);

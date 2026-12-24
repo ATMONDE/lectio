@@ -82,6 +82,24 @@ const ok = (name, pass, info = "") => console.log(pass ? "PASS" : "FAIL", name, 
   const first = Date.now() - t;
   ok("cours technique", r.marks.length === 8 && r.marks.every((m) => /^electric field$/i.test(m)), `${first} ms ${JSON.stringify(r)}`);
   await page.screenshot({ path: `${IMAGES}/sens.png` });
+
+  // Synonymes : l'autre sens, téléchargé seulement après un geste
+  const back = [];
+  page.on("request", (r) => r.url().includes("/models/fren/") && back.push(r.url()));
+  r = await find(page, "enceinte", "Aucun");
+  const more = page.locator(".search-meaning");
+  await more.waitFor();
+  const label = await more.textContent();
+  ok("synonyme : proposé, rien de téléchargé", /synonymes · \d+ Mo/.test(label) && !back.length, label);
+  await page.screenshot({ path: `${IMAGES}/synonymes.png` });
+  await more.click();
+  await page.waitForSelector("#side-panel .search-hit", { timeout: 60000 });
+  ok("enceinte → enclosure", /^enceinte → enclosure · 4 résultats$/.test(await status(page)), await status(page));
+  await find(page, "bruit", "Aucun");
+  r = await find(page, "brasseur de modes", "→ mode");
+  ok("groupe de mots synonyme", r.marks.length === 12 && r.marks.every((m) => /^mode stirrer$/i.test(m)), JSON.stringify(r));
+  r = await find(page, "girafe", "Aucun");
+  ok("mot vraiment absent : aucun bouton", /^Aucun/.test(await status(page)) && !(await more.count()), await status(page));
   ok("aucune erreur", !errors.length, errors.join(" ; "));
   await browser.close();
   site.close();

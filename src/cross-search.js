@@ -4,8 +4,8 @@
 // page les mots dont la traduction est celle qu'on a tapée. Rien de plus à
 // télécharger que le traducteur habituel.
 import { dom } from "./dom.js";
-import { LANGUAGES, loadEngine, isEngineReady, translateText, friendlyTranslationError } from "./translate.js";
-import { isPairKnown } from "./lang.js";
+import { LANGUAGES, loadEngine, isEngineReady, engineSize, translateText, friendlyTranslationError } from "./translate.js";
+import { isPairKnown, rememberPair } from "./lang.js";
 import { allGlossary, glossaryReady } from "./glossary.js";
 import { stopSets } from "./word-in-context.js";
 import { icon } from "./utils.js";
@@ -14,6 +14,7 @@ import { fold, pageText, matchesIn, hitButton, MAX_RESULTS } from "./search-pane
 const MAX_WORDS = 4000; // les plus fréquents
 const CHUNK = 48;
 const NEAR = 60; // « facteur de qualité » : ses mots à moins de 60 lettres
+const ARTICLE = { en: "the", fr: "le", es: "el", de: "der", it: "il", nl: "de" };
 const vocabularies = new WeakMap(); // pdfDoc -> Map(langue -> mots par fréquence)
 
 const wordsOf = (text) => text.match(/\p{L}+(?:['’-]\p{L}+)*/gu) || [];
@@ -91,6 +92,61 @@ function passages(text, sources) {
   return spans;
 }
 
+// Résultats dans tout le document : { hits, words }.
+async function collect(doc, sources, phrases, alive) {
+  const hits = [];
+  const words = new Set();
+  for (let num = 1; num <= doc.numPages && hits.length < MAX_RESULTS; num += 1) {
+    const page = await pageText(doc, num);
+    const { text } = page;
+    if (!alive()) return { hits: [], words: [] };
+    const spans = phrases.flatMap((phrase) => matchesIn(page, phrase));
+    for (const span of passages(text, sources)) if (!spans.some(([a, b]) => span[0] < b && span[1] > a)) spans.push(span);
+    spans.sort((x, y) => x[0] - y[0]);
+    for (const [start, end] of spans) {
+      if (hits.length >= MAX_RESULTS) break;
+      hits.push({ num, text, start, end });
+      words.add(text.slice(start, end).toLocaleLowerCase());
+    }
+  }
+  return { hits, words: [...words] };
+}
+
+/**
+ * Dans l'autre sens : la requête est traduite vers la langue du document
+ * (« enceinte » → « enclosure », que le traducteur rend, lui, par
+ * « enclos »). Avec un article, un mot ambigu est lu comme un nom.
+ */
+async function findByQuery(doc, query, { alive, onProgress, onResults }) {
+  const from = dom.sourceLangSelect.value;
+  const to = dom.targetLangSelect.value;
+  const vocabularyWords = (await vocabulary(doc, from, alive)).map((word) => [word, plain(word)]);
+  if (!alive()) return;
+  await loadEngine(to, from, (p) => alive() && onProgress?.(p));
+  rememberPair(to, from);
+  const translate = (text) => translateText(text, to, from);
+  const inDocument = (targets) => new Set(vocabularyWords.filter(([, word]) => targets.some((target) => sameWord(target, word))).map(([word]) => word));
+  const attempt = async (sources) => {
+    if (!alive() || !sources.length || sources.some((set) => !set.size)) return false;
+    const { hits, words } = await collect(doc, sources, [], alive);
+    if (hits.length) onResults(hits, words);
+    return hits.length > 0;
+  };
+  // Le groupe entier d'abord (« brasseur de modes » → « mode stirrer »).
+  if (await attempt(queryWords(await translate(query), from).map((word) => inDocument([word])))) return;
+  const stops = stopSets[to] || new Set();
+  const words = wordsOf(query.toLocaleLowerCase())
+    .map((word) => word.replace(/^(?:[ldjmnstc]|qu)['’]/u, ""))
+    .filter((word) => word.length >= 3 && !stops.has(word));
+  const sources = await Promise.all(
+    words.map(async (word) => {
+      const readings = await Promise.all([translate(word), ARTICLE[to] ? translate(`${ARTICLE[to]} ${word}`) : ""]);
+      return inDocument(readings.flatMap((reading) => queryWords(reading, from)));
+    })
+  );
+  await attempt(sources);
+}
+
 /**
  * Cherche `query` (dans la langue de lecture) à travers les traductions.
  * `onResults(hits, words)` est appelé dès les premiers mots trouvés, puis de
@@ -108,22 +164,8 @@ async function findByMeaning(doc, query, { alive, onProgress, onResults }) {
   const show = async () => {
     if (size() === shown || (!phrases.length && sources.some((set) => !set.size))) return;
     shown = size();
-    const hits = [];
-    const words = new Set();
-    for (let num = 1; num <= doc.numPages && hits.length < MAX_RESULTS; num += 1) {
-      const page = await pageText(doc, num);
-      const { text } = page;
-      if (!alive()) return;
-      const spans = phrases.flatMap((phrase) => matchesIn(page, phrase));
-      for (const span of passages(text, sources)) if (!spans.some(([a, b]) => span[0] < b && span[1] > a)) spans.push(span);
-      spans.sort((x, y) => x[0] - y[0]);
-      for (const [start, end] of spans) {
-        if (hits.length >= MAX_RESULTS) break;
-        hits.push({ num, text, start, end });
-        words.add(text.slice(start, end).toLocaleLowerCase());
-      }
-    }
-    if (hits.length) onResults(hits, [...words]);
+    const { hits, words } = await collect(doc, sources, phrases, alive);
+    if (hits.length) onResults(hits, words);
   };
   const learn = (source, translated) => {
     const targets = wordsOf(translated.toLocaleLowerCase()).map((word) => plain(word.replace(/^(?:[ldjmnstc]|qu)['’]/u, "")));
@@ -166,11 +208,11 @@ export async function searchByMeaning(doc, query, { alive, status, results, open
   status.textContent = nothing;
   if (from === to || !queryWords(query, to).length) return;
 
-  const start = async () => {
-    let found = false;
+  let found = false;
+  const attempt = async (find) => {
     status.textContent = `${query} → …`;
     try {
-      await findByMeaning(doc, query, {
+      await find(doc, query, {
         alive,
         onProgress: (p) => !found && (status.textContent = `${query} → … ${Math.round(p)} %`),
         onResults: (hits, words) => {
@@ -182,20 +224,35 @@ export async function searchByMeaning(doc, query, { alive, status, results, open
         },
       });
       if (alive() && !found) status.textContent = nothing;
+      return alive() && !found;
     } catch (err) {
       console.error("Recherche par le sens impossible :", err);
       if (alive() && !found) status.textContent = friendlyTranslationError(err);
+      return false;
     }
   };
-  if (isEngineReady(from, to) || isPairKnown(from, to)) return start();
-
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "btn btn-outline search-meaning";
-  button.innerHTML = `${icon("gloss")}<span>Chercher en ${LANGUAGES[to].label.toLowerCase()}</span>`;
-  button.addEventListener("click", () => {
-    button.remove();
-    start();
-  });
-  results.replaceChildren(button);
+  const offer = (label, action) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-outline search-meaning";
+    button.innerHTML = `${icon("gloss")}<span>${label}</span>`;
+    button.addEventListener("click", () => {
+      button.remove();
+      action();
+    });
+    results.replaceChildren(button);
+  };
+  const onDevice = (a, b) => isEngineReady(a, b) || isPairKnown(a, b);
+  const start = async () => {
+    if (!(await attempt(findByMeaning))) return;
+    if (onDevice(to, from)) {
+      await attempt(findByQuery);
+      return;
+    }
+    // Les synonymes demandent le traducteur de l'autre sens.
+    const size = Math.round((await engineSize(to, from)) / 1e6);
+    if (alive()) offer(`Chercher les synonymes${size ? ` · ${size} Mo` : ""}`, () => attempt(findByQuery));
+  };
+  if (onDevice(from, to)) return start();
+  offer(`Chercher en ${LANGUAGES[to].label.toLowerCase()}`, start);
 }

@@ -229,6 +229,11 @@ function rememberCurrentPair() {
   const source = dom.sourceLangSelect.value;
   const target = dom.targetLangSelect.value;
   if (!isEngineReady(source, target)) return;
+  rememberPair(source, target);
+}
+
+/** Note que le traducteur de cette paire est déjà sur l'appareil. */
+export function rememberPair(source, target) {
   const pairs = knownPairs().add(`${source}:${target}`);
   try {
     localStorage.setItem(KNOWN_KEY, JSON.stringify([...pairs]));

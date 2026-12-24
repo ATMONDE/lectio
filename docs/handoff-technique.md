@@ -485,6 +485,14 @@ Un mot demande plusieurs calculs à la suite sur le canal « gloss ». Les derni
 
 `CACHE_VERSION` : `lectio-shell-v45`.
 
+## Recherche : les synonymes — le 24/12/2026
+
+- Rien trouvé en traduisant le vocabulaire du document : la requête est traduite dans l'autre sens (`findByQuery`, `src/cross-search.js`). « enceinte » → « enclosure », que le traducteur rend, lui, par « enclos ».
+- Le groupe entier est essayé d'abord (« brasseur de modes » → « mode stirrer »), puis chaque mot seul et avec un article (sans article, « enceinte » donne « pregnant »).
+- L'autre sens est un second modèle : jamais téléchargé sans un geste (bouton avec le poids, `engineSize`). Une fois sur l'appareil (`rememberPair`), la recherche enchaîne toute seule.
+
+`CACHE_VERSION` : `lectio-shell-v46`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :
