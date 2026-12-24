@@ -6,8 +6,9 @@
 
 1. **Chaque bouton important porte son nom**, en mots de tous les jours (« Traduire », « Mode lecture », « Mes documents »). Une icône seule est réservée aux gestes que tout le monde connaît (retour, fermer, corbeille, + et −) et garde un `aria-label` et un `title`.
 2. **Une chose à faire par écran.** À l'accueil : ouvrir ou continuer. En lecture : la page, rien d'autre par-dessus. Aucune fenêtre ne s'ouvre d'elle-même.
-3. **Une seule couleur d'accent**, le bleu onde, que le lecteur peut changer.
-4. **Aucune couleur hors de `src/design/tokens.css`.** `tests/design.test.js` le vérifie, avec les contrastes de chaque thème et de chaque encre.
+3. **Les textes de présentation sont ceux du propriétaire** (« Lis dans leur langue. Comprends dans la tienne. », la phrase qui suit, les trois principes) : on ne les réécrit pas sans son accord.
+4. **Une seule couleur d'accent**, le bleu onde, que le lecteur peut changer.
+5. **Aucune couleur hors de `src/design/tokens.css`.** `tests/design.test.js` le vérifie, avec les contrastes de chaque thème et de chaque encre.
 
 ## Fondations
 

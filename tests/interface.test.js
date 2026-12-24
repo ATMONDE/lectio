@@ -27,7 +27,7 @@ const SIZES = [
         );
       await page.goto(site.url);
       await page.waitForTimeout(700);
-      ok(`${tag} : l'accueil dit quoi faire`, (await texts("#home-title, #home-open-btn")).join("|") === "Lis tes documents étrangers dans ta langue|Ouvrir un document");
+      ok(`${tag} : l'accueil dit quoi faire`, (await texts("#home-title, #home-open-btn")).join("|") .replace(/\s+/g, " ") === "Lis dans leur langue. Comprends dans la tienne.|Ouvrir un document");
       const first = await overflow();
 
       for (const file of [SAMPLE, `${DOCUMENTS}/cours.pptx`, `${PDF}/chambers.pdf`]) {

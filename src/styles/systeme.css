@@ -72,22 +72,17 @@
   width: min(1180px, 100%);
   padding: clamp(20px, 4vw, 56px) clamp(16px, 4vw, 48px) var(--s6);
 }
-.home-title {
-  margin-top: 0;
-  font-size: clamp(38px, 5vw, 64px);
-  line-height: 1.04;
-}
 /* Déjà des documents : la présentation se fait courte, sans disparaître. */
 [data-returning="on"] .home-hero {
   grid-template-columns: minmax(0, 1fr);
 }
-[data-returning="on"] .home-title {
-  font-size: clamp(28px, 3.4vw, 40px);
+[data-returning="on"] .home-lede {
+  margin-top: var(--s4);
 }
 [data-returning="on"] .home-cta {
   margin-top: var(--s4);
 }
-[data-returning="on"] :is(.specimen, .steps, .home-lede, #sample-btn) {
+[data-returning="on"] :is(.specimen, #sample-btn) {
   display: none;
 }
 .home-cta {

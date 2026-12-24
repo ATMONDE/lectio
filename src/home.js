@@ -6,6 +6,7 @@ import { toast } from "./toast.js";
 import { state } from "./state.js";
 import { listDocuments } from "./db.js";
 import { escapeHtml, icon, prettyTitle } from "./utils.js";
+import { hideFirstHint } from "./first-hint.js";
 import { coverHtml, documentRow, progressLabel } from "./document-list.js";
 import { animate, spring, stagger, rise, prefersReducedMotion } from "./fx.js";
 // Dépendances circulaires volontaires (utilisées seulement dans des fonctions).
@@ -24,8 +25,9 @@ export function showHome() {
   dom.home.hidden = false;
   dom.readProgressBar.style.transform = "scaleX(0)";
   dom.homeBtn.setAttribute("aria-label", "Lectio");
-  document.title = "Lectio — lis tes documents étrangers dans ta langue";
+  document.title = "Lectio — lis dans leur langue, comprends dans la tienne";
   window.scrollTo({ top: 0, behavior: "auto" });
+  hideFirstHint();
   renderDocuments();
   startSpecimenDemo();
 }

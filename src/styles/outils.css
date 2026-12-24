@@ -225,9 +225,12 @@ body[data-view="reader"] .brand-back {
     justify-content: center;
     min-height: 52px;
   }
-  .steps {
+  .principles {
     grid-template-columns: 1fr;
-    margin-top: var(--s6);
+  }
+  .kicker {
+    font-size: 11px;
+    letter-spacing: 0.1em;
   }
   .resume-open {
     grid-template-columns: 104px minmax(0, 1fr);

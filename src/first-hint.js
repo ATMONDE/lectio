@@ -2,6 +2,7 @@
 import { toast } from "./toast.js";
 
 const KEY = "lectio:hint-seen";
+let dismiss = null;
 
 export function showFirstHint() {
   try {
@@ -11,5 +12,11 @@ export function showFirstHint() {
     return; // sans stockage, le conseil reviendrait à chaque document
   }
   const touch = window.matchMedia("(hover: none)").matches;
-  toast(`${touch ? "Touche" : "Clique sur"} un mot pour voir sa traduction.`, { duration: 7000 });
+  dismiss = toast(`${touch ? "Touche" : "Clique sur"} un mot pour voir sa traduction.`, { duration: 7000 });
+}
+
+/** De retour à l'accueil : le conseil n'a plus d'objet. */
+export function hideFirstHint() {
+  dismiss?.();
+  dismiss = null;
 }
