@@ -170,6 +170,7 @@ async function applyFullPageOverlay(num) {
     if (!stillWanted()) return;
     pState.translated = translated;
     pState.overlayLangKey = langKey;
+    if (evenSizes(pState, page, translated)) drawOverlay(num, false);
     hideStatusBar();
     offerDownload();
   } catch (err) {
@@ -348,8 +349,10 @@ function detectOptical() {
 const drawnSize = (size) => (optical ? Math.max(OPTICAL_SIZE, size) : size);
 
 // Prépare la mesure ; ce que mesure le canvas est à multiplier par le retour.
+let boldFont = ""; // même police en gras, pour un début de paragraphe (BOLD)
 function measureAs(paragraph, size, bold) {
   const drawn = drawnSize(size);
+  boldFont = fontSpec(paragraph, drawn, true);
   measureCtx.font = fontSpec(paragraph, drawn, bold);
   return size / drawn;
 }
@@ -409,7 +412,7 @@ const fontLoads = new Map();
 function ensureFonts(paragraphs) {
   const specs = new Set(paragraphs.map((paragraph) => fontSpec(paragraph, 16)));
   // Une page scannée peut révéler du gras après analyse de l'encre.
-  paragraphs.filter((p) => p.scanned).forEach((p) => specs.add(fontSpec(p, 16, true)));
+  paragraphs.filter((p) => p.scanned || p.boldLead).forEach((p) => specs.add(fontSpec(p, 16, true)));
   return Promise.all(
     [...specs].map((spec) => {
       if (!fontLoads.has(spec)) fontLoads.set(spec, document.fonts.load(spec).catch(() => {}));
@@ -483,14 +486,31 @@ function paperRight(pState, [r, g, b], left, top, height, maxWidth) {
   return maxWidth;
 }
 
+// Bord droit de la colonne : le plus loin où finissent les paragraphes de même
+// corps qui commencent au même endroit. Un texte non justifié s'arrête
+// souvent avant, faute d'un mot assez court pour finir la ligne.
+function columnEdge(paragraph, page) {
+  const { left, height } = paragraph.lines[0];
+  let edge = 0;
+  page.paragraphs.forEach((other) => {
+    const [first] = other.lines;
+    if (other.lines.length < 2 || Math.abs(first.height - height) > height * 0.15 || Math.abs(first.left - left) > height * 3) return;
+    other.lines.forEach((line) => {
+      edge = Math.max(edge, line.left + line.width);
+    });
+  });
+  return edge;
+}
+
 // Emplacements où la traduction peut s'écrire : les lignes d'origine, la
 // fin de la dernière ligne, puis l'espace libre sous le paragraphe.
 function buildSlots(paragraph, page) {
   const lines = paragraph.lines;
   const self = paragraph.self || paragraph;
   const colLeft = Math.min(...lines.map((l) => l.left));
-  const colRight = Math.max(...lines.map((l) => l.left + l.width));
+  const ownRight = Math.max(...lines.map((l) => l.left + l.width));
   const single = lines.length === 1;
+  const colRight = single ? ownRight : Math.max(ownRight, columnEdge(paragraph, page));
   const last = lines[lines.length - 1];
   const pitch = single
     ? last.height * 1.3
@@ -517,7 +537,9 @@ function buildSlots(paragraph, page) {
     let edge = single ? Math.max(colRight, page.right, pageEdge) : colRight;
     // Jamais au-delà du bord de la page.
     if (page.width) edge = Math.min(edge, Math.max(colRight, page.width - Math.min(page.left, last.height)));
-    slots[slots.length - 1].maxWidth = Math.max(last.width, edge - last.left);
+    slots.forEach((slot, i) => {
+      slot.maxWidth = Math.max(slot.width, (i === slots.length - 1 ? edge : colRight) - slot.left);
+    });
   }
   // …sans jamais déborder sur ce qui suit à droite : autre bloc de texte
   // (colonne, étiquette) ou dessin (formule en image, schéma, cadre).
@@ -608,16 +630,46 @@ function compose(paragraph, page, text, baseSize, bold, chips = []) {
     return { size, centered, slots: used, ...fillSlots(words, used, measure) };
   };
 
+  // Interligne un peu resserré : une à trois lignes de plus dans la même
+  // hauteur, plutôt qu'un corps bien plus petit. Les lignes d'origine ne
+  // servent alors plus que de cache.
+  const { lines } = paragraph;
+  const roomy = lines.length >= 4 && !centered && !(paragraph.scanned && !paragraph.exact);
+  const squeeze = (size, more) => {
+    const count = lines.length + extras.length + more;
+    const top = lines[0].top;
+    const bottom = (extras[extras.length - 1] || lines[lines.length - 1]).top;
+    const pitch = (bottom - top) / (count - 1);
+    if (pitch < size * 1.18) return null;
+    const left = median(lines.slice(1).map((line) => line.left));
+    const right = Math.max(...slots.map((slot) => slot.left + slot.maxWidth));
+    const fresh = Array.from({ length: count }, (_, i) => {
+      const from = i ? left : lines[0].left;
+      return { left: from, top: top + pitch * i, width: 0, height: lines[0].height, maxWidth: right - from, extra: true, bare: true };
+    });
+    const unit = measureAs(paragraph, size, bold);
+    const filled = fillSlots(words, fresh, (word) => measureMarked(word, chips, size / baseSize, unit));
+    return { size, centered, slots: [...slots, ...fresh], ...filled, lines: [...slots.map(() => ({ text: "", width: 0 })), ...filled.lines] };
+  };
+
   const candidates = [[1, 0], [0.95, 0]];
   // Titre ou étiquette d'une ligne : un corps un peu plus petit vaut mieux
   // qu'une seconde ligne qui irait se poser sur le texte voisin.
-  if (paragraph.lines.length === 1) candidates.push([0.9, 0], [0.85, 0]);
+  // (Une vraie phrase, elle, passe à la ligne quand la place est libre.)
+  if (paragraph.lines.length === 1 && paragraph.text.length <= 60) candidates.push([0.9, 0], [0.85, 0]);
   for (let k = 1; k <= extras.length; k += 1) candidates.push([1, k], [0.95, k]);
-  for (let ratio = 0.9; ratio >= 0.68; ratio -= 0.04) candidates.push([ratio, extras.length]);
+  for (let ratio = 0.92; ratio >= 0.68; ratio -= 0.04) {
+    candidates.push([ratio, extras.length]);
+    if (roomy) for (let more = 1; more <= 3; more += 1) candidates.push([ratio, extras.length, more]);
+  }
 
+  // Taille commune aux paragraphes de même corps (voir evenSizes).
+  const cap = paragraph.maxRatio || 1;
   let result = null;
-  for (const [ratio, extraCount] of candidates) {
-    result = attempt(baseSize * ratio, extraCount);
+  for (const [ratio, extraCount, more] of cap < 1 ? [[cap, 0], ...candidates.map(([r, ...rest]) => [Math.min(r, cap), ...rest])] : candidates) {
+    const next = more ? squeeze(baseSize * ratio, more) : attempt(baseSize * ratio, extraCount);
+    if (!next) continue;
+    result = next;
     if (!result.overflow) break;
   }
   return result;
@@ -695,12 +747,14 @@ export function composeParagraph(pState, page, index, text) {
   const look = paragraphLook(pState, paragraph);
   const bold = paragraph.bold || looksBold(paragraph, page);
   const baseSize = median(paragraph.lines.map((line) => line.height)) * (loose ? 0.84 : 0.97);
+  if (!bold) text = embolden(text, paragraph.boldLead);
   const layout = compose(paragraph, page, text, baseSize, bold, chips);
   const chipScale = layout.size / baseSize;
   const font = fontSpec(paragraph, layout.size, bold);
 
   const unit = measureAs(paragraph, layout.size, bold);
   const drawnFont = measureCtx.font;
+  const drawnBold = boldFont;
   const metrics = measureCtx.measureText("Hg");
   const ascent = metrics.fontBoundingBoxAscent * unit || layout.size * 0.8;
   const descent = metrics.fontBoundingBoxDescent * unit || layout.size * 0.2;
@@ -716,7 +770,7 @@ export function composeParagraph(pState, page, index, text) {
     // s'arrête avant, pour ne pas l'entamer.
     const limit = slot.extra ? null : look.tightBelow?.[i];
     if (limit != null) height = slot.height + padTop + Math.max(0, limit - 0.5);
-    const background = look.backgrounds[Math.min(i, look.backgrounds.length - 1)];
+    const background = slot.bare ? "transparent" : look.backgrounds[Math.min(i, look.backgrounds.length - 1)];
     // Le cache couvre toujours toute la ligne d'origine, et s'élargit si la
     // traduction va plus loin.
     const textWidth = Math.min(content.width, slot.maxWidth);
@@ -730,9 +784,10 @@ export function composeParagraph(pState, page, index, text) {
       height,
       background,
       // Fond non uni (scan, photo) : bords estompés, pas de rectangle net.
-      blur: look.uneven ? Math.max(2, slot.height * 0.3) : 0,
+      blur: look.uneven && !slot.bare ? Math.max(2, slot.height * 0.3) : 0,
       color: look.color,
       font,
+      drawnBold,
       drawnFont, // pour un canvas : à peindre à l'échelle `unit`
       unit,
       optical: optical ? drawnSize(layout.size) : 0,
@@ -746,9 +801,9 @@ export function composeParagraph(pState, page, index, text) {
       scaleX: 1,
       wordSpacing: 0,
       // Formules recopiées de l'original, à l'échelle du texte traduit.
-      chips: content.text?.includes("\uE000") ? chips : null,
+      chips: content.text && /[\uE000\u2063]/u.test(content.text) ? chips : null,
       chipScale,
-      plain: plainText(content.text, paragraph),
+      plain: plainText(content.text, paragraph)?.replaceAll(BOLD, ""),
     };
     if (content.text) {
       if (content.width > slot.maxWidth) {
@@ -767,6 +822,44 @@ export function composeParagraph(pState, page, index, text) {
     ops.push(op);
   });
   return ops;
+}
+
+/**
+ * Une page, un corps : sans cela, un paragraphe dont la traduction s'allonge
+ * était écrit en petit à côté d'un autre resté en grand. Les paragraphes de
+ * même corps d'origine s'accordent sur une taille proche des plus petits,
+ * sans jamais descendre pour cela sous 86 %. Retourne vrai si une taille change.
+ */
+export function evenSizes(pState, page, texts) {
+  const groups = [];
+  texts.forEach((text, i) => {
+    const paragraph = pState.paragraphs[i];
+    if (!text || !paragraph?.lines.length || paragraph.scanned) return;
+    const own = hung(paragraph);
+    paragraph.maxRatio = own.maxRatio = 1;
+    const height = median(paragraph.lines.map((line) => line.height));
+    const [op] = composeParagraph(pState, page, i, text).filter((o) => o.text);
+    if (!op) return;
+    const group = groups.find((g) => Math.abs(g.height - height) < g.height * 0.04 && g.kind === paragraph.kind && g.bold === paragraph.bold);
+    const member = { paragraph, own, ratio: op.chipScale, weight: paragraph.text.length };
+    if (group) group.members.push(member);
+    else groups.push({ height, kind: paragraph.kind, bold: paragraph.bold, members: [member] });
+  });
+  let changed = false;
+  groups.forEach(({ members }) => {
+    // Seuls les vrais paragraphes décident ; un mot isolé, trop serré dans sa
+    // case, ne rapetisse pas toute la page.
+    const ratios = members.filter((m) => m.weight > 60).map((m) => m.ratio).sort((a, b) => a - b);
+    if (ratios.length < 2) return;
+    const common = Math.max(0.86, ratios[Math.floor(ratios.length / 4)]);
+    if (common > 0.985) return;
+    members.forEach((m) => {
+      if (m.ratio <= common + 0.005) return;
+      m.paragraph.maxRatio = m.own.maxRatio = common;
+      changed = true;
+    });
+  });
+  return changed;
 }
 
 function drawParagraph(pState, page, index, text, animated) {
@@ -906,8 +999,22 @@ function formulaChips(pState, paragraph) {
   return list;
 }
 
+// Marque (invisible) d'un mot en gras dans un paragraphe qui ne l'est pas.
+const BOLD = "\u2063";
+function embolden(text, count) {
+  if (!count) return text;
+  let end = 0;
+  for (const match of text.matchAll(/[.:](?=\s|$)/gu)) {
+    end = match.index + 1;
+    count -= 1;
+    if (!count) break;
+  }
+  if (count || end > 90 || end >= text.trimEnd().length) return text;
+  return text.slice(0, end).replace(/(^|\s)(?=[^\s:])/gu, `$1${BOLD}`) + text.slice(end);
+}
+
 function splitMarked(text) {
-  return text.split(/(\uE000\d+\uE001)/u).filter(Boolean);
+  return text.split(/(\uE000\d+\uE001|\u2063[^\s\uE000]+)/u).filter(Boolean);
 }
 
 function chipOf(part, chips) {
@@ -916,9 +1023,16 @@ function chipOf(part, chips) {
 }
 
 function measureMarked(word, chips, scale, unit) {
-  if (!word.includes("\uE000")) return measureCtx.measureText(word).width * unit;
+  if (!word.includes("\uE000") && !word.includes(BOLD)) return measureCtx.measureText(word).width * unit;
   return splitMarked(word).reduce((sum, part) => {
     const chip = chipOf(part, chips);
+    if (part.startsWith(BOLD)) {
+      const font = measureCtx.font;
+      measureCtx.font = boldFont;
+      const width = measureCtx.measureText(part.slice(1)).width * unit;
+      measureCtx.font = font;
+      return sum + width;
+    }
     return sum + (chip ? (chip.w + 2 * chip.pad) * scale : measureCtx.measureText(part).width * unit);
   }, 0);
 }
@@ -927,6 +1041,13 @@ function measureMarked(word, chips, scale, unit) {
 function appendMarked(inner, op) {
   splitMarked(op.text).forEach((part) => {
     const chip = chipOf(part, op.chips);
+    if (part.startsWith(BOLD)) {
+      const strong = document.createElement("b");
+      strong.style.fontWeight = "700";
+      strong.textContent = part.slice(1);
+      inner.append(strong);
+      return;
+    }
     if (!chip) {
       inner.append(part);
       return;
@@ -953,6 +1074,13 @@ function paintMarked(ctx, op) {
   let x = 0;
   splitMarked(op.text).forEach((part) => {
     const chip = chipOf(part, op.chips);
+    if (part.startsWith(BOLD)) {
+      ctx.font = op.drawnBold;
+      ctx.fillText(part.slice(1), x, 0);
+      x += ctx.measureText(part.slice(1)).width;
+      ctx.font = op.drawnFont;
+      return;
+    }
     if (!chip) {
       ctx.fillText(part, x, 0);
       x += ctx.measureText(part).width;

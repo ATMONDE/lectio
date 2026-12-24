@@ -40,6 +40,15 @@ const ok = (name, pass, info = "") => console.log(pass ? "PASS" : "FAIL", name, 
   ok("huit enchaînements rapides", good === 8, bad.join(" | "));
   await page.context().close();
 
+  // Paragraphes de même corps : une seule taille sur la page
+  page = await open("colonnes.pdf", pc);
+  await page.keyboard.press("t");
+  await page.waitForFunction(() => { const l = [...document.querySelectorAll(".overlay-line")]; return l.length > 4 && !l.some((x) => x.classList.contains("is-pending")); }, null, { timeout: 90000 });
+  await page.waitForTimeout(900);
+  const sizes = await page.evaluate(() => [...new Set([...document.querySelectorAll(".overlay-line > span")].filter((s) => s.textContent.trim()).map((s) => parseFloat(getComputedStyle(s).fontSize).toFixed(1)))]);
+  ok("une seule taille de texte", sizes.length === 1, sizes.join(" "));
+  await page.context().close();
+
   for (const [tag, options] of [["ordinateur", pc], ["téléphone", devices["Pixel 7"]]])
     for (const file of ["colonnes.pdf", "chambers.pdf", "tab.pdf"]) {
       page = await open(file, options);

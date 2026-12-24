@@ -15,7 +15,7 @@ import { state } from "./state.js";
 import { drawPage, modelOfPage } from "./page-model.js";
 import { translateParagraphs } from "./protect.js";
 import { LANGUAGES, loadEngine, friendlyTranslationError } from "./translate.js";
-import { composeParagraph, paintParagraph, pageGeometry, ensureFonts } from "./full-doc-overlay.js";
+import { composeParagraph, evenSizes, paintParagraph, pageGeometry, ensureFonts } from "./full-doc-overlay.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
 import { toast } from "./toast.js";
 import { initSegmented } from "./segmented.js";
@@ -259,12 +259,14 @@ async function exportPage(doc, num, sourceLang, targetLang, writer, { bilingual 
 
     // On compose TOUT avant de peindre : les couleurs sont relevées sur la
     // page d'origine, pas sur une page déjà partiellement recouverte.
-    const all = [];
     // `null` : paragraphe laissé tel quel (formule, code, chiffres…).
-    const onEach = (text, i) => text != null && all.push(composeParagraph(pseudo, geometry, i, text));
-    if (known) known.forEach(onEach);
-    else await translateParagraphs(model, sourceLang, targetLang, { onEngineNeeded, onEach, wanted: () => !cancelled, ahead: 5 });
+    const texts = known || [];
+    if (!known) {
+      await translateParagraphs(model, sourceLang, targetLang, { onEngineNeeded, onEach: (text) => texts.push(text), wanted: () => !cancelled, ahead: 5 });
+    }
     if (cancelled) return;
+    evenSizes(pseudo, geometry, texts);
+    const all = texts.map((text, i) => (text == null ? [] : composeParagraph(pseudo, geometry, i, text)));
     all.forEach((ops) => {
       paintParagraph(ctx, ops);
       textOps.push(...ops.filter((op) => op.text).map((op) => ({ ...op, text: op.plain ?? op.text })));

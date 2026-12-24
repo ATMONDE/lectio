@@ -315,6 +315,16 @@ function markerOf(tokens, lines) {
   return { text: first.display, left: second.left };
 }
 
+// Début en gras d'un paragraphe ordinaire (« Attention. », « Figure 2. ») :
+// le nombre de « . » et « : » qu'il contient, pour le retrouver traduit.
+function boldLeadOf(runs) {
+  let lead = "";
+  let i = 0;
+  while (i < runs.length && runs[i].font?.bold) lead += runs[i++].str;
+  if (!i || i === runs.length || lead.length > 60 || !/[.:]\s*$/u.test(lead)) return 0;
+  return (lead.match(/[.:](?=\s|$)/gu) || []).length;
+}
+
 // Regroupe les fragments de pdf.js en lignes visuelles puis en paragraphes.
 // Retourne un tableau de paragraphes, chacun étant un tableau de lignes
 // ({ runs, height }).
@@ -520,6 +530,7 @@ function buildParagraph(lines, lang) {
     italic: votes.italic > votes.prose / 2,
     justified: isJustified(lineBoxes),
     marker: markerOf(tokens, lineBoxes),
+    boldLead: boldLeadOf(lines[0].runs),
     leaderRight: lines.length === 1 ? lines[0].runs[lines[0].runs.length - 1].leaderRight : undefined,
     folio: Boolean(lines[0].runs[0].afterLeader) && /^[\divxlc]+$/iu.test(text.trim()),
     // Boîte de chaque mot (repère du texte ci-dessus) : sert à recopier une

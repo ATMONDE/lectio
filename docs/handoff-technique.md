@@ -511,9 +511,19 @@ Essai sur des pages fabriquées (`varie.pdf`, test `mise-en-page`). Corrigé :
 - Nom propre seul : une parenthèse inventée par le moteur est retirée. Espace insécable française avant « : ; ! ? ».
 - Un jambage de la ligne du dessus n'est plus pris pour un obstacle (`paperRight`).
 
-Reste : le gras en début de paragraphe (« Warning. ») n'est pas repris ; une étiquette de schéma traduite peut couper un trait.
+Reste : une étiquette de schéma traduite peut couper un trait.
 
 `CACHE_VERSION` : `lectio-shell-v48`.
+
+## Une page, un corps — le 24/12/2026
+
+- `columnEdge` : la traduction va jusqu'au bord de la colonne (le plus loin où finissent les paragraphes voisins), plus seulement jusqu'à la fin de chaque ligne d'origine.
+- `squeeze` : sur au moins quatre lignes, une à trois lignes de plus dans la même hauteur avant de réduire fortement le corps.
+- `evenSizes` : une fois la page traduite, les paragraphes de même corps d'origine prennent une taille commune (jamais moins de 86 % pour cela). Même calcul à l'export PDF.
+- Mesuré sur `long.pdf` (part du corps d'origine, page 2) : de 83 à 97 % avant, 89 % partout après. Le plus petit de la page 1 passe de 72 à 78 %.
+- Gras en début de paragraphe repris (« Avertissement. », « Figure 2. ») : `boldLead`, marque U+2063 devant chaque mot gras, retirée du texte copié.
+
+`CACHE_VERSION` : `lectio-shell-v49`.
 
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 

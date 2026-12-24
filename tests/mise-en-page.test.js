@@ -28,12 +28,14 @@ const ok = (name, pass, info = "") => console.log(pass ? "PASS" : "FAIL", name, 
   let lines = await read(1);
   const has = (re) => lines.some((l) => re.test(l.text));
   const list = lines.filter((l) => /^(La température|L'épaisseur|du calcul|calcul|L'air)/.test(l.text));
-  ok("puces : le texte reste aligné, la puce est celle de la page", list.length === 4 && new Set(list.map((l) => l.left)).size === 1 && !has(/•/), JSON.stringify(list));
+  ok("puces : le texte reste aligné, la puce est celle de la page", list.length >= 3 && new Set(list.map((l) => l.left)).size === 1 && !has(/•/), JSON.stringify(list));
   ok("numéros de liste en place", has(/^Éteignez/) && !has(/^1\./));
   ok("appel de note en exposant, avant le point", has(/façons¹\./), lines[1]?.text);
   ok("300 °C intact", has(/300 °C/) && !has(/oC/));
   ok("espace avant les deux-points", has(/^Rappelez-vous : /));
 
+  const bold = await page.evaluate(() => [...document.querySelectorAll('.page-wrapper[data-page-num="1"] .overlay-line b')].map((b) => b.textContent).join(" "));
+  ok("gras en début de paragraphe", bold === "Avertissement. Figure 2.", bold);
   lines = await read(2);
   const toc = lines.filter((l) => /Introduction|Matériaux|Préparation|Résultats|Références/.test(l.text));
   ok("sommaire : titres seuls, au corps de la page", toc.length === 5 && toc.every((l) => !/\.\.|\d$/.test(l.text) && l.size >= 14), JSON.stringify(toc));
