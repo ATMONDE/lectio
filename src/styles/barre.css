@@ -77,7 +77,6 @@ body.is-scrolled .topbar {
   font-weight: 500;
   font-style: italic;
   letter-spacing: -0.01em;
-  transform: translateY(3px);
 }
 
 .doc-heading {
@@ -113,9 +112,6 @@ body.is-scrolled .topbar {
   flex-shrink: 0;
 }
 body[data-view="home"] .reader-only {
-  display: none;
-}
-body[data-view="reader"] .brand-name {
   display: none;
 }
 .topbar-sep {

@@ -1,5 +1,5 @@
 /* ═══ Système de design de Lectio ═══════════════════════════════════════
-   Principes : l'icône avant le mot, le document avant l'interface, une seule
+   Principes : chaque bouton dit son nom, le document avant l'interface, une seule
    couleur d'encre. Trois formats : téléphone (< 720), tablette (720-1179),
    ordinateur (≥ 1180). Référence : docs/design.md.
    ═════════════════════════════════════════════════════════════════════ */
@@ -72,14 +72,23 @@
   width: min(1180px, 100%);
   padding: clamp(20px, 4vw, 56px) clamp(16px, 4vw, 48px) var(--s6);
 }
-[data-returning="on"] .home-hero,
-[data-returning="on"] .promises {
-  display: none;
-}
 .home-title {
-  font-size: var(--t-display);
-  line-height: 0.98;
-  letter-spacing: -0.03em;
+  margin-top: 0;
+  font-size: clamp(38px, 5vw, 64px);
+  line-height: 1.04;
+}
+/* Déjà des documents : la présentation se fait courte, sans disparaître. */
+[data-returning="on"] .home-hero {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-returning="on"] .home-title {
+  font-size: clamp(28px, 3.4vw, 40px);
+}
+[data-returning="on"] .home-cta {
+  margin-top: var(--s4);
+}
+[data-returning="on"] :is(.specimen, .steps, .home-lede, #sample-btn) {
+  display: none;
 }
 .home-cta {
   display: flex;
@@ -87,243 +96,6 @@
   gap: var(--s3);
   margin-top: var(--s6);
 }
-.promises {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s3) var(--s6);
-  margin: var(--s7) 0 0;
-  padding: 0;
-  list-style: none;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-.promises li {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-}
-.promises .icon {
-  width: 22px;
-  height: 22px;
-  color: var(--accent-text);
-}
-
-/* Le bureau : livre ouvert + carte */
-.desk {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
-  gap: var(--s5);
-  margin-bottom: var(--s7);
-}
-.desk[hidden] {
-  display: none;
-}
-.desk:not(:has(.desk-card)) {
-  grid-template-columns: minmax(0, 1fr);
-}
-.desk-book {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  height: clamp(240px, 34vw, 400px);
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: var(--page);
-  box-shadow: var(--shadow-page);
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-  overflow: hidden;
-  transition: transform var(--calm) var(--ease-out);
-}
-/* Le pli, entre les deux pages. */
-.desk-book::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent 44%, hsl(var(--shadow-color) / 0.13) 49.6%, hsl(var(--shadow-color) / 0.24) 50%, hsl(var(--shadow-color) / 0.1) 50.4%, transparent 57%);
-  pointer-events: none;
-}
-.desk-left {
-  overflow: hidden;
-  background: var(--accent-wash);
-}
-.desk-left img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: top;
-}
-:root[data-theme="night"] .desk-left img {
-  filter: brightness(0.82);
-}
-.desk-left b {
-  display: grid;
-  place-items: center;
-  height: 100%;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-family: var(--serif);
-  font-size: 120px;
-  font-style: italic;
-  font-weight: 400;
-}
-.desk-right {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 0;
-  padding: clamp(18px, 3vw, 40px) clamp(18px, 3vw, 40px) clamp(16px, 2.6vw, 32px) clamp(22px, 3.6vw, 48px);
-}
-.desk-title {
-  display: -webkit-box;
-  overflow: hidden;
-  font-family: var(--serif);
-  font-size: clamp(21px, 2.9vw, 38px);
-  font-weight: 500;
-  line-height: 1.12;
-  letter-spacing: -0.015em;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-}
-.desk-progress {
-  width: 100%;
-  height: 3px;
-  margin-top: auto;
-  border-radius: 2px;
-  background: var(--rule);
-}
-.desk-progress i {
-  display: block;
-  height: 100%;
-  border-radius: 2px;
-  background: var(--accent);
-}
-.desk-page {
-  margin-top: var(--s3);
-  font-family: var(--mono);
-  font-size: var(--t-read);
-}
-.desk-page small {
-  color: var(--text-muted);
-}
-.desk-go {
-  position: absolute;
-  right: clamp(14px, 2.4vw, 32px);
-  bottom: clamp(12px, 2vw, 26px);
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
-  transition: transform var(--calm) var(--ease-out);
-}
-.desk-progress {
-  max-width: calc(100% - 68px);
-}
-@media (hover: hover) {
-  .desk-book:hover .desk-go {
-    transform: translateX(5px);
-  }
-}
-.desk-card {
-  padding: 0;
-  border: 0;
-  background: none;
-  perspective: 1100px;
-  cursor: pointer;
-}
-.desk-card-in {
-  position: relative;
-  display: block;
-  height: 100%;
-  min-height: 120px;
-  transform-style: preserve-3d;
-  transition: transform 0.55s var(--ease-out);
-}
-.desk-card.is-flipped .desk-card-in {
-  transform: rotateY(180deg);
-}
-.desk-face {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: var(--s4);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-l);
-  background: var(--surface);
-  color: var(--text);
-  font-family: var(--serif);
-  font-size: clamp(20px, 2.2vw, 28px);
-  line-height: 1.2;
-  overflow-wrap: anywhere;
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
-}
-.desk-face.is-back {
-  border-color: transparent;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-style: italic;
-  transform: rotateY(180deg);
-}
-
-.desk-face .icon {
-  position: absolute;
-  right: 14px;
-  bottom: 14px;
-  width: 18px;
-  height: 18px;
-  color: var(--text-muted);
-}
-
-/* L'étagère */
-.section-head {
-  align-items: center;
-}
-.section-count {
-  font-size: var(--t-small);
-}
-.shelf {
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: var(--s6) var(--s5);
-}
-.book-add .book-cover {
-  display: grid;
-  place-items: center;
-  border: 1.5px dashed var(--rule-strong);
-  border-radius: 5px;
-  background: none;
-  box-shadow: none;
-  color: var(--text-muted);
-}
-.book-add .book-cover::before {
-  content: none;
-}
-.book-add .icon {
-  width: 30px;
-  height: 30px;
-}
-.book-add .book-open:hover .book-cover,
-.book-add .book-open:focus-visible .book-cover {
-  border-color: var(--accent);
-  color: var(--accent-text);
-  transform: none;
-}
-.review-chip {
-  gap: 6px;
-}
-#review-home-label:empty {
-  display: none;
-}
-
 .home-foot {
   flex-direction: row;
   flex-wrap: wrap;
@@ -339,25 +111,15 @@
   gap: 2px;
 }
 
-/* ─── Réglette : modes en icônes ─── */
-.dock-modes label > span,
+/* ─── Choix en icônes (réglages) ─── */
 .seg-icons label > span {
   min-width: 44px;
   min-height: 36px;
   padding: 0;
 }
-.dock-modes .icon,
 .seg-icons .icon {
   width: 21px;
   height: 21px;
-}
-.dock-liseuse {
-  color: var(--accent-text);
-}
-@media (min-width: 720px) {
-  .dock-liseuse {
-    display: none;
-  }
 }
 
 /* ─── La marge vivante (ordinateur) ─── */
@@ -413,6 +175,20 @@ body.fulldoc-on .margin-notes {
 .settings-row > .settings-label {
   flex: 1;
   min-width: 0;
+}
+/* Un choix : son nom au-dessus. */
+.settings-field {
+  display: grid;
+  gap: var(--s2);
+}
+.settings-field .segmented {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+.settings-field .segmented label > span {
+  justify-content: center;
+  min-height: 40px;
 }
 .settings-label small {
   white-space: nowrap;
@@ -509,21 +285,22 @@ body.fulldoc-on .margin-notes {
   gap: 7px;
 }
 
-/* ─── Bulle ─── */
-.gloss-actions .gloss-btn span:not(.gloss-size-glyph) {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
+/* ─── Bulle : chaque geste a son nom ─── */
 .gloss-btn {
+  flex: 1 1 0;
+  flex-direction: column;
   justify-content: center;
-  min-width: 40px;
-  min-height: 36px;
+  gap: 3px;
+  min-width: 48px;
+  min-height: 46px;
+  padding: 0 4px;
+  font-size: 11.5px;
 }
 .gloss-btn .icon {
   width: 19px;
+  height: 19px;
+}
+.gloss-size-glyph {
   height: 19px;
 }
 
@@ -614,59 +391,13 @@ body.fulldoc-on .margin-notes {
 
 /* ═══ Téléphone ═══ */
 @media (max-width: 719px) {
-  .desk {
-    grid-template-columns: 1fr;
-    gap: var(--s3);
-    margin-bottom: var(--s6);
-  }
-  .desk-book {
-    height: 208px;
-  }
-  .desk-card-in {
-    min-height: 84px;
-  }
-  .shelf {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--s5) var(--s3);
-    padding-top: var(--s4);
-  }
-  .book-title {
-    margin-top: var(--s2);
-    font-size: 13.5px;
-  }
-  .book-meta {
-    font-size: 10.5px;
-  }
-  .book-when {
-    display: none;
-  }
-  .book-ribbon {
-    right: 9px;
-    width: 10px;
-  }
-  .home-title {
-    font-size: clamp(38px, 11.6vw, 60px);
-  }
   .home-cta .btn {
     flex: 1;
-  }
-  .dock-modes label > span {
-    min-width: 38px;
-    min-height: 40px;
-  }
-}
-/* L'étagère reste une étagère : on retire un livre depuis la bibliothèque. */
-@media (hover: none) {
-  .shelf .book-delete {
-    display: none;
   }
 }
 
 /* ═══ Tablette ═══ */
 @media (min-width: 720px) and (max-width: 1179px) {
-  .desk {
-    grid-template-columns: minmax(0, 1fr) 200px;
-  }
   .home-hero {
     gap: var(--s6);
   }

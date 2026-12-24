@@ -5,7 +5,8 @@ import { dom } from "./dom.js";
 import { pageHits } from "./search-panel.js";
 import { state, ZOOM_MIN, ZOOM_MAX } from "./state.js";
 import { saveDocument, saveDocumentFile, getDocument, getDocumentFile, listDocuments } from "./db.js";
-import { clamp, debounce } from "./utils.js";
+import { clamp, debounce, prettyTitle } from "./utils.js";
+import { showFirstHint } from "./first-hint.js";
 import { animate, spring, scrollMode } from "./fx.js";
 import { toast } from "./toast.js";
 import { recallScan, rememberScan } from "./memory.js";
@@ -103,7 +104,7 @@ async function storeFileIfNeeded(id, blob, alreadyKnown) {
     return true;
   } catch (err) {
     console.error("Sauvegarde du fichier PDF dans la bibliothèque impossible :", err);
-    toast("Le document est ouvert, mais n'a pas pu être rangé dans la bibliothèque (espace insuffisant ?).", {
+    toast("Le document est ouvert, mais n'a pas pu être gardé pour la prochaine fois (espace insuffisant ?).", {
       isError: true,
     });
     return false;
@@ -240,7 +241,7 @@ async function closeCurrentDocument() {
   }
 }
 
-/** Ferme le document et revient au pupitre. */
+/** Ferme le document et revient à l'accueil. */
 export async function closeDocument() {
   openRequest += 1; // une ouverture en cours est abandonnée
   hideBubble();
@@ -290,9 +291,10 @@ export async function openViewer(startPage, { keepTranslations = false } = {}) {
 
   dom.pagesScroll.textContent = "";
   showReader();
-  dom.docTitle.textContent = state.currentDocMeta?.title || "Document";
+  dom.docTitle.textContent = prettyTitle(state.currentDocMeta?.title);
   dom.docTitle.title = dom.docTitle.textContent;
   dom.translateDocBtn.disabled = false;
+  showFirstHint();
   dom.pageTotal.textContent = String(doc.numPages);
   syncViewControlButtons();
 
@@ -362,11 +364,19 @@ new ResizeObserver(
   }, 200)
 ).observe(dom.pagesScroll);
 
+// Diapositives sur un grand écran : la page entière tient entre les barres.
+const BARS = 170; // hauteur des deux barres et des marges
+function slideWidth() {
+  const { width, height } = state.basePageSize || {};
+  if (!(width > height) || window.innerWidth <= 720) return Infinity;
+  return Math.max(480, ((window.innerHeight - BARS) * width) / height);
+}
+
 // `nativeWidth` : largeur de la page à rendre (par défaut, celle de la page
 // 1). Chaque page a la sienne : un tableau en paysage au milieu d'un livre
 // en portrait doit tenir dans la même largeur que les autres.
 function computeRenderScale(availableWidth = dom.pagesScroll.clientWidth, nativeWidth = state.basePageSize?.width || 612) {
-  const usable = Math.max(200, (availableWidth || window.innerWidth) - 10);
+  const usable = Math.max(200, Math.min((availableWidth || window.innerWidth) - 10, slideWidth()));
   return Math.min(FIT_SCALE_CAP, usable / nativeWidth) * state.zoom;
 }
 

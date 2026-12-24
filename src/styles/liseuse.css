@@ -315,34 +315,6 @@
   background: var(--danger);
   color: var(--blanc);
 }
-/* Téléphone : entrée bien visible, au-dessus de la réglette. */
-.lis-fab {
-  display: none;
-}
-@media (max-width: 720px) {
-  #liseuse-btn {
-    display: none;
-  }
-  body[data-view="reader"] .lis-fab {
-    position: fixed;
-    right: 12px;
-    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 66px);
-    z-index: 24;
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    min-height: 44px;
-    padding: 0 16px 0 12px;
-    border: 0;
-    border-radius: 999px;
-    background: var(--accent);
-    color: var(--on-accent);
-    font-size: 14px;
-    font-weight: 700;
-    box-shadow: var(--shadow-2);
-  }
-}
-
 /* ─── Liens à la fin d'un paragraphe ─── */
 .lis-links {
   display: flex;

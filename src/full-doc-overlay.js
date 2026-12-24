@@ -47,9 +47,8 @@ export function setFullDocTranslation(enabled) {
   state.fullDocTranslationEnabled = enabled;
   dom.translateDocBtn.setAttribute("aria-pressed", String(enabled));
   document.body.classList.toggle("fulldoc-on", Boolean(enabled));
-  dom.translateDocBtn.title = enabled
-    ? "Revenir au texte d'origine (T)"
-    : "Recouvrir chaque paragraphe de sa traduction (T)";
+  dom.translateDocBtn.title = enabled ? "Revenir au texte d'origine (T)" : "Traduire toutes les pages (T)";
+  dom.translateDocBtn.querySelector(".tool-name").textContent = enabled ? "Original" : "Traduire";
 
   if (enabled) {
     // Le mot touché en dernier n'est plus à sa place dans le texte traduit.
@@ -71,7 +70,7 @@ export function setFullDocTranslation(enabled) {
   select.addEventListener("change", () => {
     if (!state.fullDocTranslationEnabled) return;
     setFullDocTranslation(false);
-    const shown = showStatusBar("Langue modifiée : relance « Tout traduire » pour retraduire le document.", 100);
+    const shown = showStatusBar("Langue modifiée : appuie sur « Traduire » pour retraduire le document.", 100);
     setTimeout(() => hideStatusBar(shown), 3500);
   });
 });

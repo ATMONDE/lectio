@@ -8,7 +8,6 @@ export const dom = {
   docTitle: $("doc-title"),
   readProgressBar: $("read-progress-bar"),
   fileInput: $("file-input"),
-  openBtn: $("open-btn"),
   homeOpenBtn: $("home-open-btn"),
 
   langBtn: $("lang-btn"),
@@ -26,9 +25,6 @@ export const dom = {
   installCard: $("install-card"),
 
   home: $("home"),
-  shelfSection: $("shelf-section"),
-  shelf: $("shelf"),
-  shelfCount: $("shelf-count"),
   specimenText: $("specimen-text"),
   shortcutsBtn: $("shortcuts-btn"),
 
@@ -67,7 +63,6 @@ export const dom = {
 
   highlightsBtn: $("highlights-btn"),
   searchBtn: $("search-btn"),
-  libraryBtn: $("library-btn"),
   settingsBtn: $("settings-btn"),
   scrim: $("scrim"),
   sidePanel: $("side-panel"),

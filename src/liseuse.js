@@ -10,6 +10,7 @@
 //
 // Les pages se préparent une à une, en avance sur la lecture.
 import { state } from "./state.js";
+import { prettyTitle } from "./utils.js";
 import { dom } from "./dom.js";
 import { loadEngine, friendlyTranslationError } from "./translate.js";
 import { translateParagraph, translateParagraphs, plainText } from "./protect.js";
@@ -59,7 +60,7 @@ export function openLiseuse() {
   // Même page qu'en fermant la liseuse : on reprend au passage exact.
   const mark = state.currentDocMeta?.reading;
   if (mark && mark.page === state.currentPage) session.mark = mark;
-  document.getElementById("liseuse-title").textContent = state.currentDocMeta?.title || "Document";
+  document.getElementById("liseuse-title").textContent = prettyTitle(state.currentDocMeta?.title);
   applyMode();
   applySize();
   scroller.textContent = "";

@@ -3,6 +3,7 @@
 // docs/handoff-technique.md) ; ce fichier ne fait que les charger et
 // afficher l'écran d'accueil.
 import { scrollMode } from "./fx.js";
+import "./phone-layout.js";
 import "./appearance.js";
 import "./lang.js";
 import "./pwa-update.js";
@@ -32,7 +33,7 @@ import { closeDocument } from "./pdf-viewer.js";
 import { recoveredFromCrash, crashStep, sendCrashReport } from "./device.js";
 import { toast } from "./toast.js";
 
-// La lettrine de la barre du haut ramène au pupitre.
+// Le bouton en haut à gauche ramène à l'accueil.
 dom.homeBtn.addEventListener("click", () => {
   if (state.pdfDoc) closeDocument();
   else window.scrollTo({ top: 0, behavior: scrollMode() });

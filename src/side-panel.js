@@ -8,7 +8,7 @@ import { renderSettingsPanel } from "./settings-panel.js";
 import { renderSearchPanel } from "./search-panel.js";
 
 const PANELS = {
-  library: { title: "Bibliothèque", render: renderLibraryPanel },
+  library: { title: "Mes documents", render: renderLibraryPanel },
   highlights: { title: "Carnet", render: renderHighlightsPanel },
   settings: { title: "Réglages", render: renderSettingsPanel },
   search: { title: "Rechercher", render: renderSearchPanel },
@@ -20,7 +20,6 @@ let returnFocusTo = null;
 
 dom.sidePanelClose.addEventListener("click", closeSidePanel);
 dom.scrim.addEventListener("click", closeSidePanel);
-dom.libraryBtn.addEventListener("click", () => toggleSidePanel("library"));
 dom.highlightsBtn.addEventListener("click", () => toggleSidePanel("highlights"));
 dom.settingsBtn.addEventListener("click", () => toggleSidePanel("settings"));
 dom.searchBtn.addEventListener("click", () => toggleSidePanel("search"));

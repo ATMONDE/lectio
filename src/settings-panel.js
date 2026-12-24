@@ -13,7 +13,7 @@ import { switchReadingMode } from "./view-controls.js";
 import { toggleThumbnailRail } from "./thumbnails.js";
 import { updateOverlayBackgroundColor, setOverlayAutoColor } from "./full-doc-overlay.js";
 import { closeDocument } from "./pdf-viewer.js";
-import { renderShelf } from "./home.js";
+import { renderDocuments } from "./home.js";
 import { openExportDialog } from "./export-pdf.js";
 import { deliver, formatSize } from "./deliver.js";
 import { isSafeMode, setSafeMode, lastIncident, sendCrashReport } from "./device.js";
@@ -32,7 +32,16 @@ const switchHtml = (id, checked, label) => `
     <span></span>
   </label>`;
 
-// Une ligne de réglage : icône, nom, commande. L'explication est dans l'infobulle.
+// Un choix entre plusieurs valeurs, avec son nom au-dessus.
+const field = (label, control) => `<div class="settings-field"><span class="settings-label" aria-hidden="true">${label}</span>${control}</div>`;
+const choices = (id, name, legend, current, options) => field(legend, `
+  <fieldset class="segmented" id="${id}">
+    <legend class="visually-hidden">${legend}</legend>
+    <span class="seg-thumb" aria-hidden="true"></span>
+    ${options.map(({ value, label }) => `<label><input type="radio" name="${name}" value="${value}" ${current === value ? "checked" : ""} /><span>${label}</span></label>`).join("")}
+  </fieldset>`);
+
+// Un interrupteur ou une commande sur une ligne : icône, nom, commande.
 const row = (iconName, label, control, tip = "") => `
   <div class="settings-row" ${tip ? `title="${tip}"` : ""}>
     ${icon(iconName)}<span class="settings-label">${label}</span>${control}
@@ -54,69 +63,55 @@ export function renderSettingsPanel() {
   dom.sidePanelBody.textContent = "";
 
   const root = document.createElement("div");
-  const THEME_ICONS = { auto: "auto", paper: "sun", sepia: "lamp", night: "moon" };
   root.innerHTML = `
     <section class="settings-section" aria-label="Apparence">
-      <fieldset class="segmented seg-icons" id="theme-group">
-        <legend class="visually-hidden">Thème</legend>
-        <span class="seg-thumb" aria-hidden="true"></span>
-        ${THEMES.map(
-          (t) => `<label title="${t.label}"><input type="radio" name="theme" value="${t.value}" aria-label="${t.label}" ${
-            appearance.theme === t.value ? "checked" : ""
-          } /><span>${icon(THEME_ICONS[t.value] || "sun")}</span></label>`
-        ).join("")}
-      </fieldset>
-      <div class="ink-swatches" role="group" aria-label="Couleur de l'encre">
+      ${choices("theme-group", "theme", "Thème", appearance.theme, THEMES)}
+      ${field(
+        "Couleur",
+        `<div class="ink-swatches" role="group" aria-label="Couleur">
         ${INKS.map(
           (ink) => `<button type="button" class="ink-swatch" data-ink="${ink.value}"
             aria-pressed="${appearance.ink === ink.value}" aria-label="${ink.label}" title="${ink.label}"></button>`
         ).join("")}
-      </div>
-      <fieldset class="segmented seg-icons" id="gloss-size-group">
-        <legend class="visually-hidden">Taille de la bulle de traduction</legend>
-        <span class="seg-thumb" aria-hidden="true"></span>
-        ${GLOSS_SIZES.map(
-          (size) => `<label title="Bulle : ${size.label.toLowerCase()}"><input type="radio" name="gloss-size" value="${size.value}" aria-label="Bulle ${size.label.toLowerCase()}" ${
-            getGlossSize() === size.value ? "checked" : ""
-          } /><span class="seg-aa" data-size="${size.value}">Aa</span></label>`
-        ).join("")}
-      </fieldset>
-      ${row("drop", "Pages teintées", switchHtml("tint-toggle", appearance.tint, "Pages teintées"), "Les pages du PDF prennent la couleur du thème")}
+      </div>`
+      )}
+      ${choices("gloss-size-group", "gloss-size", "Taille des traductions", getGlossSize(), GLOSS_SIZES)}
+      ${row("drop", "Pages à la couleur du thème", switchHtml("tint-toggle", appearance.tint, "Pages à la couleur du thème"))}
     </section>
 
     <section class="settings-section" aria-label="Lecture">
-      <fieldset class="segmented seg-icons" id="reading-mode-group">
-        <legend class="visually-hidden">Mode de lecture</legend>
-        <span class="seg-thumb" aria-hidden="true"></span>
-        <label title="Page par page"><input type="radio" name="reading-mode" value="paged" aria-label="Page par page" ${state.readingMode === "paged" ? "checked" : ""} /><span>${icon("page")}</span></label>
-        <label title="Défilement continu"><input type="radio" name="reading-mode" value="scroll" aria-label="Défilement continu" ${state.readingMode === "scroll" ? "checked" : ""} /><span>${icon("scroll")}</span></label>
-      </fieldset>
-      ${row("rail", "Miniatures", switchHtml("thumbnail-rail-toggle", state.showThumbnails, "Miniatures"))}
-      ${row("gloss", "Fond assorti", switchHtml("overlay-auto-toggle", state.overlayAutoColor, "Fond assorti"), "La traduction reprend la couleur du papier")}
+      ${choices("reading-mode-group", "reading-mode", "Tourner les pages", state.readingMode, [
+        { value: "paged", label: "Une par une" },
+        { value: "scroll", label: "En défilant" },
+      ])}
+      ${row("rail", "Miniatures des pages", switchHtml("thumbnail-rail-toggle", state.showThumbnails, "Miniatures des pages"))}
+      ${row("gloss", "Traduction sur le fond de la page", switchHtml("overlay-auto-toggle", state.overlayAutoColor, "Traduction sur le fond de la page"))}
       <div class="settings-row" id="overlay-color-row">
         <span class="settings-label">Couleur du fond</span>
         <input type="color" id="overlay-color-input" value="${state.overlayBackgroundColor}" aria-label="Couleur de fond de la traduction" />
       </div>
-      <div class="settings-row" title="Exigence de la lecture des scans : un mot sous ce score est souligné">
-        ${icon("scan")}
-        <input type="range" id="ocr-threshold-input" min="0" max="100" step="5" value="${state.ocrConfidenceThreshold}" aria-label="Exigence de la lecture des scans" />
+      ${field(
+        "Photos et scans : souligner les mots mal lus",
+        `<div class="settings-row">
+        <input type="range" id="ocr-threshold-input" min="0" max="100" step="5" value="${state.ocrConfidenceThreshold}" aria-label="Souligner les mots mal lus" />
         <span class="range-value" id="ocr-threshold-value">${state.ocrConfidenceThreshold}</span>
-      </div>
+      </div>`
+      )}
     </section>
 
     ${glossarySectionHtml()}
 
     <section class="settings-section" aria-label="Application">
-      ${row("leaf", "Mode économe", switchHtml("safe-mode-toggle", isSafeMode(), "Mode économe"), "Moins de mémoire, pages un peu moins nettes")}
+      ${row("leaf", "Mode économe (téléphone lent)", switchHtml("safe-mode-toggle", isSafeMode(), "Mode économe"))}
       ${incidentHtml()}
       <div class="settings-tiles">
-        ${tile("settings-export-btn", "download", "Exporter", !state.pdfDoc)}
-        ${tile("backup-btn", "archive", "Sauvegarder")}
-        ${tile("restore-btn", "restore", "Restaurer")}
-        ${tile("settings-install-btn", "plus", "Installer")}
-        ${tile("settings-shortcuts-btn", "keyboard", "Raccourcis")}
+        ${tile("settings-export-btn", "download", "Télécharger la traduction", !state.pdfDoc)}
+        ${tile("backup-btn", "archive", "Sauvegarder mes documents")}
+        ${tile("restore-btn", "restore", "Restaurer une sauvegarde")}
+        ${tile("settings-install-btn", "plus", "Installer l'application")}
+        ${tile("settings-shortcuts-btn", "keyboard", "Raccourcis clavier")}
         ${tile("settings-legal-btn", "info", "Crédits")}
-        ${tile("clear-library-btn", "trash", "Tout effacer", false, "is-danger")}
+        ${tile("clear-library-btn", "trash", "Supprimer tous mes documents", false, "is-danger")}
       </div>
       <input type="file" id="restore-file" accept=".lectio,application/octet-stream,application/zip" hidden />
     </section>
@@ -183,7 +178,7 @@ export function renderSettingsPanel() {
   // Données
   $("#clear-library-btn").addEventListener("click", async () => {
     const confirmed = await confirmDialog({
-      title: "Vider toute la bibliothèque ?",
+      title: "Supprimer tous les documents ?",
       text: "Tous les documents et tous les carnets seront supprimés de cet appareil. Cette action est définitive.",
       okLabel: "Tout supprimer",
     });
@@ -192,11 +187,11 @@ export function renderSettingsPanel() {
       await clearLibrary();
       await forgetEverything();
       if (state.pdfDoc) await closeDocument();
-      renderShelf();
-      toast("Bibliothèque vidée");
+      renderDocuments();
+      toast("Documents supprimés");
     } catch (err) {
       console.error("Impossible de vider la bibliothèque :", err);
-      toast("La bibliothèque n'a pas pu être vidée.", { isError: true });
+      toast("Les documents n'ont pas pu être supprimés.", { isError: true });
     }
   });
 
@@ -219,7 +214,7 @@ export function renderSettingsPanel() {
     if (!file) return;
     try {
       const { documents, highlights, terms } = await (await import("./backup.js")).restoreBackup(file);
-      renderShelf();
+      renderDocuments();
       document.dispatchEvent(new CustomEvent("lectio:highlights-changed"));
       const found = [[documents, "document"], [highlights, "passage"], [terms, "terme"]].filter(([n]) => n);
       toast(found.length ? found.map(([n, word]) => `${n} ${word}${n > 1 ? "s" : ""}`).join(" · ") : "Tout était déjà là");

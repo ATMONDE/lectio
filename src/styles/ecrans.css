@@ -7,16 +7,6 @@
     justify-self: start;
     margin-top: 6px;
   }
-  .principles {
-    grid-template-columns: 1fr;
-  }
-  .btn-label {
-    display: none;
-  }
-  #translate-doc-btn {
-    width: 36px;
-    padding: 0;
-  }
 }
 
 @media (max-width: 720px) {
@@ -47,9 +37,6 @@
   .lang-chip [data-short]::before {
     font-size: 13px;
   }
-  #open-btn {
-    display: none;
-  }
   .install-card {
     left: 8px;
     right: 8px;
@@ -62,51 +49,13 @@
     gap: 12px;
     padding: 12px 6px 150px;
   }
+  /* Les pages se retrouvent par le sommaire : pas de place pour elles ici. */
   .thumbnail-rail {
-    position: static;
-    flex-direction: row;
-    width: 100%;
-    max-height: none;
-    padding: 4px 4px 8px;
-    overflow-x: auto;
-    overflow-y: hidden;
-  }
-  .thumb-item {
-    width: 64px;
-    flex-shrink: 0;
+    display: none;
   }
   .pages-scroll {
     width: 100%;
     gap: 12px;
-  }
-
-  .dock {
-    left: 8px;
-    right: 8px;
-    bottom: max(8px, env(safe-area-inset-bottom));
-    justify-content: space-between;
-    width: auto;
-    max-width: none;
-  }
-  .dock-zoom,
-  .dock-view {
-    display: none;
-  }
-  .dock-modes {
-    flex: 1;
-  }
-  .segmented label > span {
-    padding: 0 8px;
-    min-height: 34px;
-  }
-  .dock .seg-long {
-    display: none;
-  }
-  .dock .seg-short {
-    display: inline;
-  }
-  .dock .btn-icon {
-    width: 34px;
   }
 
   /* La glose devient une feuille posée au-dessus de la réglette. */
@@ -114,7 +63,7 @@
     left: 8px !important;
     right: 8px;
     top: auto !important;
-    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 60px);
+    bottom: calc(var(--dock-h) + 8px);
     width: auto;
     max-width: none;
     border-radius: 4px 14px 14px 4px;
@@ -148,14 +97,9 @@
   body.topbar-away[data-view="reader"] .topbar {
     transform: translateY(-102%);
   }
-  .gloss-btn {
-    min-height: 38px;
-    padding: 0 10px;
-    font-size: 13.5px;
-  }
   .status-pill,
   .toasts {
-    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 62px);
+    bottom: calc(var(--dock-h) + 60px);
   }
 
   .side-panel {
@@ -182,79 +126,6 @@
     background: var(--rule-strong);
     opacity: 0.5;
     transform: translateX(-50%);
-  }
-  .shelf {
-    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-    gap: 24px 16px;
-  }
-}
-
-/* Réglette des tout petits téléphones (≤ 380 px) : les quatre modes doivent
-   rester visibles, « Sélection » compris. */
-.dock .seg-mid-short {
-  display: none;
-}
-/* « Phrase » reste en toutes lettres tant qu'il y a la place. */
-.dock .seg-long.seg-mid {
-  display: inline;
-}
-@media (max-width: 380px) {
-  .dock {
-    gap: 2px;
-    padding: 5px;
-  }
-  .dock .btn-icon {
-    width: 30px;
-  }
-  .page-field {
-    gap: 3px;
-    padding: 0 2px;
-  }
-  #page-input {
-    width: 3ch;
-  }
-  .dock .segmented label > span {
-    padding: 0 6px;
-  }
-  .dock .seg-long.seg-mid {
-    display: none;
-  }
-  .dock .seg-mid-short {
-    display: inline;
-  }
-}
-
-/* Barre du haut des téléphones en lecture : la bibliothèque reste à un
-   geste (le logo ramène au pupitre), le titre cède la place aux outils. */
-@media (max-width: 720px) {
-  body[data-view="reader"] #library-btn {
-    display: none;
-  }
-}
-@media (max-width: 480px) {
-  /* Pas la place du titre : gardé pour les lecteurs d'écran. */
-  .doc-heading:not([hidden]) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .topbar {
-    gap: 4px;
-    padding-inline: 8px;
-  }
-  .topbar-actions {
-    gap: 0;
-  }
-  .topbar .btn-icon,
-  #translate-doc-btn {
-    width: 38px;
-    min-height: 40px;
-  }
-  .lang-chip {
-    gap: 4px;
-    padding: 0 9px;
   }
 }
 
@@ -292,9 +163,7 @@
 }
 :root[data-lite="on"] .specimen-sheet,
 :root[data-lite="on"] .specimen:hover .specimen-sheet,
-:root[data-lite="on"] .specimen:focus-within .specimen-sheet,
-:root[data-lite="on"] .book-open:hover .book-cover,
-:root[data-lite="on"] .book-open:focus-visible .book-cover {
+:root[data-lite="on"] .specimen:focus-within .specimen-sheet {
   transform: none;
 }
 
@@ -334,8 +203,7 @@
   .link-btn {
     min-height: 40px;
   }
-  .mini-btn,
-  .book-delete {
+  .mini-btn {
     width: 40px;
     height: 40px;
   }

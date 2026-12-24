@@ -1,5 +1,8 @@
 // Petites fonctions sans état, utilisées par plusieurs modules.
 
+/** Nom de fichier rendu lisible : « cours_de_maths » → « cours de maths ». */
+export const prettyTitle = (title) => String(title || "Document").replace(/_+/gu, " ").replace(/\s+/gu, " ").trim() || "Document";
+
 export function escapeHtml(str) {
   // Guillemets compris : le résultat sert aussi dans des attributs (un nom de
   // fichier contenant « " » ne doit pas pouvoir en ajouter un).

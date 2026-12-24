@@ -86,7 +86,9 @@ export function paragraphLook(pState, paragraph) {
     let uneven = Boolean(paragraph.scanned);
     const samples = paragraph.lines.map((line) => {
       // Fine colonne de pixels juste à gauche de la ligne.
-      const x = Math.max(0, Math.min(canvas.width - 1, Math.round((line.left - 4) * k)));
+      // Tout près quand le texte est petit : une case de schéma a peu de marge.
+      const gap = Math.min(4, Math.max(1.2, line.height * 0.22));
+      const x = Math.max(0, Math.min(canvas.width - 1, Math.round((line.left - gap) * k)));
       const y = Math.max(0, Math.round(line.top * k));
       const h = Math.max(1, Math.min(canvas.height - y, Math.round(line.height * k)));
       const data = ctx.getImageData(x, y, 1, h).data;

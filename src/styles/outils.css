@@ -1,0 +1,268 @@
+/* ═══ Les outils : chaque bouton porte son nom ══════════════════════════
+   Les mêmes boutons partout : dans la barre du haut sur ordinateur et
+   tablette, en bas sur téléphone (src/phone-layout.js).
+   ═════════════════════════════════════════════════════════════════════ */
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: none;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tool .icon {
+  width: 20px;
+  height: 20px;
+}
+.tool:hover:not(:disabled) {
+  background: var(--accent-wash);
+  color: var(--accent-strong);
+}
+.tool:disabled {
+  opacity: 0.45;
+}
+.tool-main {
+  color: var(--accent-text);
+}
+.tool-main[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.tool-main[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--accent-press);
+  color: var(--on-accent);
+}
+
+/* ─── Retour à l'accueil ─── */
+.brand-back {
+  display: none;
+}
+body[data-view="reader"] :is(.brand-mark, .brand-name) {
+  display: none;
+}
+body[data-view="reader"] .brand-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 8px;
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* ─── Au toucher, traduire : mot, phrase… ─── */
+.modes {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.modes legend {
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+#modes-dock legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#modes-popover .modes {
+  margin-top: var(--s4);
+}
+#modes-popover .segmented {
+  display: grid;
+  grid-template-columns: auto auto auto auto;
+  margin-top: 5px;
+}
+#modes-popover .segmented label > span {
+  justify-content: center;
+  min-height: 42px;
+  padding: 0 4px;
+}
+
+/* ─── Tablette : les noms des outils secondaires cèdent la place ─── */
+@media (min-width: 721px) and (max-width: 1179px) {
+  .topbar .tool {
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 7px;
+    font-size: 11.5px;
+  }
+  .topbar .tools {
+    gap: 0;
+  }
+  body[data-view="reader"] .doc-heading-rule {
+    display: none;
+  }
+}
+
+/* ═══ Téléphone ═══ */
+:root {
+  --dock-h: 0px;
+}
+@media (max-width: 720px) {
+  :root {
+    --dock-h: calc(60px + env(safe-area-inset-bottom));
+  }
+  .topbar .tool-name,
+  .brand-back span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  body[data-view="home"] .topbar .tool-name {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+  .topbar {
+    gap: 2px;
+    padding-inline: 8px;
+  }
+  .topbar .tool,
+  body[data-view="reader"] .brand-back {
+    min-width: 40px;
+    justify-content: center;
+  }
+  .brand {
+    padding-inline: 4px;
+  }
+  body[data-view="reader"] .brand {
+    padding: 0;
+  }
+
+  /* La barre du bas : cinq outils, nommés, de même largeur. */
+  .dock {
+    bottom: 0;
+    display: block;
+    width: auto;
+    max-width: none;
+    height: var(--dock-h);
+    padding: 0 4px env(safe-area-inset-bottom);
+    border-width: 1px 0 0;
+    border-radius: 0;
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+  .dock[hidden] {
+    display: none;
+  }
+  .dock-zoom,
+  .dock-view {
+    display: none;
+  }
+  .dock .tools {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0;
+    height: 60px;
+  }
+  .dock .tool {
+    flex-direction: column;
+    gap: 4px;
+    height: 100%;
+    padding: 0;
+    font-size: 11px;
+    letter-spacing: -0.01em;
+  }
+  .dock .tool .icon {
+    width: 24px;
+    height: 24px;
+  }
+  .dock .tool-main[aria-pressed="true"] {
+    align-self: center;
+    height: 52px;
+  }
+
+  /* Les pages : une pastille au-dessus, qui s'efface quand on descend. */
+  .dock-nav {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--dock-h) + 8px);
+    padding: 2px;
+    border: 1px solid var(--rule);
+    border-radius: 999px;
+    background: var(--surface);
+    box-shadow: var(--shadow-1);
+    translate: -50% 0;
+    transition: opacity 0.2s, visibility 0.2s;
+  }
+  body.topbar-away .dock-nav:not(:focus-within) {
+    visibility: hidden;
+    opacity: 0;
+  }
+
+  .settings-row:has(#thumbnail-rail-toggle) {
+    display: none;
+  }
+
+  /* Accueil */
+  .home-cta .btn {
+    flex: 1 1 100%;
+    justify-content: center;
+    min-height: 52px;
+  }
+  .steps {
+    grid-template-columns: 1fr;
+    margin-top: var(--s6);
+  }
+  .resume-open {
+    grid-template-columns: 104px minmax(0, 1fr);
+    padding: var(--s4);
+  }
+  .resume-info {
+    padding-right: 36px;
+  }
+  .resume-title {
+    font-size: 16.5px;
+  }
+  .resume-go {
+    grid-column: 1 / -1;
+    justify-content: center;
+    min-height: 48px;
+  }
+  .resume .mini-btn {
+    top: var(--s2);
+    right: var(--s2);
+    translate: none;
+  }
+  .home-foot {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s2);
+  }
+  .home-foot-links {
+    gap: 0 var(--s4);
+    margin-left: 0;
+  }
+}
+/* Pas de clavier : pas de raccourcis à montrer. */
+@media (hover: none) {
+  #shortcuts-btn,
+  #settings-shortcuts-btn {
+    display: none;
+  }
+}

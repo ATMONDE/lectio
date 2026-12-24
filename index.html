@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="lectio-version" content="2026-11-27b" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Lectio — lis dans leur langue, comprends dans la tienne</title>
+<title>Lectio — lis tes documents étrangers dans ta langue</title>
 <meta name="description" content="Lecteur de PDF avec traduction au fil du texte : survole un mot, une phrase, un paragraphe. Tout tourne sur ton appareil, sans compte ni serveur." />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='oklch(40%25 0.15 340)'/%3E%3Ctext x='32' y='45' font-family='Georgia,serif' font-weight='700' font-size='34' fill='white' text-anchor='middle'%3EL%3C/text%3E%3C/svg%3E" />
 
@@ -14,7 +14,7 @@
 <meta property="og:site_name" content="Lectio" />
 <meta property="og:locale" content="fr_FR" />
 <meta property="og:url" content="https://lectio.atmonde.com/" />
-<meta property="og:title" content="Lectio — lis dans leur langue, comprends dans la tienne" />
+<meta property="og:title" content="Lectio — lis tes documents étrangers dans ta langue" />
 <meta property="og:description" content="PDF, Word, EPUB et photos, traduits au fil du texte. Tout reste sur ton appareil." />
 <meta property="og:image" content="https://lectio.atmonde.com/icons/partage.png" />
 <meta property="og:image:width" content="1200" />
@@ -52,13 +52,13 @@
 <link rel="stylesheet" href="src/styles/animations.css" />
 <link rel="stylesheet" href="src/styles/ecrans.css" />
 <link rel="stylesheet" href="src/styles/systeme.css" />
+<link rel="stylesheet" href="src/styles/outils.css" />
 </head>
 <body data-view="home">
   <!-- Jeu d'icônes maison (trait 1.6, bouts ronds) — un seul sprite, aucune
        dépendance, compatible avec la CSP (pas de style en ligne). -->
   <svg class="sprite" aria-hidden="true" focusable="false">
     <symbol id="i-open" viewBox="0 0 24 24"><path d="M4 19V6.5A1.5 1.5 0 0 1 5.5 5H10l2 2.5h6.5A1.5 1.5 0 0 1 20 9v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1Z"/><path d="M12 11v6M9 14h6"/></symbol>
-    <symbol id="i-shelf" viewBox="0 0 24 24"><path d="M5 4v15M9 4v15M3 19.5h18"/><path d="m13.2 6.2 3.4-.9 3.3 13-3.4.9z"/></symbol>
     <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1Z"/></symbol>
     <symbol id="i-bookmark-fill" viewBox="0 0 24 24"><path fill="currentColor" d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1Z"/></symbol>
     <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
@@ -85,15 +85,9 @@
     <symbol id="i-liseuse" viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.6 3.5 5v13c3.5-.4 6.5 0 8.5 1.5 2-1.5 5-1.9 8.5-1.5V5C17 4.6 14 5 12 6.5Z"/><path d="M12 6.5v13"/></symbol>
     <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
-    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8 10h8M8 14h5"/></symbol>
-    <symbol id="i-offline" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.6-7.95A6 6 0 0 1 9 6.4M12.5 5.200A6 6 0 0 1 18 10.500a3.8 3.8 0 0 1 1.8 6.5"/><path d="m4 4 16 16"/></symbol>
     <symbol id="i-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 4.5v15a7.5 7.5 0 0 0 0-15Z" fill="currentColor"/></symbol>
-    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.7"/><path d="M12 4v1.500M12 18.500V20M4 12h1.500M18.5 12H20M6.3 6.300l1.1 1.100M16.6 16.600l1.1 1.100M17.7 6.300l-1.1 1.100M7.4 16.600l-1.1 1.1"/></symbol>
-    <symbol id="i-lamp" viewBox="0 0 24 24"><path d="M8 4h8l3 8H5Z"/><path d="M12 12v7M8.5 19.500h7"/></symbol>
-    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.200A8 8 0 0 1 9.8 4.500a8 8 0 1 0 9.7 9.700Z"/></symbol>
     <symbol id="i-mot" viewBox="0 0 24 24"><path d="M5 15 8 7l3 8M6.1 12.300h3.800M14 15V7.500M14 12.500a2.5 2.5 0 1 0 0-.1"/><path d="M4 19h15" stroke-width="2"/></symbol>
     <symbol id="i-phrase" viewBox="0 0 24 24"><path d="M4 7h16M4 12h9" opacity=".45"/><path d="M4 17h12" stroke-width="2.2"/><circle cx="19" cy="17" r=".9" fill="currentColor"/></symbol>
-    <symbol id="i-para" viewBox="0 0 24 24"><path d="M4 6.500h16M4 11h16M4 15.500h16M4 20h9"/></symbol>
     <symbol id="i-select" viewBox="0 0 24 24"><path d="M9 5h6M9 19h6M12 5v14"/><path d="M4 9v6M20 9v6" opacity=".5"/></symbol>
     <symbol id="i-page" viewBox="0 0 24 24"><path d="M7 4h7l4 4v12H7Z"/><path d="M14 4v4h4"/></symbol>
     <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 4c3.5 4 5.5 6.7 5.5 9.500a5.5 5.5 0 0 1-11 0C6.5 10.7 8.5 8 12 4Z"/></symbol>
@@ -102,7 +96,6 @@
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.500M5 19.500h14"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/></symbol>
     <symbol id="i-code" viewBox="0 0 24 24"><path d="m9 8-4 4 4 4M15 8l4 4-4 4"/></symbol>
-    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M3 12c2.5-4 5.5-6 9-6s6.5 2 9 6c-2.5 4-5.5 6-9 6s-6.5-2-9-6Z"/><circle cx="12" cy="12" r="2.5"/></symbol>
     <symbol id="i-archive" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="4.5" rx="1"/><path d="M5.5 9.5V19h13V9.5M12 12v4.5M9.8 14.5 12 16.7l2.2-2.2"/></symbol>
     <symbol id="i-restore" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="4.5" rx="1"/><path d="M5.5 9.5V19h13V9.5M12 17v-4.5M9.8 14.5 12 12.3l2.2 2.2"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 7H20M8.5 12H20M8.5 17H20M4.5 7h.01M4.5 12h.01M4.5 17h.01"/></symbol>
@@ -117,9 +110,10 @@
   </div>
 
   <header id="topbar" class="topbar">
-    <button id="home-btn" class="brand" type="button" aria-label="Lectio — revenir au pupitre">
+    <button id="home-btn" class="brand" type="button" aria-label="Lectio">
       <span class="brand-mark" aria-hidden="true">L</span>
-      <span class="brand-name" aria-hidden="true">ectio</span>
+      <span class="brand-name" aria-hidden="true">Lectio</span>
+      <span class="brand-back" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-back" /></svg><span>Accueil</span></span>
     </button>
 
     <div id="doc-heading" class="doc-heading" hidden>
@@ -128,6 +122,26 @@
     </div>
 
     <div class="topbar-actions">
+      <!-- Ordinateur et tablette : les outils sont ici. Téléphone : en bas,
+           sous le pouce (src/phone-layout.js). -->
+      <div id="tools-top" class="reader-only"><div id="tools" class="tools" role="group" aria-label="Outils">
+        <button id="translate-doc-btn" class="tool tool-main" type="button" aria-pressed="false" disabled title="Traduire toutes les pages (T)">
+          <svg class="icon" aria-hidden="true"><use href="#i-gloss" /></svg><span class="tool-name">Traduire</span>
+        </button>
+        <button id="liseuse-btn" class="tool" type="button" data-open-liseuse title="Le texte seul, agrandi (L)">
+          <svg class="icon" aria-hidden="true"><use href="#i-liseuse" /></svg><span class="tool-name">Mode lecture</span>
+        </button>
+        <button id="search-btn" class="tool" type="button" title="Chercher dans le document (/)">
+          <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg><span class="tool-name">Chercher</span>
+        </button>
+        <button id="highlights-btn" class="tool" type="button" title="Les passages que tu as gardés (C)">
+          <svg class="icon" aria-hidden="true"><use href="#i-bookmark" /></svg><span class="tool-name">Carnet</span>
+        </button>
+        <button id="export-btn" class="tool" type="button" title="Télécharger le document traduit">
+          <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg><span class="tool-name">Télécharger</span>
+        </button>
+      </div></div>
+
       <button id="lang-btn" class="lang-chip reader-only" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="lang-popover">
         <span id="lang-chip-source">Anglais</span>
         <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
@@ -135,36 +149,8 @@
         <span id="lang-chip-dot" class="lang-chip-dot" aria-hidden="true"></span>
       </button>
 
-      <button id="translate-doc-btn" class="btn btn-quiet reader-only" type="button" aria-pressed="false" disabled
-              title="Tout traduire (T)">
-        <svg class="icon" aria-hidden="true"><use href="#i-gloss" /></svg>
-        <span class="btn-label">Tout traduire</span>
-      </button>
-
-      <button id="liseuse-btn" class="btn btn-icon reader-only" type="button" data-open-liseuse aria-label="Liseuse" title="Liseuse (L)">
-        <svg class="icon" aria-hidden="true"><use href="#i-liseuse" /></svg>
-      </button>
-
-      <button id="export-btn" class="btn btn-icon reader-only" type="button" aria-label="Télécharger la traduction" title="Télécharger la traduction">
-        <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
-      </button>
-
-      <span class="topbar-sep reader-only" aria-hidden="true"></span>
-
-      <button id="search-btn" class="btn btn-icon reader-only" type="button" aria-label="Rechercher dans le document" title="Rechercher (/)">
-        <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
-      </button>
-      <button id="highlights-btn" class="btn btn-icon reader-only" type="button" aria-label="Carnet de gloses" title="Carnet (C)">
-        <svg class="icon" aria-hidden="true"><use href="#i-bookmark" /></svg>
-      </button>
-      <button id="library-btn" class="btn btn-icon" type="button" aria-label="Bibliothèque" title="Bibliothèque (B)">
-        <svg class="icon" aria-hidden="true"><use href="#i-shelf" /></svg>
-      </button>
-      <button id="open-btn" class="btn btn-icon reader-only" type="button" aria-label="Ouvrir un autre document" title="Ouvrir (O)">
-        <svg class="icon" aria-hidden="true"><use href="#i-open" /></svg>
-      </button>
-      <button id="settings-btn" class="btn btn-icon" type="button" aria-label="Réglages" title="Réglages (,)">
-        <svg class="icon" aria-hidden="true"><use href="#i-sliders" /></svg>
+      <button id="settings-btn" class="tool" type="button" title="Réglages (,)">
+        <svg class="icon" aria-hidden="true"><use href="#i-sliders" /></svg><span class="tool-name">Réglages</span>
       </button>
     </div>
 
@@ -174,7 +160,7 @@
   <input type="file" id="file-input" accept="application/pdf,.pdf,.docx,.pptx,.odt,.rtf,.epub,.txt,.md,.html,image/*" multiple hidden />
 
   <!-- Paire de langues + état du traducteur (téléchargé ou non) -->
-  <div id="lang-popover" class="popover" role="dialog" aria-label="Langues de traduction" hidden>
+  <div id="lang-popover" class="popover" role="dialog" aria-label="Traduction" hidden>
     <div class="lang-row">
       <label class="field">
         <span class="field-label">Le texte est en</span>
@@ -188,9 +174,10 @@
         <select id="target-lang"></select>
       </label>
     </div>
+    <div id="modes-popover"></div>
     <div class="engine-row">
       <p id="engine-state" class="engine-state"></p>
-      <button id="load-engine-btn" class="btn btn-outline btn-small" type="button">Télécharger maintenant</button>
+      <button id="load-engine-btn" class="btn btn-outline btn-small" type="button">Télécharger</button>
     </div>
   </div>
 
@@ -198,24 +185,17 @@
   <p id="announcer" class="visually-hidden" role="status" aria-live="polite"></p>
 
   <main id="main" tabindex="-1">
-    <!-- ───────── Le pupitre (accueil) ───────── -->
+    <!-- ───────── L'accueil ───────── -->
     <section id="home" class="home" aria-labelledby="home-title">
       <div class="home-hero">
         <div class="home-copy">
-          <h1 id="home-title" class="home-title" data-rise>
-            Lis dans <em>leur</em> langue.<br />
-            Comprends dans <em class="rubric">la tienne</em>.
-          </h1>
+          <h1 id="home-title" class="home-title" data-rise>Lis tes documents étrangers <em>dans ta langue</em></h1>
+          <p class="home-lede" data-rise>Touche un mot pour le comprendre, ou traduis toute la page sans perdre la mise en page.</p>
           <div class="home-cta" data-rise>
-            <button id="home-open-btn" class="btn btn-primary btn-large" type="button" title="PDF, Word, PowerPoint, EPUB, texte ou photos">
-              <svg class="icon" aria-hidden="true"><use href="#i-open" /></svg>
-              Ouvrir
-            </button>
-            <button id="sample-btn" class="btn btn-large btn-ghost" type="button" title="Un essai de Francis Bacon, en anglais">
-              <svg class="icon" aria-hidden="true"><use href="#i-eye" /></svg>
-              Essayer
-            </button>
+            <button id="home-open-btn" class="btn btn-primary btn-large" type="button"><svg class="icon" aria-hidden="true"><use href="#i-open" /></svg>Ouvrir un document</button>
+            <button id="sample-btn" class="btn btn-large btn-ghost" type="button">Essayer avec un exemple</button>
           </div>
+          <p class="home-formats" data-rise>PDF, Word, PowerPoint, EPUB ou photo. Rien n'est envoyé sur Internet.</p>
         </div>
 
         <!-- Spécimen : la promesse du produit, manipulable sans rien installer.
@@ -249,25 +229,25 @@
         </figure>
       </div>
 
-      <!-- Le bureau : le document en cours, ouvert, et un mot du carnet -->
-      <section id="desk" class="desk" aria-label="Reprendre" hidden></section>
-
-      <section id="shelf-section" class="shelf-section" aria-labelledby="shelf-title" hidden>
-        <header class="section-head">
-          <h2 id="shelf-title" class="section-title">Étagère</h2>
-          <span id="shelf-count" class="section-count"></span>
-          <button id="review-home-btn" class="btn btn-outline btn-small review-chip" type="button" hidden>
-            <svg class="icon" aria-hidden="true"><use href="#i-cards" /></svg><span id="review-home-label">Réviser</span>
-          </button>
-        </header>
-        <ul id="shelf" class="shelf"></ul>
+      <section id="resume" class="home-section" aria-labelledby="resume-title" hidden>
+        <h2 id="resume-title" class="section-title">Reprendre</h2>
+        <div id="resume-card" class="resume"></div>
       </section>
 
-      <ul class="promises">
-        <li><svg class="icon" aria-hidden="true"><use href="#i-lock" /></svg>Privé</li>
-        <li><svg class="icon" aria-hidden="true"><use href="#i-scan" /></svg>Scans</li>
-        <li><svg class="icon" aria-hidden="true"><use href="#i-offline" /></svg>Hors ligne</li>
-      </ul>
+      <button id="review-home-btn" class="review-row" type="button" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-cards" /></svg><span>Réviser les mots de mon carnet</span><span id="review-home-count" class="review-count"></span><svg class="icon" aria-hidden="true"><use href="#i-right" /></svg>
+      </button>
+
+      <section id="documents-section" class="home-section" aria-labelledby="documents-title" hidden>
+        <h2 id="documents-title" class="section-title">Mes autres documents</h2>
+        <div id="documents" class="documents"></div>
+      </section>
+
+      <ol class="steps">
+        <li><svg class="icon" aria-hidden="true"><use href="#i-open" /></svg><b>Ouvre un fichier</b><span>Un cours, un article, une photo de page.</span></li>
+        <li><svg class="icon" aria-hidden="true"><use href="#i-gloss" /></svg><b>Touche un mot</b><span>Ou « Traduire » pour toutes les pages.</span></li>
+        <li><svg class="icon" aria-hidden="true"><use href="#i-download" /></svg><b>Télécharge la traduction</b><span>En PDF, avec la même mise en page.</span></li>
+      </ol>
 
       <footer class="home-foot">
         <a class="signature" href="https://atmonde.com" target="_blank" rel="noopener" aria-label="by Atmonde" title="atmonde.com"><span>by</span><svg class="signature-symbol" viewBox="0.5 10.5 99 85" aria-hidden="true"><defs><clipPath id="cl-atmonde"><circle cx="36.1" cy="55.45" r="16.9"/></clipPath><clipPath id="cr-atmonde"><circle cx="63.9" cy="55.45" r="16.9"/></clipPath><mask id="mm-atmonde" maskUnits="userSpaceOnUse" x="-20" y="-20" width="140" height="140"><rect x="-20" y="-20" width="140" height="140" fill="#fff"/><path clip-path="url(#cl-atmonde)" d="M24 88 L50 18" stroke="#000" stroke-width="20.2"/></mask><mask id="ma-atmonde" maskUnits="userSpaceOnUse" x="-20" y="-20" width="140" height="140"><rect x="-20" y="-20" width="140" height="140" fill="#fff"/><path clip-path="url(#cr-atmonde)" d="M50 72 L92 22" stroke="#000" stroke-width="20.2"/></mask></defs><path d="M8 88 V22 L50 72 L92 22 V88" class="atmonde-m" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" fill="none" mask="url(#mm-atmonde)"/><path d="M24 88 L50 18 L76 88" class="atmonde-a" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" fill="none" mask="url(#ma-atmonde)"/></svg><svg class="signature-word" viewBox="8.5 102.9 94.5 10.1" aria-hidden="true"><path d="M8.5 112.81 11.93 102.99H14.16L17.67 112.81H15.74L14.91 110.38H11.23L10.43 112.81ZM14.42 108.96 13.99 107.71Q13.74 106.92 13.46 105.92Q13.26 105.21 13.03 104.36Q12.81 105.22 12.62 105.94Q12.35 106.95 12.11 107.71L11.7 108.96Z M22.86 104.48V102.99H30.68V104.48H27.65V112.81H25.89V104.48Z M36.54 112.81V102.99H39.19L41.05 108.06Q41.15 108.35 41.27 108.79Q41.39 109.24 41.52 109.75Q41.65 110.26 41.77 110.75Q41.78 110.79 41.78 110.83Q41.79 110.8 41.8 110.76Q41.91 110.28 42.04 109.77Q42.17 109.25 42.29 108.8Q42.42 108.35 42.51 108.06L44.35 102.99H47.01V112.81H45.26V107.86Q45.26 107.54 45.26 107.09Q45.27 106.64 45.28 106.13Q45.3 105.62 45.31 105.09Q45.32 104.83 45.32 104.59Q45.24 104.87 45.16 105.15Q45.01 105.7 44.85 106.21Q44.7 106.72 44.57 107.15Q44.43 107.58 44.33 107.86L42.52 112.81H41.02L39.19 107.86Q39.09 107.58 38.95 107.16Q38.82 106.74 38.66 106.24Q38.51 105.73 38.35 105.17Q38.28 104.9 38.2 104.64Q38.2 104.84 38.21 105.05Q38.22 105.57 38.23 106.09Q38.24 106.61 38.25 107.07Q38.26 107.53 38.26 107.86V112.81Z M57.51 112.95Q56.22 112.95 55.2 112.35Q54.18 111.75 53.59 110.62Q53 109.49 53 107.91Q53 106.32 53.59 105.19Q54.18 104.06 55.2 103.46Q56.22 102.86 57.51 102.86Q58.8 102.86 59.82 103.46Q60.84 104.06 61.43 105.19Q62.02 106.32 62.02 107.91Q62.02 109.49 61.43 110.62Q60.84 111.75 59.82 112.35Q58.8 112.95 57.51 112.95ZM57.51 111.37Q58.31 111.37 58.93 110.97Q59.54 110.57 59.89 109.8Q60.24 109.02 60.24 107.91Q60.24 106.78 59.89 106.01Q59.54 105.23 58.93 104.84Q58.31 104.44 57.51 104.44Q56.71 104.44 56.09 104.84Q55.47 105.24 55.12 106.02Q54.76 106.79 54.76 107.91Q54.76 109.02 55.12 109.8Q55.47 110.57 56.09 110.97Q56.71 111.37 57.51 111.37Z M68 112.81V102.99H69.99L73.39 108.4Q73.6 108.74 73.84 109.17Q74.07 109.59 74.33 110.11Q74.46 110.39 74.59 110.69Q74.57 110.42 74.56 110.14Q74.52 109.56 74.51 109.03Q74.49 108.51 74.49 108.15V102.99H76.28V112.81H74.28L71.21 107.94Q70.92 107.48 70.67 107.02Q70.41 106.57 70.11 105.99Q69.92 105.62 69.67 105.15Q69.7 105.57 69.72 105.97Q69.75 106.61 69.77 107.12Q69.8 107.63 69.8 107.94V112.81Z M85.9 112.81H82.57V102.99H85.96Q87.42 102.99 88.47 103.58Q89.52 104.17 90.08 105.27Q90.65 106.37 90.65 107.89Q90.65 109.43 90.08 110.53Q89.52 111.63 88.46 112.22Q87.39 112.81 85.9 112.81ZM84.33 111.29H85.81Q86.84 111.29 87.53 110.91Q88.22 110.53 88.56 109.78Q88.91 109.02 88.91 107.89Q88.91 106.77 88.56 106.02Q88.22 105.27 87.54 104.89Q86.86 104.52 85.86 104.52H84.33Z M96.64 112.81V102.99H103.02V104.48H98.4V107.13H102.68V108.59H98.4V111.33H103.05V112.81Z"/></svg></a>
@@ -276,10 +256,10 @@
           <a href="https://github.com/ATMONDE/lectio/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">AGPL&nbsp;3.0</a>
         </p>
         <div class="home-foot-links">
-          <button id="install-link" class="btn btn-icon" type="button" aria-label="Installer l'application" title="Installer l'application"><svg class="icon" aria-hidden="true"><use href="#i-download" /></svg></button>
-          <button id="shortcuts-btn" class="btn btn-icon" type="button" aria-label="Raccourcis clavier" title="Raccourcis clavier (?)"><svg class="icon" aria-hidden="true"><use href="#i-keyboard" /></svg></button>
-          <button id="legal-btn" class="btn btn-icon" type="button" aria-label="Mentions et crédits" title="Mentions et crédits"><svg class="icon" aria-hidden="true"><use href="#i-info" /></svg></button>
-          <a class="btn btn-icon" href="https://github.com/ATMONDE/lectio" target="_blank" rel="noopener noreferrer" aria-label="Code source" title="Code source"><svg class="icon" aria-hidden="true"><use href="#i-code" /></svg></a>
+          <button id="install-link" class="link-btn" type="button">Installer l'application</button>
+          <button id="shortcuts-btn" class="link-btn" type="button">Raccourcis clavier</button>
+          <button id="legal-btn" class="link-btn" type="button">Mentions et crédits</button>
+          <a class="link-btn" href="https://github.com/ATMONDE/lectio" target="_blank" rel="noopener noreferrer">Code source</a>
         </div>
       </footer>
     </section>
@@ -309,18 +289,17 @@
       </button>
     </div>
 
-    <fieldset id="hover-mode" class="segmented dock-modes">
-      <legend class="visually-hidden">Ce que je veux traduire</legend>
-      <span class="seg-thumb" aria-hidden="true"></span>
-      <label title="Mot (1)"><input type="radio" name="hover-mode" value="word" checked aria-label="Mot" /><span><svg class="icon" aria-hidden="true"><use href="#i-mot" /></svg></span></label>
-      <label title="Phrase (2)"><input type="radio" name="hover-mode" value="sentence" aria-label="Phrase" /><span><svg class="icon" aria-hidden="true"><use href="#i-phrase" /></svg></span></label>
-      <label title="Paragraphe (3)"><input type="radio" name="hover-mode" value="paragraph" aria-label="Paragraphe" /><span><svg class="icon" aria-hidden="true"><use href="#i-para" /></svg></span></label>
-      <label title="Sélection libre (4)"><input type="radio" name="hover-mode" value="selection" aria-label="Sélection libre" /><span><svg class="icon" aria-hidden="true"><use href="#i-select" /></svg></span></label>
-    </fieldset>
-
-    <button id="liseuse-fab" class="btn btn-icon dock-liseuse" type="button" data-open-liseuse aria-label="Liseuse" title="Liseuse (L)">
-      <svg class="icon" aria-hidden="true"><use href="#i-liseuse" /></svg>
-    </button>
+    <!-- Téléphone : rangé dans la fenêtre « Traduction » (src/phone-layout.js). -->
+    <div id="modes-dock"><fieldset id="hover-mode" class="modes">
+      <legend>Au toucher, traduire</legend>
+      <div class="segmented">
+        <span class="seg-thumb" aria-hidden="true"></span>
+        <label title="Mot (1)"><input type="radio" name="hover-mode" value="word" checked /><span>Mot</span></label>
+        <label title="Phrase (2)"><input type="radio" name="hover-mode" value="sentence" /><span>Phrase</span></label>
+        <label title="Paragraphe (3)"><input type="radio" name="hover-mode" value="paragraph" /><span>Paragraphe</span></label>
+        <label title="Sélection (4)"><input type="radio" name="hover-mode" value="selection" /><span>Sélection</span></label>
+      </div>
+    </fieldset></div>
 
     <div class="dock-group dock-zoom">
       <button id="zoom-out-btn" class="btn btn-icon" type="button" aria-label="Réduire" title="Réduire (−)">
@@ -342,6 +321,7 @@
         <svg class="icon" aria-hidden="true"><use href="#i-rail" /></svg>
       </button>
     </div>
+    <div id="tools-dock"></div>
   </div>
   </nav>
 
@@ -370,16 +350,16 @@
         <svg class="icon" aria-hidden="true"><use href="#i-bookmark" /></svg><span>Garder</span>
       </button>
       <button id="gloss-fix-btn" class="gloss-btn" type="button" title="Toujours traduire ce terme ainsi (glossaire)">
-        <svg class="icon" aria-hidden="true"><use href="#i-lexicon" /></svg><span>Glossaire</span>
+        <svg class="icon" aria-hidden="true"><use href="#i-lexicon" /></svg><span>Corriger</span>
       </button>
       <button id="gloss-copy-btn" class="gloss-btn" type="button" title="Copier la traduction">
-        <svg class="icon" aria-hidden="true"><use href="#i-copy" /></svg><span class="visually-hidden">Copier</span>
+        <svg class="icon" aria-hidden="true"><use href="#i-copy" /></svg><span>Copier</span>
       </button>
       <button id="gloss-speak-btn" class="gloss-btn" type="button" title="Écouter le texte d'origine">
-        <svg class="icon" aria-hidden="true"><use href="#i-speak" /></svg><span class="visually-hidden">Écouter</span>
+        <svg class="icon" aria-hidden="true"><use href="#i-speak" /></svg><span>Écouter</span>
       </button>
       <button id="gloss-size-btn" class="gloss-btn gloss-size-btn" type="button" title="Agrandir ou réduire la bulle">
-        <span class="gloss-size-glyph" aria-hidden="true">A<small>a</small></span><span class="visually-hidden">Taille de la bulle</span>
+        <span class="gloss-size-glyph" aria-hidden="true">A<small>a</small></span><span>Taille</span>
       </button>
     </div>
   </div>
@@ -663,13 +643,13 @@
         <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Page précédente / suivante</dd></div>
         <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></dt><dd>Mot · phrase · paragraphe · sélection</dd></div>
         <div><dt><kbd>T</kbd></dt><dd>Traduire tout le document</dd></div>
-        <div><dt><kbd>L</kbd></dt><dd>Liseuse : le texte recomposé, confortable</dd></div>
+        <div><dt><kbd>L</kbd></dt><dd>Mode lecture : le texte seul, agrandi</dd></div>
         <div><dt><kbd>Alt</kbd> maintenue</dt><dd>Revoir l'original sous la traduction (ou appui long sur un paragraphe)</dd></div>
         <div><dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Agrandir · réduire · largeur idéale</dd></div>
         <div><dt><kbd>Ctrl</kbd> <kbd>F</kbd> ou <kbd>/</kbd></dt><dd>Rechercher dans le document, sommaire</dd></div>
         <div><dt><kbd>F3</kbd> · <kbd>Maj</kbd> <kbd>F3</kbd></dt><dd>Résultat suivant · précédent</dd></div>
         <div><dt><kbd>O</kbd></dt><dd>Ouvrir un document ou des photos</dd></div>
-        <div><dt><kbd>B</kbd> <kbd>C</kbd> <kbd>,</kbd></dt><dd>Bibliothèque · carnet · réglages</dd></div>
+        <div><dt><kbd>B</kbd> <kbd>C</kbd> <kbd>,</kbd></dt><dd>Mes documents · carnet · réglages</dd></div>
         <div><dt><kbd>Tab</kbd> puis <kbd>←</kbd> <kbd>→</kbd></dt><dd>Parcourir les mots au clavier, <kbd>Entrée</kbd> pour traduire</dd></div>
         <div><dt><kbd>F2</kbd></dt><dd>Corriger un mot mal lu (page scannée)</dd></div>
         <div><dt><kbd>Échap</kbd></dt><dd>Fermer la glose ou le tiroir</dd></div>

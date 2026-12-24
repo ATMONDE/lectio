@@ -308,9 +308,7 @@ body.fulldoc-on .text-block.is-kept::before {
   align-items: center;
   gap: 2px;
 }
-.dock-group + .dock-group,
-.dock-modes + .dock-group,
-.dock-group + .dock-modes {
+.dock-group + .dock-group {
   margin-left: 4px;
 }
 .dock-zoom,
@@ -425,9 +423,6 @@ body.fulldoc-on .text-block.is-kept::before {
 }
 :root[data-theme="night"] .seg-thumb {
   background: color-mix(in oklab, var(--text) 14%, var(--surface));
-}
-.seg-short {
-  display: none;
 }
 
 /* ─── 9. Pastille d'état ────────────────────────────────────────────── */

@@ -17,7 +17,6 @@ import { dom } from "./dom.js";
 import { animate, spring } from "./fx.js";
 import { toast } from "./toast.js";
 
-const DISMISS_KEY = "lectio:install-dismissed";
 const card = dom.installCard;
 const titleEl = card.querySelector("#install-title");
 const textEl = card.querySelector("#install-text");
@@ -142,22 +141,8 @@ export function showInstallCard() {
   if (wasHidden) animate(card, { opacity: [0, 1], y: [24, 0] }, spring(380, 32));
 }
 
-function hideInstallCard(remember) {
+function hideInstallCard() {
   card.hidden = true;
-  if (!remember) return;
-  try {
-    localStorage.setItem(DISMISS_KEY, String(Date.now()));
-  } catch {
-    // stockage indisponible : la carte pourra réapparaître, sans gravité
-  }
-}
-
-function wasDismissed() {
-  try {
-    return Boolean(localStorage.getItem(DISMISS_KEY));
-  } catch {
-    return false;
-  }
 }
 
 window.addEventListener("beforeinstallprompt", (event) => {
@@ -169,7 +154,7 @@ window.addEventListener("beforeinstallprompt", (event) => {
 
 window.addEventListener("appinstalled", () => {
   deferredPrompt = null;
-  hideInstallCard(true);
+  hideInstallCard();
   toast("Lectio est installée. Tu la retrouveras avec tes autres applications.");
 });
 
@@ -180,20 +165,14 @@ installBtn.addEventListener("click", async () => {
   promptEvent.prompt();
   const choice = await promptEvent.userChoice.catch(() => null);
   // Acceptée ou non, on ne repose pas la question tout seul (elle reste dans les Réglages).
-  hideInstallCard(true);
+  hideInstallCard();
   if (choice?.outcome !== "accepted") toast("Pas de souci — tu pourras installer Lectio depuis les Réglages.");
 });
 
-laterBtn.addEventListener("click", () => hideInstallCard(true));
-card.querySelector("#install-close-btn").addEventListener("click", () => hideInstallCard(true));
+laterBtn.addEventListener("click", () => hideInstallCard());
+card.querySelector("#install-close-btn").addEventListener("click", () => hideInstallCard());
 document.getElementById("install-link")?.addEventListener("click", showInstallCard);
 
-// Première visite : on laisse le temps de découvrir la page (et au
-// navigateur de nous confier son évènement), puis on propose — seulement
-// sur l'accueil, jamais au milieu d'une lecture.
-if (!isInstalled() && !wasDismissed()) {
-  setTimeout(() => {
-    if (document.body.dataset.view === "home" && card.hidden && !document.querySelector("dialog[open]")) showInstallCard();
-  }, 3500);
-}
+// Jamais proposée d'office : elle couvrirait la page. Le lien est en bas de
+// l'accueil et dans les Réglages.
 if (isInstalled()) document.getElementById("install-link")?.setAttribute("hidden", "");

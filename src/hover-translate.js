@@ -30,7 +30,7 @@ let pinnedSpans = []; // mots du passage dont la glose est affichée
 
 // ─── Mode de traduction ────────────────────────────────────────────────
 
-const modeControl = initSegmented(dom.modeGroup, setMode);
+const modeControl = initSegmented(dom.modeGroup.querySelector(".segmented"), setMode);
 
 export function setMode(mode) {
   if (!(mode in MODE_LABELS)) return;
@@ -494,7 +494,7 @@ function setKeepButton(kept) {
   dom.bubbleHighlightBtn.disabled = kept;
   dom.bubbleHighlightBtn.classList.toggle("is-done", kept);
   dom.bubbleHighlightBtn.querySelector("use").setAttribute("href", kept ? "#i-bookmark-fill" : "#i-bookmark");
-  dom.bubbleHighlightBtn.querySelector("span").textContent = kept ? "Dans le carnet" : "Garder";
+  dom.bubbleHighlightBtn.querySelector("span").textContent = kept ? "Gardé" : "Garder";
 }
 
 const glossLink = document.getElementById("gloss-link");

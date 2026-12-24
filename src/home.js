@@ -1,18 +1,19 @@
-// Le pupitre (écran d'accueil) : le spécimen manipulable, l'étagère des
+// L'accueil : le spécimen manipulable, le document à reprendre, les autres
 // documents, l'ouverture d'un PDF (bouton, glisser-déposer, « Ouvrir avec »).
 import { openReview, countDue } from "./review.js";
 import { dom } from "./dom.js";
 import { toast } from "./toast.js";
 import { state } from "./state.js";
-import { listDocuments, listAllHighlights } from "./db.js";
-import { escapeHtml, icon, timeAgo } from "./utils.js";
+import { listDocuments } from "./db.js";
+import { escapeHtml, icon, prettyTitle } from "./utils.js";
+import { coverHtml, documentRow, progressLabel } from "./document-list.js";
 import { animate, spring, stagger, rise, prefersReducedMotion } from "./fx.js";
 // Dépendances circulaires volontaires (utilisées seulement dans des fonctions).
 import { openFiles } from "./open-files.js";
 import { openPdfFile, openDocumentFromLibrary } from "./pdf-viewer.js";
-import { coverHtml, progressLabel, confirmAndDeleteDocument } from "./library-panel.js";
+import { confirmAndDeleteDocument } from "./library-panel.js";
 
-// ─── Bascule pupitre ↔ lecteur ─────────────────────────────────────────
+// ─── Bascule accueil ↔ lecteur ─────────────────────────────────────────
 
 export function showHome() {
   document.body.dataset.view = "home";
@@ -23,9 +24,9 @@ export function showHome() {
   dom.home.hidden = false;
   dom.readProgressBar.style.transform = "scaleX(0)";
   dom.homeBtn.setAttribute("aria-label", "Lectio");
-  document.title = "Lectio — lis dans leur langue, comprends dans la tienne";
+  document.title = "Lectio — lis tes documents étrangers dans ta langue";
   window.scrollTo({ top: 0, behavior: "auto" });
-  renderShelf();
+  renderDocuments();
   startSpecimenDemo();
 }
 
@@ -37,8 +38,8 @@ export function showReader() {
   dom.dock.hidden = false;
   dom.docHeading.hidden = false;
   dom.thumbnailRail.hidden = !state.showThumbnails;
-  dom.homeBtn.setAttribute("aria-label", "Fermer le document et revenir au pupitre");
-  document.title = `${state.currentDocMeta?.title || "Document"} — Lectio`;
+  dom.homeBtn.setAttribute("aria-label", "Accueil");
+  document.title = `${prettyTitle(state.currentDocMeta?.title)} — Lectio`;
   stopSpecimenDemo();
   if (wasHome) {
     animate(dom.dock, { opacity: [0, 1], y: [30, 0] }, { ...spring(380, 30), delay: 0.12 });
@@ -64,7 +65,6 @@ document.getElementById("sample-btn").addEventListener("click", async () => {
     toast("L'exemple n'a pas pu être chargé. Vérifie ta connexion.", { isError: true });
   }
 });
-dom.openBtn.addEventListener("click", () => dom.fileInput.click());
 
 // Glisser-déposer n'importe où dans la fenêtre.
 let dragDepth = 0;
@@ -131,111 +131,60 @@ if ("launchQueue" in window) {
   });
 }
 
-// ─── L'étagère ─────────────────────────────────────────────────────────
+// ─── Reprendre, et mes autres documents ────────────────────────────────
 
-let shelfSignature = "";
+const resume = document.getElementById("resume");
+const resumeCard = document.getElementById("resume-card");
+const documentsSection = document.getElementById("documents-section");
+const documentsList = document.getElementById("documents");
 
-export async function renderShelf() {
-  let docs = [];
-  try {
-    docs = await listDocuments();
-  } catch (err) {
-    console.error("Lecture de la bibliothèque impossible :", err);
-  }
-
-  dom.shelfSection.hidden = docs.length === 0;
-  dom.shelfCount.textContent = docs.length ? String(docs.length) : "";
-  if (docs.length) document.documentElement.dataset.returning = "on";
+/** Retient s'il y a des documents : l'accueil se raccourcit (theme-boot.js). */
+function rememberReturning(returning) {
+  if (returning) document.documentElement.dataset.returning = "on";
   else delete document.documentElement.dataset.returning;
   try {
-    if (docs.length) localStorage.setItem("lectio:has-docs", "1");
+    if (returning) localStorage.setItem("lectio:has-docs", "1");
     else localStorage.removeItem("lectio:has-docs");
   } catch {
     // stockage indisponible : l'accueil de première visite s'affichera
   }
-  refreshReviewChip();
-  renderDesk(docs[0]);
-
-  // Ne reconstruit (et ne ré-anime) l'étagère que si elle a changé.
-  const signature = docs.map((d) => `${d.id}:${d.lastPage}:${d.cover ? 1 : 0}`).join("|");
-  if (signature === shelfSignature) return;
-  shelfSignature = signature;
-
-  dom.shelf.textContent = "";
-  const add = document.createElement("li");
-  add.className = "book book-add";
-  add.innerHTML = `<button type="button" class="book-open" aria-label="Ouvrir un document ou des photos"><span class="book-cover">${icon("plus")}</span></button>`;
-  add.firstElementChild.addEventListener("click", () => dom.fileInput.click());
-  if (docs.length) dom.shelf.appendChild(add);
-  docs.forEach((doc) => {
-    const progress = doc.numPages > 1 ? ((doc.lastPage || 1) - 1) / (doc.numPages - 1) : 0;
-    const item = document.createElement("li");
-    item.className = "book";
-    item.innerHTML = `
-      <button type="button" class="book-open" aria-label="Reprendre ${escapeHtml(doc.title)}, ${escapeHtml(progressLabel(doc))}">
-        <span class="book-cover">
-          ${
-            typeof doc.cover === "string" && doc.cover.startsWith("data:image/")
-              ? coverHtml(doc)
-              : `<span class="book-cover-type"><b>${coverHtml(doc)}</b><span>${escapeHtml(doc.title)}</span></span>`
-          }
-          <span class="book-ribbon"></span>
-        </span>
-        <span class="book-title">${escapeHtml(doc.title)}</span>
-        <span class="book-meta">${escapeHtml(progressLabel(doc))}<span class="book-when"> · ${escapeHtml(timeAgo(doc.lastOpenedAt))}</span></span>
-      </button>
-      <button type="button" class="btn btn-icon book-delete" aria-label="Retirer ${escapeHtml(doc.title)} de la bibliothèque">
-        ${icon("trash")}
-      </button>
-    `;
-    item.querySelector(".book-ribbon").style.setProperty("--progress", progress.toFixed(3));
-    item.querySelector(".book-open").addEventListener("click", () => openDocumentFromLibrary(doc.id));
-    item.querySelector(".book-delete").addEventListener("click", () => confirmAndDeleteDocument(doc));
-    dom.shelf.appendChild(item);
-  });
-
-  if (!dom.home.hidden && docs.length) {
-    animate(dom.shelf.children, { opacity: [0, 1], y: [18, 0] }, { duration: 0.45, delay: stagger(0.05) });
-  }
 }
 
-// ─── Le bureau ─────────────────────────────────────────────────────────
-// Le dernier document, ouvert comme un livre : sa couverture d'un côté, où
-// l'on en est de l'autre. À côté, un mot du carnet à retourner.
-const desk = document.getElementById("desk");
+export async function renderDocuments() {
+  let docs = [];
+  try {
+    docs = await listDocuments();
+  } catch (err) {
+    console.error("Lecture des documents impossible :", err);
+  }
+  rememberReturning(docs.length > 0);
+  refreshReviewRow();
 
-async function renderDesk(doc) {
-  desk.hidden = !doc;
-  if (!doc) return;
-  const page = doc.lastPage || 1;
-  const cover = typeof doc.cover === "string" && doc.cover.startsWith("data:image/");
-  desk.innerHTML = `
-    <button type="button" class="desk-book" aria-label="Reprendre ${escapeHtml(doc.title)}, page ${page} sur ${doc.numPages}">
-      <span class="desk-left">${cover ? coverHtml(doc) : `<b>${coverHtml(doc)}</b>`}</span>
-      <span class="desk-right">
-        <span class="desk-title">${escapeHtml(doc.title)}</span>
-        <span class="desk-progress"><i></i></span>
-        <span class="desk-page">${page}<small> / ${doc.numPages}</small></span>
-        <span class="desk-go">${icon("arrow")}</span>
+  const [last, ...others] = docs;
+  resume.hidden = !last;
+  if (last) renderResume(last);
+  documentsSection.hidden = !others.length;
+  documentsList.replaceChildren(
+    ...others.map((doc) => documentRow(doc, { onOpen: () => openDocumentFromLibrary(doc.id), onDelete: () => confirmAndDeleteDocument(doc) }))
+  );
+}
+
+function renderResume(doc) {
+  const title = escapeHtml(prettyTitle(doc.title));
+  resumeCard.innerHTML = `
+    <button type="button" class="resume-open" aria-label="Continuer ${title}, ${escapeHtml(progressLabel(doc))}">
+      <span class="resume-cover">${coverHtml(doc)}</span>
+      <span class="resume-info">
+        <span class="resume-title">${title}</span>
+        <span class="resume-page">${escapeHtml(progressLabel(doc))}</span>
+        <span class="resume-progress"><i></i></span>
       </span>
-    </button>`;
-  desk.querySelector(".desk-progress i").style.width = `${Math.max(2, (page / doc.numPages) * 100)}%`;
-  desk.querySelector(".desk-book").addEventListener("click", () => openDocumentFromLibrary(doc.id));
-
-  const words = (await listAllHighlights().catch(() => [])).filter((h) => h.sourceText.length < 60);
-  if (!words.length || !desk.firstElementChild) return;
-  const word = words[Math.floor(Math.random() * words.length)];
-  desk.querySelector(".desk-card")?.remove();
-  const card = document.createElement("button");
-  card.type = "button";
-  card.className = "desk-card";
-  card.setAttribute("aria-label", `Mot du carnet : ${word.sourceText}. Retourner la carte`);
-  card.innerHTML = `<span class="desk-card-in"><span class="desk-face">${escapeHtml(word.sourceText)}${icon("cards")}</span><span class="desk-face is-back">${escapeHtml(word.translatedText)}</span></span>`;
-  card.addEventListener("click", () => {
-    const flipped = card.classList.toggle("is-flipped");
-    card.setAttribute("aria-label", flipped ? word.translatedText : word.sourceText);
-  });
-  desk.appendChild(card);
+      <span class="resume-go btn btn-primary">Continuer</span>
+    </button>
+    <button type="button" class="mini-btn" data-action="delete" aria-label="Supprimer ${title}" title="Supprimer">${icon("trash")}</button>`;
+  resumeCard.querySelector(".resume-progress i").style.width = `${Math.max(2, ((doc.lastPage || 1) / doc.numPages) * 100)}%`;
+  resumeCard.querySelector(".resume-open").addEventListener("click", () => openDocumentFromLibrary(doc.id));
+  resumeCard.querySelector('[data-action="delete"]').addEventListener("click", () => confirmAndDeleteDocument(doc));
 }
 
 // ─── Le spécimen ───────────────────────────────────────────────────────
@@ -293,19 +242,14 @@ dom.specimenText.addEventListener("focusout", () => {
 // Entrée en scène de l'accueil (une seule fois, au chargement).
 export function playHomeIntro() {
   rise(dom.home.querySelectorAll("[data-rise]"), { delay: stagger(0.08) });
-  animate(dom.home.querySelectorAll(".principle"), { opacity: [0, 1], y: [14, 0] }, { duration: 0.5, delay: stagger(0.08, { startDelay: 0.45 }) });
 }
 
-// Bouton « Réviser » de l'accueil : visible dès qu'il y a des passages dans
-// un carnet, avec le nombre de cartes à revoir aujourd'hui.
-const reviewHomeBtn = document.getElementById("review-home-btn");
-async function refreshReviewChip() {
+// « Réviser » : visible dès qu'il y a des passages dans un carnet, avec le
+// nombre de cartes à revoir aujourd'hui.
+const reviewRow = document.getElementById("review-home-btn");
+async function refreshReviewRow() {
   const { due, total } = await countDue();
-  reviewHomeBtn.hidden = total === 0;
-  reviewHomeBtn.title = "Réviser";
-  reviewHomeBtn.setAttribute("aria-label", due ? `Réviser, ${due} carte${due > 1 ? "s" : ""}` : "Réviser");
-  document.getElementById("review-home-label").textContent = due ? String(due) : "";
-  reviewHomeBtn.classList.toggle("btn-primary", due > 0);
-  reviewHomeBtn.classList.toggle("btn-outline", due === 0);
+  reviewRow.hidden = total === 0;
+  document.getElementById("review-home-count").textContent = due ? `${due} aujourd'hui` : "";
 }
-reviewHomeBtn.addEventListener("click", () => openReview({ after: refreshReviewChip }));
+reviewRow.addEventListener("click", () => openReview({ after: refreshReviewRow }));

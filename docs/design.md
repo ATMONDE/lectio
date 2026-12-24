@@ -4,8 +4,8 @@
 
 ## Principes
 
-1. **L'icône avant le mot.** Pas de texte explicatif dans l'interface ; le nom et le raccourci viennent dans l'infobulle (`src/tips.js` : survol, clavier, appui long). Toute icône seule porte un `aria-label` et un `title`.
-2. **Le document avant l'interface.** On revient sur son livre ouvert, pas sur une présentation.
+1. **Chaque bouton important porte son nom**, en mots de tous les jours (« Traduire », « Mode lecture », « Mes documents »). Une icône seule est réservée aux gestes que tout le monde connaît (retour, fermer, corbeille, + et −) et garde un `aria-label` et un `title`.
+2. **Une chose à faire par écran.** À l'accueil : ouvrir ou continuer. En lecture : la page, rien d'autre par-dessus. Aucune fenêtre ne s'ouvre d'elle-même.
 3. **Une seule couleur d'accent**, le bleu onde, que le lecteur peut changer.
 4. **Aucune couleur hors de `src/design/tokens.css`.** `tests/design.test.js` le vérifie, avec les contrastes de chaque thème et de chaque encre.
 
@@ -23,20 +23,21 @@ Polices (`src/fonts.css`, servies par Lectio) : **Newsreader** pour ce qui se li
 
 ## Feuilles de style
 
-Un fichier par partie de l'écran dans `src/styles/`, chargés dans cet ordre par `index.html` : `base`, `boutons`, `barre`, `accueil`, `lecteur`, `bulle`, `tiroir`, `dialogues`, `liseuse`, `revision`, `glossaire`, `animations`, `ecrans` (téléphone, doigt), `systeme` (composants communs, en dernier). Un nouveau fichier s'ajoute aussi à `APP_SHELL` (`sw.js`).
+Un fichier par partie de l'écran dans `src/styles/`, chargés dans cet ordre par `index.html` : `base`, `boutons`, `barre`, `accueil`, `lecteur`, `bulle`, `tiroir`, `dialogues`, `liseuse`, `revision`, `glossaire`, `animations`, `ecrans` (téléphone, doigt), `systeme` (composants communs), `outils` (barre d'outils, en dernier). Un nouveau fichier s'ajoute aussi à `APP_SHELL` (`sw.js`).
 
 ## Trois formats
 
 | | Téléphone < 720 | Tablette 720–1179 | Ordinateur ≥ 1180 |
 |---|---|---|---|
-| Accueil | livre ouvert, carte, étagère à 3 colonnes | livre et carte côte à côte | idem, plus grand |
-| Lecteur | réglette : page, modes, liseuse | réglette avec zoom et vues | idem, et **marge vivante** (≥ 1280) |
+| Accueil | phrase, bouton « Ouvrir un document », Reprendre, Mes autres documents | idem | idem, exemple à droite à la première visite |
+| Lecteur | titre et langues en haut ; cinq outils nommés en bas ; pastille des pages | outils en haut, réglette (pages, mot/phrase, zoom, vues) | idem, et **marge vivante** (≥ 1280) |
 | Bulle, réglages, fenêtres | feuille en bas d'écran | près du mot / tiroir | près du mot / tiroir |
 | Cibles | 40 px au moins | 40 px au moins | 36 px |
 
 ## Composants propres à Lectio
 
-- **Le bureau** (`.desk`) : le dernier document ouvert comme un livre, et un mot du carnet à retourner.
+- **Les outils** (`.tools`, `src/styles/outils.css`) : les mêmes boutons en haut ou en bas ; `src/phone-layout.js` les déplace.
+- **Une ligne de document** (`src/document-list.js`) : la même à l'accueil et dans le tiroir.
 - **La marge vivante** (`.margin-notes`, `src/kept-marks.js`) : les passages gardés, traduits, à la hauteur de leur ligne.
 - **La bulle**, **la réglette**, **la liseuse**.
 - **La barre des résultats** (`.hit-nav`, `src/hit-nav.js`) : d'un mot trouvé au suivant.
