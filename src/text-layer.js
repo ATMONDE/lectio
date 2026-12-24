@@ -59,7 +59,34 @@ export function buildPageModel(textContent, viewport, lang, page) {
     })
     .filter((run) => run && run.height > 0.5 && run.width > 0);
 
-  return groupIntoParagraphs(dedupe(runs)).map((lines) => buildParagraph(lines, lang));
+  return linkTableRows(groupIntoParagraphs(dedupe(runs)).map((lines) => buildParagraph(lines, lang)));
+}
+
+/**
+ * Cases d'une même rangée de tableau (au moins trois textes courts à la même
+ * hauteur) : chacune connaît ses voisines, qui lui donnent son sens à la
+ * traduction — « Trial » à côté de « Mass » est un essai, pas un procès.
+ */
+function linkTableRows(model) {
+  const rows = [];
+  model.forEach((paragraph) => {
+    const [line] = paragraph.lines;
+    if (paragraph.lines.length !== 1 || !line || !paragraph.text || paragraph.text.length > 40) return;
+    const bottom = line.top + line.height;
+    const row = rows.find((r) => Math.abs(r.bottom - bottom) < Math.min(r.height, line.height) * 0.4);
+    if (row) row.cells.push(paragraph);
+    else rows.push({ bottom, height: line.height, cells: [paragraph] });
+  });
+  rows.forEach(({ cells }) => {
+    if (cells.length < 3 || cells.length > 12) return;
+    cells.sort((a, b) => a.lines[0].left - b.lines[0].left);
+    const row = { texts: cells.map((cell) => cell.text), answers: new Map() };
+    cells.forEach((cell, index) => {
+      cell.row = row;
+      cell.rowIndex = index;
+    });
+  });
+  return model;
 }
 
 // Certains PDF écrivent un même texte deux fois au même endroit (faux gras,

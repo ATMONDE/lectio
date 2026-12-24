@@ -282,19 +282,47 @@ export function keepReason(paragraph) {
 // `ranges` : passages protégés (gardés à l'identique, numérotés dans
 // l'ordre) et termes du glossaire ({ a, b, value } : remplacés par leur
 // traduction fixée).
-function makeSlots(text, ranges, terms = []) {
+// Référence qui tient lieu de nom dans la phrase (« As shown in [12] ») :
+// devant un simple nombre, le moteur invente un article (« Comme le montre
+// la [12] »). Devant un nom d'auteur, la phrase est juste : on lui en prête
+// un, retiré ensuite. Mesuré : bon vers fr, de, en ; en espagnol, il ajoute
+// le « a » des personnes (« Vea a [9] ») — le nombre seul y reste meilleur.
+const NAME = "Martin";
+const NAMED_TARGETS = new Set(["fr", "de", "en", "it", "nl"]);
+const CITED_AFTER = {
+  en: "in|by|from|of|with|to|see|following|unlike|than|via|against|cf\\.",
+  fr: "dans|par|de|selon|voir|avec|suivant|montre|montrent|à|cf\\.",
+  de: "in|von|siehe|nach|mit|aus|laut|vgl\\.",
+  es: "en|por|de|según|véase|ver|con|cf\\.",
+  it: "in|da|di|secondo|vedi|con|cfr\\.",
+  nl: "in|van|door|zie|volgens|met|cf\\.",
+};
+const citedAfter = Object.fromEntries(Object.entries(CITED_AFTER).map(([lang, words]) => [lang, new RegExp(`(?<!\\p{L})(?:${words})\\s+$`, "iu")]));
+const isCitation = (original) => /^\[\s*\d[^\]]*\]$/u.test(original);
+
+function makeSlots(text, ranges, terms = [], sourceLang = "", targetLang = "") {
   const items = [
     ...ranges.map(([a, b, number], index) => ({ a, b, index: number ?? index })),
     ...terms.filter((t) => ranges.every(([a, b]) => t.b <= a || t.a >= b)),
   ].sort((x, y) => x.a - y.a);
   const slots = [];
-  let n = 730117;
+  let n = 190273; // le nombre le plus neutre des neuf essayés (« 730117 » attirait un article)
   let masked = "";
   let cursor = 0;
   for (const { a, b, index, value } of items) {
     while (text.includes(String(n)) || masked.includes(String(n))) n += 3137;
-    slots.push({ mark: String(n), original: text.slice(a, b), index, value });
-    masked += text.slice(cursor, a) + String(n);
+    const original = text.slice(a, b);
+    const before = text.slice(cursor, a);
+    const previous = slots[slots.length - 1];
+    const citation = value === undefined && isCitation(original);
+    const object =
+      citation &&
+      (citedAfter[sourceLang]?.test(text.slice(0, a)) || Boolean(previous?.named && /^(?:,|,?\s+(?:and|et|und|y|e|en))\s+$/u.test(before)));
+    const named = object && NAMED_TARGETS.has(targetLang);
+    // Ailleurs (« Several authors [4–7] have… »), une simple parenthèse.
+    const aside = citation && !object && /(?:^|[^([])\s*$/u.test(before) && /\S/u.test(before);
+    slots.push({ mark: String(n), original, index, value, named, aside });
+    masked += before + (named ? `${NAME} ${n}` : aside ? `(${n})` : n);
     cursor = b;
     n += 3137;
   }
@@ -326,15 +354,19 @@ export function plainText(text, paragraph) {
 
 function restore(translated, slots, markers = false) {
   let out = translated;
+  const names = (text) => text.split(NAME).length - 1;
+  const expected = names(translated) - slots.filter((slot) => slot.named).length;
   for (const slot of slots) {
     const { mark, original } = slot;
     // Le moteur peut écrire « 7 301 » ou « 7.301 » : on tolère un séparateur.
-    const re = new RegExp(`(?<!\\p{N})${mark.split("").join("[\\s\\u00A0\\u202F.,]?")}(?!\\p{N})`, "u");
+    const re = new RegExp(`${slot.aside ? "\\(?" : ""}(?<!\\p{N})${slot.named ? `(?:${NAME}\\s+)?` : ""}${mark.split("").join("[\\s\\u00A0\\u202F.,]?")}(?!\\p{N})${slot.aside ? "\\)?" : ""}`, "u");
     const found = re.exec(out);
     if (!found) return null;
     const value = slot.value ?? (markers ? `\uE000${slot.index}\uE001` : original);
     out = out.slice(0, found.index) + value + out.slice(found.index + found[0].length);
   }
+  // Un nom prêté s'est détaché de son nombre : traduction refusée.
+  if (names(out) > Math.max(0, expected)) return null;
   return out;
 }
 
@@ -420,7 +452,67 @@ async function translateLoneWord(word, sourceLang, targetLang, options) {
   return cased(winner === -1 ? answers[0] : bare(answers[winner]));
 }
 
-async function translateShort(text, sourceLang, targetLang, options) {
+// Abréviations devant un numéro, écrites en entier : « Fig. 2 » donnait
+// « la figure. 2 », « Sec. 4 » « le Sc. 4 ».
+const ABBREVIATIONS = { eq: "equation", eqs: "equations", fig: "figure", figs: "figures", sec: "section", secs: "sections", tab: "table", ref: "reference", refs: "references", chap: "chapter" };
+function spellOut(text, lang) {
+  if (lang !== "en") return text;
+  return text.replace(/(^|[.!?]\s+)?\b(Eqs?|Figs?|Secs?|Tab|Refs?|Chap)\.\s*(?=[([]?\d)/giu, (_, start, word) => {
+    const full = ABBREVIATIONS[word.toLowerCase()];
+    return `${start ?? ""}${start === undefined ? full : full[0].toUpperCase() + full.slice(1)} `;
+  });
+}
+
+// Rangée de tableau : ses cases sont traduites ensemble, comme une liste
+// (« Table: Trial, mass, speed. »). Mesuré sur 18 rangées d'en-têtes : toutes
+// bien découpées, et les mots ambigus prennent leur sens.
+const TABLE_WORD = { en: "Table:", fr: "Tableau :", es: "Tabla:", de: "Tabelle:", it: "Tabella:", nl: "Tabel:", ru: "Таблица:" };
+const UNIT_RE = /\s*[([][^()[\]]{1,12}[)\]]$/u;
+const cellCore = (text) => text.trim().replace(UNIT_RE, "");
+const isPlainCell = (core) => /^\p{L}[\p{L}'’ -]+$/u.test(core) && core.split(/\s+/u).length <= 4;
+
+async function translateCell(paragraph, sourceLang, targetLang, options) {
+  const { row, rowIndex, text } = paragraph;
+  const core = cellCore(text);
+  if (!row || !TABLE_WORD[sourceLang] || !isPlainCell(core)) return null;
+  // Unité ou symbole gardé après le mot : « Mass (kg) ».
+  const start = text.indexOf(core);
+  const end = start + core.length;
+  const ranges = paragraphRanges(paragraph);
+  if (start < 0 || ranges.some(([a]) => a < end)) return null;
+  await glossaryReady;
+  if (glossaryMatches(core, sourceLang, targetLang).length) return null;
+
+  const key = `${sourceLang}:${targetLang}`;
+  if (!row.answers.has(key)) {
+    const cells = row.texts.map((t, index) => ({ core: cellCore(t), index })).filter((cell) => isPlainCell(cell.core));
+    const job = (async () => {
+      if (cells.length < 3) return new Map();
+      const list = cells.map(({ core: word }, i) =>
+        i && sourceLang !== "de" && /^\p{Lu}\p{Ll}/u.test(word) ? word[0].toLocaleLowerCase() + word.slice(1) : word
+      );
+      const out = (await translateLongText(`${TABLE_WORD[sourceLang]} ${list.join(", ")}.`, sourceLang, targetLang, options)) || "";
+      const parts = out.slice(out.indexOf(":") + 1).trim().replace(/\.$/u, "").split(/\s*,\s*/u);
+      const sound = out.includes(":") && parts.length === cells.length && parts.every((part) => part && part.length <= 60);
+      return new Map(sound ? cells.map(({ index }, i) => [index, parts[i]]) : []);
+    })();
+    row.answers.set(key, job);
+    job.catch(() => row.answers.delete(key)); // moteur indisponible : on réessaiera
+  }
+  const word = (await row.answers.get(key)).get(rowIndex);
+  if (!word) return null;
+  const cased = (/^\p{Lu}/u.test(core) ? word[0].toLocaleUpperCase() : word[0].toLocaleLowerCase()) + word.slice(1);
+  let tail = "";
+  let cursor = end;
+  ranges.forEach(([a, b], index) => {
+    tail += `${text.slice(cursor, a)}\uE000${index}\uE001`;
+    cursor = b;
+  });
+  return cased + tail + text.slice(cursor);
+}
+
+async function translateShort(source, sourceLang, targetLang, options) {
+  const text = spellOut(source, sourceLang);
   // (Sigles exclus : « EUT » n'est pas un mot de la langue.)
   if (/^\p{L}[\p{Ll}'’-]{2,}$/u.test(text.trim())) return translateLoneWord(text.trim(), sourceLang, targetLang, options);
   const short = /^\p{Ll}/u.test(text) && text.length <= 40 && text.trim().split(/\s+/u).length <= 5;
@@ -435,7 +527,7 @@ async function translateShort(text, sourceLang, targetLang, options) {
 // ceux d'une vraie phrase. Si le mot du moteur est introuvable (ou ambigu),
 // on passe à la seconde méthode : le terme mis de côté comme une formule.
 async function withGlossaryWords(text, ranges, terms, sourceLang, targetLang, markers, options) {
-  const { masked, slots } = makeSlots(text, ranges);
+  const { masked, slots } = makeSlots(text, ranges, [], sourceLang, targetLang);
   const translated = await translateShort(masked, sourceLang, targetLang, options);
   let out = ranges.length ? restore(translated || "", slots, markers) : translated;
   if (!out) return null;
@@ -538,7 +630,7 @@ async function translateCore(text, sourceLang, targetLang, { ranges: extra = [],
   }
   if (!ranges.length && !terms.length) return translateShort(text, sourceLang, targetLang, options);
   if (!realWords(proseOf(text, ranges)).length) return text; // rien de traduisible
-  const { masked, slots } = makeSlots(text, ranges, terms);
+  const { masked, slots } = makeSlots(text, ranges, terms, sourceLang, targetLang);
   const translated = await translateShort(masked, sourceLang, targetLang, options);
   const restored = restore(translated || "", slots, markers);
   if (restored == null) return translateShort(text, sourceLang, targetLang, options);
@@ -551,6 +643,8 @@ async function translateCore(text, sourceLang, targetLang, { ranges: extra = [],
  */
 export async function translateParagraph(paragraph, sourceLang, targetLang, options = {}) {
   if (keepReason(paragraph)) return null;
+  const cell = paragraph.row && (await translateCell(paragraph, sourceLang, targetLang, options));
+  if (cell) return cell;
   // Marques « \uE000n\uE001 » à la place des passages protégés : la page y
   // recopie l'original (voir full-doc-overlay.js) ; plainText() pour le texte.
   return translateProtected(paragraph.text, sourceLang, targetLang, { ...options, known: paragraphRanges(paragraph), markers: true });

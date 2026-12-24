@@ -370,6 +370,16 @@ Mesures (téléphone émulé, processeur ralenti 4 fois, PDF de 200 pages) :
 
 `CACHE_VERSION` : `lectio-shell-v32`.
 
+## Qualité de traduction, mesurée — le 24/12/2026
+
+Le moteur ne change pas ; c'est la façon de lui présenter le texte qui a été mesurée (`src/protect.js`) :
+- **Références** : après une préposition ou un verbe (« As shown in [12] »), la référence est présentée comme un auteur (« Martin 190273 »), retiré ensuite ; ailleurs, entre parenthèses. « Comme le montre la [12] » → « Comme le montre [12] ». Pas de nom prêté vers l'espagnol (il ajoute « a ») ni le russe (il le translittère). Un nom resté seul fait refuser la traduction.
+- **Repère des formules** : 190273, le plus neutre de neuf nombres essayés (730117 attirait un article : « Pour le n > 10 »).
+- **Abréviations** anglaises devant un numéro écrites en entier (« Fig. 2 » donnait « la figure. 2 »).
+- **Tableaux** : les cases d'une même rangée (`linkTableRows`, au moins trois) sont traduites ensemble, « Table: Trial, mass, speed. », puis redécoupées ; en cas de doute (nombre de cases différent), chacune est traduite seule comme avant. « Procès » → « Essai » ; en espagnol, « Misa, Vela » → « Masa, Velocidad ».
+
+`CACHE_VERSION` : `lectio-shell-v33`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :
