@@ -342,3 +342,37 @@
     box-shadow: var(--shadow-2);
   }
 }
+
+/* ─── Liens à la fin d'un paragraphe ─── */
+.lis-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  text-indent: 0;
+}
+.lis-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--accent-wash);
+  color: var(--accent-text);
+  font: 600 var(--t-small) / 1 var(--sans);
+  cursor: pointer;
+}
+.lis-link:hover {
+  border-color: var(--accent);
+}
+.lis-link .icon {
+  width: 13px;
+  height: 13px;
+}
+@media (pointer: coarse) {
+  .lis-link {
+    min-height: 40px;
+  }
+}

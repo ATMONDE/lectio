@@ -46,6 +46,26 @@ const PHOTOS = ["IMG_2041.jpg", "IMG_2042.jpg"].map((name) => `${IMAGES}/${name}
   await page.context().close();
 
   page = await fresh({ serviceWorkers: "block" });
+  await page.setInputFiles("#file-input", ["IMG_2050.jpg", "IMG_2051.jpg"].map((name) => `${IMAGES}/${name}`));
+  await page.waitForSelector(".text-block", { timeout: 40000 });
+  const flat = await textOf(page, 1);
+  const shape = await page.evaluate(async () => {
+    const { state } = await import("/src/state.js");
+    const { canvas, paragraphs } = state.pageState.get(1);
+    const corner = [...canvas.getContext("2d").getImageData(8, 8, 1, 1).data];
+    const { textSlope } = await import("/src/straighten.js");
+    return { ratio: canvas.height / canvas.width, corner, slope: textSlope(canvas), lines: paragraphs.length };
+  });
+  ok("photo de biais : feuille détourée et remise à plat", shape.corner.slice(0, 3).every((v) => v > 215) && Math.abs(shape.slope) < 0.5 && shape.ratio > 1.15 && shape.ratio < 1.6, JSON.stringify(shape));
+  ok("photo de biais : texte lu", /garden was full of light/.test(flat) && /rain came at last/.test(flat), flat);
+  await page.screenshot({ path: `${IMAGES}/redressee.png` });
+  await page.evaluate(async () => (await import("/src/pdf-viewer.js")).goToPage(2));
+  await page.waitForSelector('.page-wrapper[data-page-num="2"] .text-block', { timeout: 40000 });
+  const level = await page.evaluate(async () => (await import("/src/straighten.js")).textSlope((await import("/src/state.js")).state.pageState.get(2).canvas));
+  ok("page penchée : lignes remises droites", level === 0 && /old man watered the roses/.test(await textOf(page, 2)), String(level));
+  await page.context().close();
+
+  page = await fresh({ serviceWorkers: "block" });
   // Coller une capture : une affiche sombre garde ses couleurs.
   await page.evaluate((data) => {
     const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));

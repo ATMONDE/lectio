@@ -1,0 +1,61 @@
+// Carnet : un passage partagé en image. Liseuse : liens à la fin du paragraphe.
+const { chromium } = require("playwright");
+const { serve, PDF, IMAGES } = require("./serveur");
+const ok = (name, pass, info = "") => console.log(pass ? "PASS" : "FAIL", name, pass ? "" : info);
+(async () => {
+  const site = await serve();
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ serviceWorkers: "block", viewport: { width: 1200, height: 900 }, acceptDownloads: true })).newPage();
+  page.on("pageerror", (e) => {
+    console.error("ÉCHEC", e.message);
+    process.exit(1);
+  });
+  await page.goto(site.url);
+  await page.evaluate(() => localStorage.setItem("lectio:install-dismissed", "1"));
+  await page.setInputFiles("#file-input", `${PDF}/liens.pdf`);
+  await page.waitForSelector(".text-block");
+  await page.evaluate(async () => {
+    const { state } = await import("/src/state.js");
+    const add = (await import("/src/db.js")).addHighlight;
+    const base = { documentId: state.currentDocumentId, sourceLang: "en", targetLang: "fr", page: 1, createdAt: Date.now() };
+    await add({ ...base, id: "a", sourceText: "Reading maketh a full man; conference a ready man; and writing an exact man.", translatedText: "La lecture rend l'homme complet, la conversation le rend alerte, et l'écriture le rend précis." });
+  });
+  await page.click("#highlights-btn");
+  const [file] = await Promise.all([page.waitForEvent("download"), page.click('[data-action="share"]')]);
+  await file.saveAs(`${IMAGES}/carte.png`);
+  ok("image enregistrée, nommée d'après le passage", /^La lecture rend l'homme complet/.test(file.suggestedFilename()) && file.suggestedFilename().endsWith(".png"), file.suggestedFilename());
+  const long = await page.evaluate(async () => {
+    const { drawCard } = await import("/src/share-card.js");
+    const text = "Une phrase assez longue pour remplir la carte entière, encore et encore. ".repeat(14);
+    const canvas = await drawCard({ source: text, translation: text, title: "Un titre de document vraiment très long qui ne tient pas sur la ligne", page: 128 });
+    const data = canvas.getContext("2d").getImageData(0, 0, 1080, 1080).data;
+    // Rien d'écrit dans les marges.
+    let stray = 0;
+    for (let y = 0; y < 1080; y += 1) for (const x of [40, 1040]) if (data[(y * 1080 + x) * 4] !== 11) stray += 1;
+    return { stray, url: canvas.toDataURL() };
+  });
+  ok("long passage : reste dans la carte", long.stray === 0, String(long.stray));
+  require("fs").writeFileSync(`${IMAGES}/carte-longue.png`, Buffer.from(long.url.split(",")[1], "base64"));
+  await page.keyboard.press("Escape");
+
+  await page.evaluate(async () => (await import("/src/liseuse.js")).openLiseuse());
+  await page.waitForSelector(".lis-link");
+  await page.waitForTimeout(1200);
+  const labels = await page.locator(".lis-link").allInnerTexts();
+  ok("liseuse : pages et sites liés", labels.some((t) => /^Page \d/.test(t.trim())) && labels.some((t) => /\w\.\w/.test(t)), labels.join(" | "));
+  await page.screenshot({ path: `${IMAGES}/liseuse-liens.png` });
+  await page.setViewportSize({ width: 700, height: 360 }); // assez bas pour devoir défiler
+  const jump = page.locator(".lis-link", { hasText: "Page" }).first();
+  const wanted = Number((await jump.innerText()).replace(/\D/g, ""));
+  await jump.click();
+  await page.waitForFunction((n) => parseInt(document.getElementById("liseuse-page").textContent, 10) === n, wanted, { timeout: 8000 });
+  ok("liseuse : le lien mène à la page", true);
+  await page.locator(".toast button", { hasText: "Retour" }).click();
+  await page.waitForFunction(() => parseInt(document.getElementById("liseuse-page").textContent, 10) === 1, null, { timeout: 8000 });
+  ok("liseuse : retour au point de départ", true);
+  await browser.close();
+  site.close();
+})().catch((e) => {
+  console.error("ÉCHEC", e.message.slice(0, 500));
+  process.exit(1);
+});

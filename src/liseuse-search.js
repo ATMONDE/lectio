@@ -98,6 +98,15 @@ function resetSearch() {
   clearFound();
 }
 
+/** Amène la liseuse au début d'une page. */
+export function showPage(own, num) {
+  const sheet = own === session && own.pages.get(num);
+  if (!sheet) return;
+  own.mark = null;
+  prepare(num);
+  scroller.scrollTop = sheet.section.offsetTop;
+}
+
 export async function loadOutline(own) {
   resetSearch();
   showToc(false, { focus: false });
@@ -114,11 +123,7 @@ export async function loadOutline(own) {
       button.addEventListener("click", async () => {
         const num = await destinationPage(own.doc, item.dest);
         showToc(false);
-        const sheet = own === session && own.pages.get(num);
-        if (!sheet) return;
-        own.mark = null;
-        prepare(num);
-        scroller.scrollTop = sheet.section.offsetTop;
+        showPage(own, num);
       });
       tocList.appendChild(button);
       if (item.items?.length && depth < 3) add(item.items, depth + 1);

@@ -27,6 +27,7 @@ import { isProtectedWord } from "./keep.js";
 import { splitIntoSentencesWithOffsets } from "./sentences.js";
 import { formulaChips, splitMarked, chipOf } from "./formula-chips.js";
 import { view, scroller, modeGroup, pageLabel, statusEl, openBtns } from "./liseuse-dom.js";
+import { attachLinks, linkButtons } from "./liseuse-links.js";
 import { loadOutline, toc, showToc, hitNav, clearFound } from "./liseuse-search.js";
 import { stopListening } from "./liseuse-listen.js";
 
@@ -202,6 +203,7 @@ async function buildPage(own, sheet) {
         blocks.push({ type: "figure", box: item.box, live: item.live, look: item.look, url: await keepUrl(item.box), em: item.box.width / item.body, words: wordsIn(model, item.box) });
       }
     }
+    await attachLinks({ doc, page, viewport, blocks });
     if (own !== session) return urls.forEach((url) => URL.revokeObjectURL(url));
     releaseUrls(sheet);
     Object.assign(sheet, { blocks, urls, state: "ready", translated: false });
@@ -391,6 +393,8 @@ function renderSheet(own, sheet) {
       el.style.setProperty("--hang", `${Math.min(3, wide).toFixed(2)}em`);
     }
     el.append(original, translated);
+    const links = linkButtons(own, block);
+    if (links) el.append(links);
     block.el = el;
     el._block = block;
     fillText(own, block);

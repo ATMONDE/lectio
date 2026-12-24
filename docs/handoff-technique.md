@@ -559,6 +559,13 @@ Le compte Vercel est limité à 100 mises en ligne par 24 h, tous projets confon
 - Documents autres que PDF : `src/convert.js` compose des blocs en vrai PDF (texte, tableaux, images, liens, sommaire) ; un lecteur par format rend ces blocs : `read-docx.js`, `read-html.js` (HTML et EPUB), `read-text.js` (texte, Markdown). Un nouveau format = un nouveau lecteur. Les scripts et images distantes d'un document ne sont jamais chargés ; la taille décompressée est limitée (`zip.js`). Non lus : .doc, .odt, .rtf, EPUB protégés (DRM).
 - Couleurs alignées sur la charte d'Atmonde (Nuit, Bleu onde, Blanc). Toutes dans `src/design/tokens.css`. L'ancienne feuille unique est découpée dans `src/styles/` (voir `docs/design.md`). Les mélanges se font en `oklab` : en `oklch`, un bleu mêlé à du blanc vire au rose. L'ancienne encre « bordeaux », enregistrée d'office, devient « onde » ; le prune se choisit dans les Réglages.
 
+## Lot v53
+
+- Gros modules découpés par rôle, sans changement de comportement. `full-doc-overlay.js` → `overlay-compose.js`, `formula-chips.js`, `page-colors.js`, `peek.js`. `pdf-viewer.js` → `pdf-file.js`, `open-files.js`, `page-images.js`, `page-tint.js`, `page-gestures.js`. `text-layer.js` → `paragraph-model.js`, `scan-text.js`, `sentences.js`. `protect.js` → `keep.js`, `terms.js`, `brief.js`. `export-pdf.js` → `pdf-writer.js`, `deliver.js`. `liseuse.js` → `liseuse-dom.js`, `liseuse-search.js`, `liseuse-listen.js`, `liseuse-links.js`. Un module qui n'agit que par ses écouteurs s'importe dans `main.js` ; `tests/design.test.js` signale tout module que personne n'importe.
+- `src/straighten.js` : photo de biais. Feuille repérée (zone claire, quatre bords nets et droits) puis remise à plat ; sinon, pente des lignes corrigée. Au moindre doute, rien n'est touché.
+- `src/share-card.js` : un passage du carnet en image carrée, aux couleurs d'Atmonde.
+- Liseuse : les liens d'un paragraphe sont des boutons à sa fin.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

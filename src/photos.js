@@ -2,6 +2,7 @@
 // PDF, sur l'appareil, que Lectio lit ensuite comme un document scanné.
 import { PdfWriter } from "./pdf-writer.js";
 import { budget, freeCanvas } from "./device.js";
+import { straighten } from "./straighten.js";
 
 export const isPhoto = (file) => /^image\/(?!svg)/u.test(file.type) || /\.(?:jpe?g|png|webp|heic|heif|avif)$/iu.test(file.name);
 const PAGE_WIDTH_PT = 595; // largeur d'une page A4
@@ -110,14 +111,20 @@ export async function photosToPdf(files, onStep = () => {}) {
     const source = await decode(file);
     const [w, h] = [source.naturalWidth || source.width, source.naturalHeight || source.height];
     const scale = Math.min(1, longest / Math.max(w, h));
-    const canvas = document.createElement("canvas");
+    let canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(w * scale));
     canvas.height = Math.max(1, Math.round(h * scale));
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    let ctx = canvas.getContext("2d", { willReadFrequently: true });
     ctx.fillStyle = "#fff"; // image à fond transparent
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
     source.close?.();
+    const flat = straighten(canvas);
+    if (flat !== canvas) {
+      freeCanvas(canvas);
+      canvas = flat;
+      ctx = flat.getContext("2d", { willReadFrequently: true });
+    }
     whitenPaper(ctx, canvas.width, canvas.height);
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.86));
     writer.addPage({

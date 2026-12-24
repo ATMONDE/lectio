@@ -58,10 +58,15 @@ export async function renderHighlightsPanel() {
       <textarea class="highlight-note" rows="1" ${highlight.note ? "" : "hidden"} placeholder="Note" aria-label="Note personnelle">${escapeHtml(highlight.note || "")}</textarea>
       <div class="highlight-meta">
         <button type="button" class="highlight-page" data-action="goto" aria-label="Aller à la page ${highlight.page}" title="Aller à la page">p. ${highlight.page} ${icon("arrow")}</button>
+        <button type="button" class="mini-btn is-plain" data-action="share" aria-label="Partager en image" title="Partager en image">${icon("share")}</button>
         <button type="button" class="mini-btn is-plain" data-action="note" aria-label="Note" title="Note">${icon("pencil")}</button>
         <button type="button" class="mini-btn" data-action="delete" aria-label="Retirer ce passage du carnet">${icon("trash")}</button>
       </div>
     `;
+    item.querySelector('[data-action="share"]').addEventListener("click", async () => {
+      const { shareCard } = await import("./share-card.js");
+      await shareCard({ source: highlight.sourceText, translation: highlight.translatedText, title: state.currentDocMeta?.title, page: highlight.page });
+    });
     item.querySelector('[data-action="goto"]').addEventListener("click", async () => {
       closeSidePanel();
       await goToPage(highlight.page);

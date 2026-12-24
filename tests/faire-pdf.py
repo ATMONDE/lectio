@@ -164,4 +164,18 @@ def photo(name, lines, turned=False, poster=False):
 photo("IMG_2041.jpg", ["The river is long and quiet.", "Many birds live near the water.", "The children play on the bridge."])
 photo("IMG_2042.jpg", ["The market opens in the morning.", "People buy fresh bread there."], turned=True)
 photo("Affiche concert.png", ["Music in the park"], poster=True)
+# Page posée sur une table sombre, photographiée de biais ; page penchée qui remplit la photo
+paper = Image.new("RGB", (1000, 1400), "#f1efe8"); d = ImageDraw.Draw(paper); big = font.font_variant(size=44)
+for i, line in enumerate(["The garden was full of light.", "An old man watered the roses.", "His dog slept under the table.", "Nobody spoke for a long time.", "Then the rain came at last."] * 2): d.text((90, 150 + i * 110), line, fill="#222", font=big)
+def solve(to, frm):
+    import numpy as np
+    m = []
+    for (x, y), (u, v) in zip(to, frm): m += [[x, y, 1, 0, 0, 0, -u * x, -u * y], [0, 0, 0, x, y, 1, -v * x, -v * y]]
+    return np.linalg.solve(np.array(m, float), np.array(frm, float).reshape(8))
+quad = [(330, 230), (1270, 330), (1390, 1770), (150, 1650)]
+mask = Image.new("L", paper.size, 255); k = solve(quad, [(0, 0), (1000, 0), (1000, 1400), (0, 1400)])
+desk = Image.new("RGB", (1500, 2000), "#4a3524")
+desk.paste(paper.transform(desk.size, Image.PERSPECTIVE, k, Image.BICUBIC), (0, 0), mask.transform(desk.size, Image.PERSPECTIVE, k, Image.BICUBIC))
+desk.save(os.path.join(images, "IMG_2050.jpg"), quality=88)
+paper.rotate(-5, Image.BICUBIC, fillcolor="#f1efe8").save(os.path.join(images, "IMG_2051.jpg"), quality=88)
 print("PDF d'essai dans", out)
