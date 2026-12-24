@@ -66,6 +66,43 @@ const ok = (name, pass, info = "") => console.log(pass ? "PASS" : "FAIL", name, 
     return { figures: sheet().querySelectorAll(".lis-figure").length, text: [...sheet().querySelectorAll(".lis-translated")].map((e) => e.textContent).join(" | ") };
   });
   ok("liseuse", reading.figures <= 1 && /Smith and A\. Jones/.test(reading.text) && /Matériaux et méthodes \|/.test(reading.text), JSON.stringify(reading).slice(0, 500));
+  // Liseuse : schéma entier avec ses étiquettes, gras et italique
+  const sheet = async (n) => {
+    await page.evaluate((num) => document.querySelector(`.lis-page[data-page="${num}"]`).scrollIntoView(), n);
+    await page.waitForFunction((num) => {
+      const el = document.querySelector(`.lis-page[data-page="${num}"]`);
+      return el.querySelector(".lis-text") && !el.querySelector(".is-pending");
+    }, n);
+    await page.waitForTimeout(1200);
+    return page.evaluate((num) => {
+      const el = document.querySelector(`.lis-page[data-page="${num}"]`);
+      return {
+        texts: [...el.querySelectorAll(".lis-translated")].map((e) => e.textContent),
+        styles: [...el.querySelectorAll(".lis-translated :is(b, i)")].map((e) => `${e.tagName} ${e.textContent}`).join(" | "),
+        figures: [...el.querySelectorAll(".lis-figure img")].map((e) => e.naturalWidth / e.naturalHeight),
+      };
+    }, n);
+  };
+  const third = await sheet(3);
+  ok("liseuse : gras et italique", /I facteur (?:de )?qualité \| B pertes (?:de )?paroi \| I .*mesuré/.test(third.styles), third.styles);
+  const first = await sheet(1);
+  ok("liseuse : schéma entier, étiquettes dedans", first.figures.length === 1 && first.figures[0] < 4 && !first.texts.some((t) => /^(?:mur|paroi) (?:intérieur|extérieur)/.test(t)), JSON.stringify(first.figures) + first.texts.join(" | ").slice(0, 600));
+  ok("liseuse : début en gras", /B Avertissement\./.test(first.styles), first.styles);
+  await page.click("#liseuse-close");
+  await page.keyboard.press("t");
+  await page.waitForTimeout(600);
+
+  // Bulle : l'appel de note reste à la phrase d'avant
+  const second = await page.evaluate(async () => {
+    const { splitIntoSentencesWithOffsets } = await import("/src/text-layer.js");
+    const text = "Heat is lost in three ways.¹ Most of it leaves by radiation.";
+    const [a, b] = splitIntoSentencesWithOffsets(text, "en");
+    return b.text === text.slice(b.textStart, b.end) && b.text.startsWith("Most") && a.end === b.start;
+  });
+  ok("appel de note hors de la phrase suivante", second);
+  await page.click("#export-btn");
+  await page.waitForTimeout(700);
+  ok("export : pas d'infobulle à l'ouverture", await page.evaluate(() => document.querySelector(".tip")?.hidden !== false));
   ok("aucune erreur", !errors.length, errors.join(" ; "));
   await browser.close();
   site.close();

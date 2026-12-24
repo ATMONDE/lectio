@@ -60,9 +60,14 @@ document.addEventListener("pointerout", (event) => {
     timer = setTimeout(hide, 60);
   }
 });
+// (Au clavier seulement : une fenêtre qui s'ouvre place le focus toute seule.)
+let tabbed = 0;
+document.addEventListener("keydown", (event) => {
+  if (/^(?:Tab|Arrow|Home|End)/.test(event.key)) tabbed = event.timeStamp;
+}, true);
 document.addEventListener("focusin", (event) => {
   const el = target(event.target);
-  if (el && event.target.matches(":focus-visible")) show(el);
+  if (el && event.timeStamp - tabbed < 400 && event.target.matches(":focus-visible")) show(el);
 });
 document.addEventListener("focusout", hide);
 document.addEventListener("scroll", hide, { capture: true, passive: true });

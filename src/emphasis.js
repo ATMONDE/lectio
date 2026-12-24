@@ -80,3 +80,47 @@ export function markStyles(text, paragraph) {
   }
   return out;
 }
+
+// Début de paragraphe en gras : marque ses mots.
+export function embolden(text, count) {
+  if (!count) return text;
+  let end = 0;
+  for (const match of text.matchAll(/[.:](?=\s|$)/gu)) {
+    end = match.index + 1;
+    count -= 1;
+    if (!count) break;
+  }
+  if (count || end > 90 || end >= text.trimEnd().length) return text;
+  return text.slice(0, end).replace(STYLE_MARKS, "").replace(/(^|\s)(?=[^\s:])/gu, `$1${BOLD}`) + text.slice(end);
+}
+
+// Mot marqué : { marks, word }, ou null.
+export function styledPart(part) {
+  const m = /^([\u2063\u2064]+)(.*)$/su.exec(part);
+  return m && { marks: m[1], word: m[2] };
+}
+
+/** Traduction avec tous ses styles, pour la liseuse et l'EPUB. */
+export function styledTranslation(text, paragraph) {
+  const marked = markStyles(text, paragraph);
+  return paragraph.bold ? marked : embolden(marked, paragraph.boldLead);
+}
+
+/** Même chose pour un morceau [from, to[ du texte d'origine. */
+export function styledSource(paragraph, from, to) {
+  let out = "";
+  let cursor = from;
+  (paragraph.emphasis || []).forEach(({ a, b, marks }) => {
+    const start = Math.max(a, cursor);
+    const end = Math.min(b, to);
+    if (start >= end) return;
+    out += paragraph.text.slice(cursor, start) + paragraph.text.slice(start, end).replace(/(^|\s)(?=\S)/gu, `$1${marks}`);
+    cursor = end;
+  });
+  return out + paragraph.text.slice(cursor, to);
+}
+
+/** Balise d'un mot marqué, dans un texte en gras (`bold`) ou en italique. */
+export function styleOf(marks, bold, italic) {
+  return { bold: marks.includes(BOLD) !== Boolean(bold), italic: marks.includes(ITALIC) !== Boolean(italic) };
+}

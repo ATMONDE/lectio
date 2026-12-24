@@ -16,6 +16,7 @@ import { LANGUAGES, loadEngine, friendlyTranslationError } from "./translate.js"
 import { translateParagraph, translateParagraphs, isProtectedWord, plainText } from "./protect.js";
 import { drawPage, modelOfPage } from "./page-model.js";
 import { splitIntoSentencesWithOffsets } from "./text-layer.js";
+import { findEmphasis, styledPart, styledTranslation, styleOf } from "./emphasis.js";
 import { formulaChips, splitMarked, chipOf } from "./full-doc-overlay.js";
 import { layoutOf, translateOnPage, cropBlob, markedOriginal, median } from "./layout.js";
 import { onGlossaryChange } from "./glossary.js";
@@ -58,6 +59,7 @@ export function openLiseuse() {
   const doc = state.pdfDoc;
   if (!doc || view.open) return;
   hideBubble();
+  document.getElementById("toasts").textContent = ""; // messages de la page
   const from = dom.sourceLangSelect.value;
   const to = dom.targetLangSelect.value;
   session = { doc, from, to, pages: new Map(), chain: Promise.resolve(), observer: null, mark: null };
@@ -273,6 +275,11 @@ async function translateBlocks(own, sheet) {
   if (!complete) return;
   sheet.translated = true;
   hideStatus();
+  // Gras et italiques : retrouvés après coup, la lecture n'attend pas.
+  const texts = todo.map((block) => block.translation);
+  if (await findEmphasis(todo.map((block) => block.paragraph), texts, own.from, own.to, () => own === session)) {
+    place(() => todo.forEach((block) => block.paragraph.styled?.styles.length && fillText(own, block)));
+  }
 }
 
 async function translateBlock(own, block) {
@@ -305,7 +312,27 @@ async function cropUrl(canvas, box) {
 function writeMarked(el, text, block) {
   el.textContent = "";
   const size = median(block.paragraph.lines.map((l) => l.height));
+  const heading = block.look === "title" || block.look === "heading";
   splitMarked(text).forEach((part) => {
+    const styled = styledPart(part);
+    if (styled) {
+      const { bold, italic } = styleOf(styled.marks, heading, block.paragraph.italic);
+      // Mots voisins du même style : une seule balise.
+      const gap = el.lastChild;
+      const before = gap?.previousSibling;
+      if (gap?.data === " " && before?.dataset?.marks === styled.marks) {
+        gap.remove();
+        before.textContent += ` ${styled.word}`;
+        return;
+      }
+      const word = document.createElement(bold ? "b" : "i");
+      word.dataset.marks = styled.marks;
+      word.style.fontWeight = heading ? "inherit" : bold ? "700" : "400";
+      word.style.fontStyle = italic ? "italic" : "normal";
+      word.textContent = styled.word;
+      el.append(word);
+      return;
+    }
     const chip = chipOf(part, block.chips);
     if (!chip) {
       el.append(plainText(part, block.paragraph));
@@ -379,7 +406,7 @@ function fillText(own, block) {
   const pending = block.translation == null;
   block.el.classList.toggle("is-pending", pending && own.from !== own.to);
   if (own.from === own.to) block.el.classList.add("is-same");
-  if (!pending) writeMarked(target, block.translation, block);
+  if (!pending) writeMarked(target, styledTranslation(block.translation, block.paragraph), block);
 }
 
 function fillFigure(block) {
@@ -419,6 +446,28 @@ scroller.addEventListener("keydown", (event) => {
     revealOther(el);
   }
 });
+// Texte d'une ligne d'un seul tenant, même quand le gras le coupe en balises.
+function textIn(el) {
+  const nodes = [];
+  let text = "";
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    nodes.push({ node: walker.currentNode, from: text.length });
+    text += walker.currentNode.data;
+  }
+  const at = (index) => nodes.findLast(({ from }) => from <= index);
+  return {
+    text,
+    range(start, end) {
+      const range = document.createRange();
+      const [first, last] = [at(start), at(end - 1)];
+      range.setStart(first.node, start - first.from);
+      range.setEnd(last.node, end - last.from);
+      return range;
+    },
+  };
+}
+
 // Mot sous le doigt : { word, sentence, position } et son ancre, ou rien.
 function touchWord(el, event) {
   const own = session;
@@ -447,7 +496,10 @@ function touchWord(el, event) {
 
   // Sa place dans le paragraphe (une formule compte pour son texte d'origine).
   let offset = start;
-  for (let before = node.previousSibling; before; before = before.previousSibling) offset += (before.data ?? before.alt ?? "").length;
+  const line = node.parentElement.closest("p");
+  for (let at = node; at !== line; at = at.parentNode) {
+    for (let before = at.previousSibling; before; before = before.previousSibling) offset += (before.data ?? before.alt ?? before.textContent).length;
+  }
   const { paragraph } = el._block;
   const sentence = splitIntoSentencesWithOffsets(paragraph.text, own.from).find((s) => offset < s.end) || { text: paragraph.text, textStart: 0 };
   const page = el.closest(".lis-page").dataset.page;
@@ -476,17 +528,11 @@ function touchWord(el, event) {
 // langues sont affichées.
 function markAnswer(el, { range, sentenceTranslation }) {
   if (!range || !window.Highlight || !CSS.highlights) return;
-  const walker = document.createTreeWalker(el.querySelector(".lis-translated"), NodeFilter.SHOW_TEXT);
-  while (walker.nextNode()) {
-    const at = walker.currentNode.data.indexOf(sentenceTranslation.trim());
-    if (at === -1) continue;
-    const lead = sentenceTranslation.length - sentenceTranslation.trimStart().length;
-    const answer = document.createRange();
-    answer.setStart(walker.currentNode, at + range.start - lead);
-    answer.setEnd(walker.currentNode, at + range.end - lead);
-    CSS.highlights.get("lis-word")?.add(answer);
-    return;
-  }
+  const line = textIn(el.querySelector(".lis-translated"));
+  const at = line.text.indexOf(sentenceTranslation.trim());
+  if (at === -1) return;
+  const lead = sentenceTranslation.length - sentenceTranslation.trimStart().length;
+  CSS.highlights.get("lis-word")?.add(line.range(at + range.start - lead, at + range.end - lead));
 }
 
 function markWord(range) {
@@ -795,19 +841,11 @@ async function showHit(own, hit) {
   // Le mot, à sa place : le n-ième du paragraphe.
   const whole = hit.block ? plainText(block.translation, block.paragraph) : block.paragraph.text;
   const needle = fold(hit.text.slice(hit.start, hit.end)).folded;
-  let rank = matchesIn(fold(whole.slice(0, start)), needle).length;
+  const rank = matchesIn(fold(whole.slice(0, start)), needle).length;
   let range = null;
-  const walker = document.createTreeWalker(block.el.querySelector(side), NodeFilter.SHOW_TEXT);
-  while (walker.nextNode()) {
-    const found = matchesIn(fold(walker.currentNode.data), needle);
-    if (!found.length) continue;
-    const [start, end] = found[Math.min(rank, found.length - 1)];
-    range = document.createRange();
-    range.setStart(walker.currentNode, start);
-    range.setEnd(walker.currentNode, end);
-    if (rank < found.length) break;
-    rank -= found.length;
-  }
+  const line = textIn(block.el.querySelector(side));
+  const found = matchesIn(fold(line.text), needle);
+  if (found.length) range = line.range(...found[Math.min(rank, found.length - 1)]);
   if (range && window.Highlight && CSS.highlights) CSS.highlights.set("lis-found", new Highlight(range));
   const box = (range || block.el).getBoundingClientRect();
   scroller.scrollTop += box.top - scroller.getBoundingClientRect().top - scroller.clientHeight * 0.3;

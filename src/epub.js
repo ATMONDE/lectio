@@ -5,6 +5,7 @@ import { LANGUAGES } from "./translate.js";
 import { translateParagraphs, plainText } from "./protect.js";
 import { drawPage, modelOfPage } from "./page-model.js";
 import { layoutOf, translateOnPage, cropBlob, markedOriginal, median } from "./layout.js";
+import { findEmphasis, styledPart, styledTranslation, styleOf } from "./emphasis.js";
 import { formulaChips, splitMarked, chipOf } from "./full-doc-overlay.js";
 import { releasePage } from "./pdf-viewer.js";
 import { freeCanvas } from "./device.js";
@@ -82,6 +83,13 @@ export class EpubWriter {
     let html = "";
     for (const part of splitMarked(text)) {
       const chip = chipOf(part, block.chips);
+      const styled = styledPart(part);
+      if (styled) {
+        const { bold, italic } = styleOf(styled.marks, false, block.paragraph.italic);
+        const own = `<span style="font-weight:${bold ? "bold" : "normal"};font-style:${italic ? "italic" : "normal"}">${xml(styled.word)}</span>`;
+        html += block.look === "title" || block.look === "heading" ? xml(styled.word) : own;
+        continue;
+      }
       if (!chip) {
         html += xml(plainText(part, block.paragraph));
         continue;
@@ -121,7 +129,9 @@ export class EpubWriter {
           texts[i].translation = text ?? markedOriginal(texts[i].paragraph);
         },
       });
-      if (complete) await this.write(num, blocks);
+      if (!complete) return;
+      await findEmphasis(texts.map((t) => t.paragraph), texts.map((t) => t.translation), this.from, this.to, alive);
+      await this.write(num, blocks);
     } finally {
       freeCanvas(canvas);
       releasePage(pdfPage);
@@ -161,7 +171,7 @@ export class EpubWriter {
         continue;
       }
 
-      const translated = await this.inline(block.translation, block);
+      const translated = await this.inline(styledTranslation(block.translation, block.paragraph), block);
       if (heading) {
         this.close();
         const tag = block.look === "title" ? "h1" : "h2";

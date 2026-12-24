@@ -4,6 +4,7 @@
 import { keepReason, paragraphRanges, translateParagraph } from "./protect.js";
 import { findImageRegions } from "./text-layer.js";
 import { pageGeometry, ensureFonts, composeParagraph, paintParagraph } from "./full-doc-overlay.js";
+import { styledSource } from "./emphasis.js";
 import { freeCanvas } from "./device.js";
 
 // ─── Lecture de la mise en page ────────────────────────────────────────
@@ -54,6 +55,7 @@ export async function layoutOf({ page, model, canvas, ctx, scale }) {
   const ink = inkRows(ctx, canvas);
   // Tableaux : au moins deux rangées qui se suivent de trois cases ou plus.
   const tables = findTables(items, body);
+  const drawings = findDrawings(ink, items, tables, canvas, body);
 
   const blocks = [];
   let previousKeep = null;
@@ -61,6 +63,13 @@ export async function layoutOf({ page, model, canvas, ctx, scale }) {
     const table = tables.find((t) => inside(item.box, t));
     if (table) {
       if (!blocks.some((b) => b.box === table)) blocks.push({ type: "figure", box: table, live: true, look: "table" });
+      previousKeep = null;
+      continue;
+    }
+    // Étiquette d'un schéma : elle reste dans le dessin, traduite à sa place.
+    const drawing = drawings.find((d) => inside(item.box, d));
+    if (drawing) {
+      if (!blocks.some((b) => b.box === drawing)) blocks.push({ type: "figure", box: drawing, live: true, look: "image" });
       previousKeep = null;
       continue;
     }
@@ -191,6 +200,7 @@ function inkRows(ctx, canvas) {
   };
   return {
     blank,
+    inked,
     /** Étendue de l'encre dans une zone, ou null si elle est vide. */
     boundsBetween(top, bottom, x0 = 0, x1 = width) {
       const from = Math.max(0, Math.round(x0));
@@ -210,6 +220,36 @@ function inkRows(ctx, canvas) {
       return { left: Math.max(0, left - pad), top: Math.max(0, y0 - pad), width: right - left + 2 * pad, height: y1 - y0 + 2 * pad };
     },
   };
+}
+
+// Schémas : de l'encre qui n'est pas du texte, d'un seul tenant en hauteur, et
+// qui n'entoure que de courtes étiquettes (un encadré de texte n'en est pas un).
+const isLabel = ({ paragraph }) =>
+  paragraph.lines.length <= 2 && paragraph.text.length <= 40 && !/^(?:fig|tab|abb|рис)\p{L}*\.?\s*\d/iu.test(paragraph.text.trim());
+function findDrawings(ink, items, tables, canvas, body) {
+  if (!items.some(isLabel)) return [];
+  const gap = body * 1.5;
+  const runs = [];
+  for (let y = Math.round(canvas.height * 0.04); y < canvas.height * 0.94; y += 1) {
+    const covers = items.map(({ box }) => box).filter((b) => y >= b.top - 3 && y <= b.top + b.height + 3);
+    const free = (x) => !covers.some((b) => x >= b.left - 4 && x <= b.left + b.width + 4);
+    let left = 0;
+    while (left < canvas.width && !(ink.inked(left, y) && free(left))) left += 1;
+    if (left >= canvas.width) continue;
+    let right = canvas.width - 1;
+    while (right > left && !(ink.inked(right, y) && free(right))) right -= 1;
+    const last = runs[runs.length - 1];
+    if (last && y - last.bottom <= gap) Object.assign(last, { bottom: y, left: Math.min(last.left, left), right: Math.max(last.right, right) });
+    else runs.push({ top: y, bottom: y, left, right });
+  }
+  return runs
+    .filter((r) => r.bottom - r.top > body * 5 && r.right - r.left > body * 8)
+    .map((r) => ({ left: Math.max(0, r.left - 6), top: r.top - 6, width: r.right - r.left + 12, height: r.bottom - r.top + 12 }))
+    .filter((box) => {
+      if (box.width * box.height > canvas.width * canvas.height * 0.6 || tables.some((t) => inside(t, box) || inside(box, t))) return false;
+      const within = items.filter((item) => inside(item.box, box));
+      return within.length > 0 && within.every(isLabel);
+    });
 }
 
 function growToBlank(block, ink, items, canvas) {
@@ -295,8 +335,8 @@ export function markedOriginal(paragraph) {
   let out = "";
   let cursor = 0;
   paragraphRanges(paragraph).forEach(([a, b], i) => {
-    out += `${paragraph.text.slice(cursor, a)}\uE000${i}\uE001`;
+    out += `${styledSource(paragraph, cursor, a)}\uE000${i}\uE001`;
     cursor = b;
   });
-  return out + paragraph.text.slice(cursor);
+  return out + styledSource(paragraph, cursor, paragraph.text.length);
 }

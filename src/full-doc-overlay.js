@@ -23,7 +23,7 @@ import { saveSetting, getSetting } from "./db.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
 import { toast } from "./toast.js";
 import { onGlossaryChange } from "./glossary.js";
-import { BOLD, ITALIC, STYLE_MARKS, findEmphasis, markStyles } from "./emphasis.js";
+import { BOLD, ITALIC, STYLE_MARKS, embolden, findEmphasis, markStyles, styledPart } from "./emphasis.js";
 import { buildPageModel } from "./text-layer.js";
 import { budget, trackStep } from "./device.js";
 
@@ -56,6 +56,9 @@ export function setFullDocTranslation(enabled) {
     : "Recouvrir chaque paragraphe de sa traduction (T)";
 
   if (enabled) {
+    // Le mot touché en dernier n'est plus à sa place dans le texte traduit.
+    if (document.activeElement?.closest(".text-layer")) document.activeElement.blur();
+    document.querySelectorAll(".text-block.is-lit, .text-layer .is-lit").forEach((word) => word.classList.remove("is-lit"));
     // La page qu'on regarde d'abord, les autres ensuite.
     const pages = [...state.pageState.entries()].filter(([, pState]) => pState.rendered).map(([num]) => num);
     pages.sort((a, b) => Math.abs(a - state.currentPage) - Math.abs(b - state.currentPage));
@@ -506,6 +509,11 @@ function paperRight(pState, [r, g, b], left, top, height, maxWidth) {
   return maxWidth;
 }
 
+const paperOf = (page, paragraph) => {
+  const rgb = page.pState && state.overlayAutoColor && paragraphLook(page.pState, paragraph).rgb?.[0];
+  return rgb ? rgb.map((c) => Math.round(c / 12)).join() : "";
+};
+
 // Bord droit de la colonne : le plus loin où finissent les paragraphes de même
 // corps qui commencent au même endroit. Un texte non justifié s'arrête
 // souvent avant, faute d'un mot assez court pour finir la ligne.
@@ -515,6 +523,8 @@ function columnEdge(paragraph, page) {
   page.paragraphs.forEach((other) => {
     const [first] = other.lines;
     if (other.lines.length < 2 || Math.abs(first.height - height) > height * 0.15 || Math.abs(first.left - left) > height * 3) return;
+    // En retrait : même colonne seulement si le fond est le même (encadré).
+    if (Math.abs(first.left - left) > height * 0.6 && paperOf(page, other) !== paperOf(page, paragraph)) return;
     other.lines.forEach((line) => {
       edge = Math.max(edge, line.left + line.width);
     });
@@ -1023,27 +1033,8 @@ function formulaChips(pState, paragraph) {
   return list;
 }
 
-// Début de paragraphe en gras : marque ses mots (voir emphasis.js).
-function embolden(text, count) {
-  if (!count) return text;
-  let end = 0;
-  for (const match of text.matchAll(/[.:](?=\s|$)/gu)) {
-    end = match.index + 1;
-    count -= 1;
-    if (!count) break;
-  }
-  if (count || end > 90 || end >= text.trimEnd().length) return text;
-  return text.slice(0, end).replace(STYLE_MARKS, "").replace(/(^|\s)(?=[^\s:])/gu, `$1${BOLD}`) + text.slice(end);
-}
-
 function splitMarked(text) {
   return text.split(/(\uE000\d+\uE001|[\u2063\u2064]+[^\s\uE000\u2063\u2064]+)/u).filter(Boolean);
-}
-
-// Mot marqué : { marks, word }, ou null.
-function styledPart(part) {
-  const m = /^([\u2063\u2064]+)(.*)$/su.exec(part);
-  return m && { marks: m[1], word: m[2] };
 }
 
 function chipOf(part, chips) {

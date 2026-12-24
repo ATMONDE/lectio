@@ -1266,9 +1266,14 @@ main {
   background: color-mix(in oklch, var(--accent) 32%, transparent);
   color: transparent;
 }
-.text-layer:not(.selection-mode) .text-block:hover,
 .text-block.is-lit {
   background: var(--lit);
+}
+/* Un écran tactile garde le « survol » du dernier mot touché. */
+@media (hover: hover) {
+  .text-layer:not(.selection-mode) .text-block:hover {
+    background: var(--lit);
+  }
 }
 /* Comble l'espace entre deux mots d'un même passage surligné. */
 .text-block.is-lit::after {

@@ -535,6 +535,17 @@ Reste : une étiquette de schéma traduite peut couper un trait.
 
 `CACHE_VERSION` : `lectio-shell-v50`.
 
+## Revue des écrans — le 24/12/2026
+
+Quatorze écrans, trois formats, clair et nuit. Corrigé :
+
+- Liseuse et EPUB : `findDrawings` (`layout.js`) garde un schéma entier avec ses étiquettes, traduites dans le dessin ; gras et italique repris (`styledTranslation`, `styledSource`). Le gras coupe le texte en balises : `textIn` rend la recherche et la surbrillance insensibles à ces coupures.
+- Phrases : un appel de note en exposant tient à la phrase qui finit, plus à la suivante.
+- « Tout traduire » efface la marque du dernier mot touché ; `columnEdge` ne déborde plus dans un encadré.
+- Infobulle au clavier seulement après une touche ; les messages de la page ne couvrent plus la liseuse.
+
+`CACHE_VERSION` : `lectio-shell-v51`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

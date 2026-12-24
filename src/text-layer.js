@@ -1107,6 +1107,15 @@ export function splitIntoSentencesWithOffsets(text, lang) {
       sentences.push({ text: piece.trim(), start, end: text.length, textStart: start + piece.length - piece.trimStart().length });
     }
   }
+  // « …trois façons.¹ La majeure… » : l'appel de note tient à la phrase finie.
+  sentences.forEach((sentence, i) => {
+    const call = i && /^[¹²³⁰⁴-⁹]+\s+/u.exec(sentence.text)?.[0].length;
+    if (!call) return;
+    sentence.text = sentence.text.slice(call);
+    sentence.textStart += call;
+    sentence.start = sentence.textStart;
+    sentences[i - 1].end = sentence.start;
+  });
   return sentences.length
     ? sentences
     : [{ text: text.trim(), start: 0, end: text.length, textStart: text.length - text.trimStart().length }];
