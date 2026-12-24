@@ -330,6 +330,30 @@ function fontSpec(paragraph, size, bold = paragraph.bold) {
   return `${paragraph.italic ? "italic " : ""}${bold ? 700 : 400} ${size}px ${FONT_STACKS[paragraph.kind] || FONT_STACKS.sans}`;
 }
 
+// Newsreader change de dessin avec la taille : sous 16 px, Chrome (Android,
+// ordinateur) l'élargit jusqu'à 26 %, et la traduction devait rétrécir pour
+// tenir. Les pages gardent donc le dessin d'un corps de texte (24), quel que
+// soit le zoom. Un canvas ne sait pas le choisir : on y mesure et on y peint
+// en 24 px, ramené à la bonne taille. Safari n'a pas ce comportement.
+const OPTICAL_SIZE = 24;
+let optical = null;
+function detectOptical() {
+  if (optical !== null || !document.fonts.check(`16px "Newsreader"`)) return;
+  const perEm = (size) => {
+    measureCtx.font = `${size}px "Newsreader"`;
+    return measureCtx.measureText("Lire lentement, une page après l'autre").width / size;
+  };
+  optical = perEm(8) > perEm(OPTICAL_SIZE) * 1.03;
+}
+const drawnSize = (size) => (optical ? Math.max(OPTICAL_SIZE, size) : size);
+
+// Prépare la mesure ; ce que mesure le canvas est à multiplier par le retour.
+function measureAs(paragraph, size, bold) {
+  const drawn = drawnSize(size);
+  measureCtx.font = fontSpec(paragraph, drawn, bold);
+  return size / drawn;
+}
+
 // Paragraphe centré (titre, légende, citation) : ses lignes partagent le
 // même axe au lieu du même bord gauche.
 function isCentered(paragraph, page) {
@@ -391,7 +415,7 @@ function ensureFonts(paragraphs) {
       if (!fontLoads.has(spec)) fontLoads.set(spec, document.fonts.load(spec).catch(() => {}));
       return fontLoads.get(spec);
     })
-  );
+  ).then(detectOptical);
 }
 
 function median(values) {
@@ -545,9 +569,8 @@ function buildSlots(paragraph, page) {
   return { slots, extras, centered };
 }
 
-function fillSlots(words, slots, font, measure = (word) => measureCtx.measureText(word).width) {
-  measureCtx.font = font;
-  const space = measureCtx.measureText(" ").width;
+function fillSlots(words, slots, measure) {
+  const space = measure(" ");
   const out = slots.map(() => ({ text: "", width: 0 }));
   let index = 0;
 
@@ -573,8 +596,9 @@ function compose(paragraph, page, text, baseSize, bold, chips = []) {
   const attempt = (size, extraCount) => {
     const used = slots.concat(extras.slice(0, extraCount));
     const scale = size / baseSize;
-    const measure = (word) => measureMarked(word, chips, scale);
-    return { size, centered, slots: used, ...fillSlots(words, used, fontSpec(paragraph, size, bold), measure) };
+    const unit = measureAs(paragraph, size, bold);
+    const measure = (word) => measureMarked(word, chips, scale, unit);
+    return { size, centered, slots: used, ...fillSlots(words, used, measure) };
   };
 
   const candidates = [[1, 0], [0.95, 0]];
@@ -642,10 +666,11 @@ export function composeParagraph(pState, page, index, text) {
   const chipScale = layout.size / baseSize;
   const font = fontSpec(paragraph, layout.size, bold);
 
-  measureCtx.font = font;
+  const unit = measureAs(paragraph, layout.size, bold);
+  const drawnFont = measureCtx.font;
   const metrics = measureCtx.measureText("Hg");
-  const ascent = metrics.fontBoundingBoxAscent ?? layout.size * 0.8;
-  const descent = metrics.fontBoundingBoxDescent ?? layout.size * 0.2;
+  const ascent = metrics.fontBoundingBoxAscent * unit || layout.size * 0.8;
+  const descent = metrics.fontBoundingBoxDescent * unit || layout.size * 0.2;
   const lastWithText = layout.lines.reduce((acc, line, i) => (line.text ? i : acc), 0);
   const ops = [];
 
@@ -675,6 +700,9 @@ export function composeParagraph(pState, page, index, text) {
       blur: look.uneven ? Math.max(2, slot.height * 0.3) : 0,
       color: look.color,
       font,
+      drawnFont, // pour un canvas : à peindre à l'échelle `unit`
+      unit,
+      optical: optical ? drawnSize(layout.size) : 0,
       ascent,
       descent,
       text: content.text,
@@ -699,6 +727,7 @@ export function composeParagraph(pState, page, index, text) {
         if (gaps > 0) {
           op.wordSpacing = (slot.maxWidth - content.width) / gaps;
           op.textWidth = slot.maxWidth;
+          op.width = Math.max(op.width, op.textLeft + op.textWidth - op.left + 2);
         }
       }
     }
@@ -732,6 +761,7 @@ function drawParagraph(pState, page, index, text, animated) {
       if (op.chips) appendMarked(inner, op);
       else inner.textContent = op.text;
       inner.style.font = op.font;
+      if (op.optical) inner.style.fontVariationSettings = `"opsz" ${op.optical}`;
       inner.style.lineHeight = `${op.ascent + op.descent}px`;
       inner.style.top = `${op.baseline - op.top - op.ascent}px`;
       inner.style.left = `${op.textLeft - op.left}px`;
@@ -846,11 +876,11 @@ function chipOf(part, chips) {
   return m ? chips[Number(m[1])] : null;
 }
 
-function measureMarked(word, chips, scale) {
-  if (!word.includes("\uE000")) return measureCtx.measureText(word).width;
+function measureMarked(word, chips, scale, unit) {
+  if (!word.includes("\uE000")) return measureCtx.measureText(word).width * unit;
   return splitMarked(word).reduce((sum, part) => {
     const chip = chipOf(part, chips);
-    return sum + (chip ? (chip.w + 2 * chip.pad) * scale : measureCtx.measureText(part).width);
+    return sum + (chip ? (chip.w + 2 * chip.pad) * scale : measureCtx.measureText(part).width * unit);
   }, 0);
 }
 
@@ -880,6 +910,7 @@ function appendMarked(inner, op) {
 
 // Export PDF : même chose sur le canvas de la page.
 function paintMarked(ctx, op) {
+  const scale = op.chipScale / op.unit;
   let x = 0;
   splitMarked(op.text).forEach((part) => {
     const chip = chipOf(part, op.chips);
@@ -888,9 +919,9 @@ function paintMarked(ctx, op) {
       x += ctx.measureText(part).width;
       return;
     }
-    const w = chip.w * op.chipScale;
-    const pad = chip.pad * op.chipScale;
-    ctx.drawImage(chip.canvas, x + pad, -chip.above * op.chipScale, w, chip.h * op.chipScale);
+    const w = chip.w * scale;
+    const pad = chip.pad * scale;
+    ctx.drawImage(chip.canvas, x + pad, -chip.above * scale, w, chip.h * scale);
     x += w + 2 * pad;
   });
 }
@@ -911,12 +942,12 @@ export function paintParagraph(ctx, ops) {
   ops.forEach((op) => {
     if (!op.text) return;
     ctx.save();
-    ctx.font = op.font;
+    ctx.font = op.drawnFont;
     ctx.fillStyle = op.color;
     ctx.textBaseline = "alphabetic";
-    if (op.wordSpacing && "wordSpacing" in ctx) ctx.wordSpacing = `${op.wordSpacing}px`;
+    if (op.wordSpacing && "wordSpacing" in ctx) ctx.wordSpacing = `${op.wordSpacing / op.unit}px`;
     ctx.translate(op.textLeft, op.baseline);
-    if (op.scaleX !== 1) ctx.scale(op.scaleX, 1);
+    ctx.scale(op.unit * op.scaleX, op.unit);
     if (op.chips) paintMarked(ctx, op);
     else ctx.fillText(op.text, 0, 0);
     ctx.restore();

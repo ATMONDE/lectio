@@ -412,6 +412,15 @@ Un mot demande plusieurs calculs à la suite sur le canal « gloss ». Les derni
 
 `CACHE_VERSION` : `lectio-shell-v37`.
 
+## « Tout traduire » : texte plus grand, rien de coupé — le 24/12/2026
+
+- Newsreader a un axe de taille optique : sous 16 px, Chrome (Android, ordinateur) l'élargit jusqu'à 26 %. La traduction rétrécissait donc sur téléphone (corps moyen 85 à 88 % de l'original, contre 96 à 99 % maintenant) et changeait avec le zoom. Les pages gardent le dessin du corps 24 (`OPTICAL_SIZE`, `measureAs`, `drawnFont` et `unit` pour l'export). Safari n'est pas concerné : détecté par `detectOptical`.
+- Ligne justifiée : la boîte suit maintenant la largeur du texte étiré (des mots de fin de ligne étaient coupés).
+- Test : aucune ligne ne dépasse sa boîte, cinq documents, téléphone et ordinateur, Chromium et WebKit.
+- Piège : le WebKit Linux de Playwright (26.6) dessine parfois mal une page de PDF (blocs décalés ou absents), au hasard, avec des ordres de dessin strictement identiques et pdf.js seul. Ce n'est pas un défaut de Lectio ; ne pas juger l'image de fond sur ses captures.
+
+`CACHE_VERSION` : `lectio-shell-v38`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :
