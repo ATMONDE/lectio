@@ -199,10 +199,10 @@ export class EpubWriter {
       name: `c${String(i + 1).padStart(3, "0")}.xhtml`,
       text: page(chapter.title, lang, `\n${chapter.html}`),
     }));
+    // Décodée à la main : la règle de sécurité du site interdit fetch("data:…").
     let cover = null;
-    if (this.meta.cover?.startsWith("data:image/")) {
-      cover = await (await fetch(this.meta.cover)).blob().catch(() => null);
-    }
+    const [, type, data] = /^data:(image\/(?:png|jpeg));base64,(.+)$/s.exec(this.meta.cover || "") || [];
+    if (data) cover = new Blob([Uint8Array.from(atob(data), (char) => char.charCodeAt(0))], { type });
     const coverName = cover && `cover.${cover.type === "image/png" ? "png" : "jpg"}`;
     const toc = this.toc.length ? this.toc : [{ title: this.title, file: files[0].name, id: "", level: 1 }];
     const href = (entry) => `${entry.file}${entry.id ? `#${entry.id}` : ""}`;

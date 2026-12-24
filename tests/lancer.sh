@@ -1,6 +1,6 @@
 #!/bin/bash
 # Lance les tests, 4 à la fois : ./tests/lancer.sh [noms…]
-# Il faut Node avec Playwright, et Python avec reportlab et Pillow.
+# Il faut Node avec Playwright, et Python avec reportlab, pypdf et Pillow.
 cd "$(dirname "$0")" || exit 1
 mkdir -p "${TMPDIR:-/tmp}/lectio-tests/images"
 python3 faire-pdf.py >/dev/null || exit 1

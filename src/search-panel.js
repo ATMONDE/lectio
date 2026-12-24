@@ -262,12 +262,34 @@ export function hitButton(num, text, start, end, onClick) {
 
 export const pageHits = createHitNav(document.body, { show: revealOnPage, onClose: clearFound });
 let reveal = 0; // seul le dernier résultat demandé s'affiche
+let marked = null; // { num, hit } : à remettre quand la page est redessinée (zoom)
 
 function clearFound() {
   reveal += 1;
+  marked = null;
   dom.pagesScroll.querySelectorAll(".is-found").forEach((span) => span.classList.remove("is-found"));
   dom.pagesScroll.querySelectorAll(".is-shown").forEach((line) => line.classList.remove("is-peeking", "is-shown"));
 }
+
+// Fait briller le passage sur sa page : { wrapper, spans }, ou null.
+function markOnPage(num, hit) {
+  const wrapper = state.pageState.get(num)?.wrapper;
+  let text = "";
+  const words = [...(wrapper?.querySelectorAll(".text-layer .text-block") || [])].map((span) => {
+    const start = text.length;
+    text += `${span.textContent} `;
+    return { span, start, end: text.length - 1 };
+  });
+  const spot = locate(text, hit);
+  if (!spot) return null;
+  const spans = words.filter((word) => word.start < spot.end && word.end > spot.start).map((word) => word.span);
+  spans.forEach((span) => span.classList.add("is-found"));
+  return { wrapper, spans };
+}
+document.addEventListener("lectio:textlayer", (event) => {
+  const num = Number(event.target.closest(".page-wrapper")?.dataset.pageNum);
+  if (marked?.num === num && !event.target.querySelector(".is-found")) markOnPage(num, marked.hit);
+});
 
 // Va à la page et fait briller le passage trouvé, une fois la page affichée.
 // Il reste marqué jusqu'au suivant, ou jusqu'à la fermeture de la barre.
@@ -278,25 +300,18 @@ async function revealOnPage({ num, ...hit }) {
   const started = Date.now();
   const tryHighlight = () => {
     if (mine !== reveal) return;
-    const wrapper = state.pageState.get(num)?.wrapper;
-    let text = "";
-    const words = [...(wrapper?.querySelectorAll(".text-layer .text-block") || [])].map((span) => {
-      const start = text.length;
-      text += `${span.textContent} `;
-      return { span, start, end: text.length - 1 };
-    });
-    const spot = locate(text, hit);
-    if (!spot) {
+    const found = markOnPage(num, hit);
+    if (!found) {
       if (Date.now() - started < 4000) setTimeout(tryHighlight, 150);
       return;
     }
-    const spans = words.filter((word) => word.start < spot.end && word.end > spot.start).map((word) => word.span);
+    const { wrapper, spans } = found;
+    marked = { num, hit };
     // « Tout traduire » : l'original reparaît le temps de montrer le mot.
     const covers = [...new Set(spans.map((span) => span.dataset.p))].flatMap((p) => [
       ...wrapper.querySelectorAll(`.overlay-line[data-p="${p}"]`),
     ]);
     covers.forEach((line) => line.classList.add("is-peeking", "is-shown"));
-    spans.forEach((span) => span.classList.add("is-found"));
     spans[0].scrollIntoView({ block: "center", behavior: scrollMode() });
     if (covers.length) {
       setTimeout(() => {

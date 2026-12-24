@@ -61,4 +61,22 @@ for i, line in enumerate(["This page was scanned with a simple machine.", "The r
 c = canvas.Canvas(os.path.join(out, "scan.pdf"), pagesize=A4)
 c.drawImage(ImageReader(page), 0, 0, *A4)
 c.save()
+
+from pypdf import PdfReader, PdfWriter
+locked = PdfWriter(clone_from=PdfReader(os.path.join(out, "tab.pdf")))
+locked.encrypt("sesame", algorithm="AES-128")
+locked.write(os.path.join(out, "protege.pdf"))
+
+# Article à deux colonnes, lignes très serrées
+c = canvas.Canvas(os.path.join(out, "colonnes.pdf"), pagesize=A4)
+from reportlab.lib.styles import ParagraphStyle
+tight = ParagraphStyle("serre", fontName="Times-Roman", fontSize=10, leading=11, alignment=4)
+for x, texts in ((50, chamber), (310, studies[:3])):
+    y = 780
+    for text in texts:
+        block = Paragraph(text, tight)
+        w, h = block.wrap(235, 700)
+        block.drawOn(c, x, y - h)
+        y -= h + 11
+c.save()
 print("PDF d'essai dans", out)

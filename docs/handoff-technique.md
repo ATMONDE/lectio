@@ -467,6 +467,15 @@ Un mot demande plusieurs calculs à la suite sur le canal « gloss ». Les derni
 
 `CACHE_VERSION` : `lectio-shell-v43`.
 
+## EPUB réparé, termes clés sans répétitions — le 24/12/2026
+
+- **Bug** : l'export EPUB échouait en ligne dès que le document avait une couverture, avec un message parlant à tort du traducteur. `connect-src` interdit `fetch("data:…")` ; la couverture est maintenant décodée à la main (`src/epub.js`). Ne jamais utiliser `fetch` sur une adresse `data:` ou `blob:`.
+- Termes clés : une ligne identique d'une page à l'autre (en-tête, pied de page, passage recopié) ne compte qu'une fois (`withoutRepeats`). Les groupes de hasard des textes littéraires disparaissent.
+- Le mot trouvé reste marqué après un zoom (`marked`, remis à l'évènement `lectio:textlayer`).
+- Tests ajoutés : `formats` (PDF protégé, EPUB, sauvegarde, nuit), `texte-traduit` (mots touchés très vite, débordements, corps), `marque-et-termes`. Le serveur de test applique les en-têtes de `vercel.json` : c'est ce qui a révélé le bug.
+
+`CACHE_VERSION` : `lectio-shell-v44`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

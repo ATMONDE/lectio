@@ -47,12 +47,27 @@ async function documentText(doc, onProgress) {
   return { text, pages };
 }
 
+// Une ligne identique d'une page à l'autre (en-tête, pied de page, mention
+// de l'éditeur, passage recopié) ne compte qu'une fois.
+function withoutRepeats(text) {
+  const seen = new Set();
+  return text
+    .split("\n")
+    .filter((line) => {
+      const key = line.replace(/[\d\s]+/gu, " ").trim().toLocaleLowerCase();
+      if (key.split(" ").length < 2) return true; // une case de tableau, un mot seul
+      return !seen.has(key) && seen.add(key);
+    })
+    .join("\n");
+}
+
 /**
  * Termes les plus fréquents : groupes de deux mots pleins qui se suivent
  * (« skin depth », « quality factor ») et mots seuls qui ne sont pas déjà
  * portés par un groupe. Retourne [{ term, count }].
  */
-export function extractTerms(text, lang, pages = 1) {
+export function extractTerms(fullText, lang) {
+  const text = withoutRepeats(fullText);
   const stops = stopSets[lang] || new Set();
   const single = new Map(); // clé → { count, forms: Map(forme → n) }
   const pair = new Map();
@@ -80,7 +95,7 @@ export function extractTerms(text, lang, pages = 1) {
     }
   }
 
-  const minCount = pages >= 3 ? 3 : 2;
+  const minCount = text.length > 9000 ? 3 : 2;
   const display = (entry) => {
     // Forme la plus fréquente ; en minuscules sauf sigle ou nom propre constant.
     const [form] = [...entry.forms.entries()].sort((a, b) => b[1] - a[1])[0];
@@ -263,7 +278,7 @@ export async function openKeyTerms() {
       if (alive()) statusEl.textContent = `Lecture du document… ${Math.round(p * 100)} %`;
     });
     if (!alive()) return;
-    const terms = extractTerms(text, from, pages);
+    const terms = extractTerms(text, from);
     if (!terms.length) {
       statusEl.textContent = text.trim()
         ? "Pas assez de vocabulaire répété pour dégager des termes clés (document court)."
