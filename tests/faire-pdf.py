@@ -149,4 +149,19 @@ for key, t, body in [("a", "The water cycle", "Water rises from the sea and fall
     if key == "a": c.bookmarkPage("a1"); c.addOutlineEntry("Rain and snow", "a1", 1)
     c.showPage()
 c.save()
+# Photos : page mal éclairée (ombre), page couchée (rotation notée dans le fichier), affiche sombre
+import math
+images = os.path.join(os.path.dirname(out), "images"); os.makedirs(images, exist_ok=True)
+def photo(name, lines, turned=False, poster=False):
+    img = Image.new("RGB", (1500, 2000), "#20304a" if poster else "white"); d = ImageDraw.Draw(img)
+    for i, line in enumerate(lines): d.text((120, 260 + i * 90), line, fill="white" if poster else "#222", font=font.font_variant(size=52) if hasattr(font, "font_variant") else font)
+    if not poster:
+        shade = Image.new("L", (75, 100)); shade.putdata([int(225 - 130 * (x / 75) * (0.5 + 0.5 * y / 100)) for y in range(100) for x in range(75)])
+        img = Image.composite(img, Image.new("RGB", img.size, "black"), shade.resize(img.size, Image.BICUBIC))
+    exif = Image.Exif()
+    if turned: img = img.rotate(90, expand=True); exif[0x0112] = 6
+    img.save(os.path.join(images, name), quality=88, exif=exif)
+photo("IMG_2041.jpg", ["The river is long and quiet.", "Many birds live near the water.", "The children play on the bridge."])
+photo("IMG_2042.jpg", ["The market opens in the morning.", "People buy fresh bread there."], turned=True)
+photo("Affiche concert.png", ["Music in the park"], poster=True)
 print("PDF d'essai dans", out)

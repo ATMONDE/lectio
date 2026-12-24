@@ -20,7 +20,15 @@
   "file_handlers": [
     {
       "action": "./index.html",
-      "accept": { "application/pdf": [".pdf"] }
+      "accept": { "application/pdf": [".pdf"], "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"], "image/webp": [".webp"] }
     }
-  ]
+  ],
+  "share_target": {
+    "action": "./partage",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [{ "name": "files", "accept": ["application/pdf", ".pdf", "image/*"] }]
+    }
+  }
 }

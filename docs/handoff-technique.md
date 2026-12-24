@@ -546,6 +546,17 @@ Quatorze écrans, trois formats, clair et nuit. Corrigé :
 
 `CACHE_VERSION` : `lectio-shell-v51`.
 
+## Mises en ligne groupées — règle depuis le 24/12/2026
+
+Le compte Vercel est limité à 100 mises en ligne par 24 h, tous projets confondus. Seul un envoi sur `main` en déclenche une pour Lectio. On travaille donc sur la branche (`git push origin HEAD:<branche>`), et `tests/publier.sh` (qui pousse aussi `main`) ne sert que pour un lot complet : une à deux fois par jour.
+
+## Lot v52 — en préparation
+
+- `src/links.js` : liens d'un PDF. À la souris, un clic suit le lien ; au doigt, la bulle traduit et montre un bouton (page ou site). Adresses écrites en clair reconnues. Seuls `http(s)` et `mailto` s'ouvrent, à part et sans référent. « Retour » après un renvoi.
+- Export PDF : liens et sommaire (signets) gardés, sommaire traduit, limités aux pages exportées.
+- Liseuse et EPUB : listes en retrait, éléments rapprochés.
+- `src/photos.js` : une ou plusieurs photos deviennent un document scanné (rotation, ombres effacées si c'est du papier clair, affiches intactes). Ouvrir, glisser, coller, ou « Partager → Lectio » sur Android (`share_target`, `receiveShare` dans `sw.js`). Pas de redressement de la perspective.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

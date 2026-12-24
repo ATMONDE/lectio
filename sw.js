@@ -57,6 +57,7 @@ const APP_SHELL = [
   "./src/library-panel.js",
   "./src/ocr.js",
   "./src/pdf-viewer.js",
+  "./src/photos.js",
   "./src/pwa-update.js",
   "./src/search-panel.js",
   "./src/hit-nav.js",
@@ -132,6 +133,10 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
+  if (request.method === "POST" && new URL(request.url).pathname.endsWith("/partage")) {
+    event.respondWith(receiveShare(request));
+    return;
+  }
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
@@ -153,6 +158,23 @@ self.addEventListener("fetch", (event) => {
   if (isEngine(url)) event.respondWith(cacheFirst(request, ENGINE_CACHE));
   else event.respondWith(shellFirst(request));
 });
+
+// « Partager → Lectio » : les fichiers restent sur l'appareil, mis de côté le
+// temps que la page s'ouvre et les lise (voir home.js).
+async function receiveShare(request) {
+  try {
+    const form = await request.formData();
+    await caches.delete("lectio-partage");
+    const box = await caches.open("lectio-partage");
+    for (const [i, file] of form.getAll("files").entries()) {
+      if (typeof file === "string") continue;
+      await box.put(`./partage/${i}`, new Response(file, { headers: { "Content-Type": file.type, "X-Nom": encodeURIComponent(file.name) } }));
+    }
+  } catch (err) {
+    console.error("Partage non reçu :", err);
+  }
+  return Response.redirect("./index.html?partage=1", 303);
+}
 
 async function shellFirst(request) {
   const cache = await caches.open(CACHE_VERSION);

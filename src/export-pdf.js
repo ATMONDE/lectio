@@ -388,7 +388,7 @@ function pdfHexString(text) {
 
 const num = (value) => Number(value.toFixed(2));
 
-class PdfWriter {
+export class PdfWriter {
   constructor() {
     this.chunks = [];
     this.length = 0;

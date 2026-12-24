@@ -8,7 +8,7 @@ import { listDocuments, listAllHighlights } from "./db.js";
 import { escapeHtml, icon, timeAgo } from "./utils.js";
 import { animate, spring, stagger, rise, prefersReducedMotion } from "./fx.js";
 // Dépendances circulaires volontaires (utilisées seulement dans des fonctions).
-import { openPdfFile, openDocumentFromLibrary } from "./pdf-viewer.js";
+import { openFiles, openPdfFile, openDocumentFromLibrary } from "./pdf-viewer.js";
 import { coverHtml, progressLabel, confirmAndDeleteDocument } from "./library-panel.js";
 
 // ─── Bascule pupitre ↔ lecteur ─────────────────────────────────────────
@@ -92,16 +92,41 @@ window.addEventListener("drop", (event) => {
   event.preventDefault();
   dragDepth = 0;
   dom.dropOverlay.hidden = true;
-  const file = [...event.dataTransfer.files].find((f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
-  openPdfFile(file || event.dataTransfer.files[0]);
+  openFiles(event.dataTransfer.files);
 });
+// Coller une capture d'écran ou un fichier copié.
+document.addEventListener("paste", (event) => {
+  const files = [...(event.clipboardData?.files || [])];
+  if (!files.length || event.target.closest?.("input, textarea")) return;
+  event.preventDefault();
+  openFiles(files);
+});
+
+// « Partager → Lectio » (application installée, Android) : le service worker
+// a mis les fichiers de côté, voir sw.js.
+if (new URLSearchParams(location.search).has("partage")) {
+  history.replaceState(null, "", location.pathname);
+  (async () => {
+    const box = await caches.open("lectio-partage");
+    const files = [];
+    for (const request of await box.keys()) {
+      const response = await box.match(request);
+      const name = decodeURIComponent(response.headers.get("X-Nom") || "document");
+      files.push(new File([await response.blob()], name, { type: response.headers.get("Content-Type") || "" }));
+    }
+    await caches.delete("lectio-partage");
+    await openFiles(files);
+  })().catch((err) => {
+    console.error("Fichier partagé non reçu :", err);
+    toast("Le fichier partagé n'a pas pu être ouvert.", { isError: true });
+  });
+}
 
 // Application installée : « Ouvrir avec Lectio » depuis l'explorateur de
 // fichiers (file_handlers du manifeste — Chrome/Edge sur ordinateur).
 if ("launchQueue" in window) {
   window.launchQueue.setConsumer(async (params) => {
-    const handle = params.files?.[0];
-    if (handle) openPdfFile(await handle.getFile());
+    openFiles(await Promise.all([...(params.files || [])].map((handle) => handle.getFile())));
   });
 }
 
@@ -138,7 +163,7 @@ export async function renderShelf() {
   dom.shelf.textContent = "";
   const add = document.createElement("li");
   add.className = "book book-add";
-  add.innerHTML = `<button type="button" class="book-open" aria-label="Ouvrir un PDF"><span class="book-cover">${icon("plus")}</span></button>`;
+  add.innerHTML = `<button type="button" class="book-open" aria-label="Ouvrir un PDF ou des photos"><span class="book-cover">${icon("plus")}</span></button>`;
   add.firstElementChild.addEventListener("click", () => dom.fileInput.click());
   if (docs.length) dom.shelf.appendChild(add);
   docs.forEach((doc) => {

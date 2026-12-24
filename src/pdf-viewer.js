@@ -111,19 +111,41 @@ const MAX_CANVAS_PIXELS = budget.pagePixels; // voir device.js
 // ─── Ouverture ─────────────────────────────────────────────────────────
 
 dom.fileInput.addEventListener("change", async (event) => {
-  const file = event.target.files[0];
+  const files = [...event.target.files];
   event.target.value = ""; // permet de rouvrir le même fichier ensuite
-  if (file) await openPdfFile(file);
+  await openFiles(files);
 });
 
 // Deux documents ouverts coup sur coup : c'est le DERNIER demandé qui
 // s'affiche, même si le premier, plus gros, finit de se charger après lui.
 let openRequest = 0;
 
+const isPdfFile = (file) => file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+
+/** Un PDF, ou des photos : elles sont alors réunies en un document. */
+export async function openFiles(files) {
+  const list = [...files];
+  if (!list.length) return;
+  const pdf = list.find(isPdfFile);
+  const { isPhoto, photosToPdf } = await import("./photos.js");
+  const photos = list.filter(isPhoto).slice(0, 60);
+  if (pdf || !photos.length) return openPdfFile(pdf || list[0]);
+  let file;
+  try {
+    file = await photosToPdf(photos, (i, total) => showStatusBar(total > 1 ? `Photo ${i + 1} sur ${total}…` : "Préparation de la photo…", (i / total) * 100));
+  } catch (err) {
+    console.error("Photo illisible :", err);
+    toast("Cette photo n'a pas pu être lue. Essaie en JPEG ou PNG.", { isError: true });
+    return;
+  } finally {
+    hideStatusBar();
+  }
+  await openPdfFile(file);
+}
+
 export async function openPdfFile(file) {
-  const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
-  if (!isPdf) {
-    toast("Ce fichier n'est pas un PDF.", { isError: true });
+  if (!isPdfFile(file)) {
+    toast("Lectio ouvre les PDF et les photos.", { isError: true });
     return;
   }
 

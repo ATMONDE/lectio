@@ -132,7 +132,7 @@
       <button id="library-btn" class="btn btn-icon" type="button" aria-label="Bibliothèque" title="Bibliothèque (B)">
         <svg class="icon" aria-hidden="true"><use href="#i-shelf" /></svg>
       </button>
-      <button id="open-btn" class="btn btn-icon reader-only" type="button" aria-label="Ouvrir un autre PDF" title="Ouvrir un PDF (O)">
+      <button id="open-btn" class="btn btn-icon reader-only" type="button" aria-label="Ouvrir un autre document" title="Ouvrir un PDF ou des photos (O)">
         <svg class="icon" aria-hidden="true"><use href="#i-open" /></svg>
       </button>
       <button id="settings-btn" class="btn btn-icon" type="button" aria-label="Réglages" title="Réglages (,)">
@@ -143,7 +143,7 @@
     <div class="read-progress" aria-hidden="true"><div id="read-progress-bar"></div></div>
   </header>
 
-  <input type="file" id="file-input" accept="application/pdf,.pdf" hidden />
+  <input type="file" id="file-input" accept="application/pdf,.pdf,image/*" multiple hidden />
 
   <!-- Paire de langues + état du traducteur (téléchargé ou non) -->
   <div id="lang-popover" class="popover" role="dialog" aria-label="Langues de traduction" hidden>
@@ -179,9 +179,9 @@
             Comprends dans <em class="rubric">la tienne</em>.
           </h1>
           <div class="home-cta" data-rise>
-            <button id="home-open-btn" class="btn btn-primary btn-large" type="button">
+            <button id="home-open-btn" class="btn btn-primary btn-large" type="button" title="PDF ou photos">
               <svg class="icon" aria-hidden="true"><use href="#i-open" /></svg>
-              Ouvrir un PDF
+              Ouvrir
             </button>
             <button id="sample-btn" class="btn btn-large btn-ghost" type="button" title="Un essai de Francis Bacon, en anglais">
               <svg class="icon" aria-hidden="true"><use href="#i-eye" /></svg>
@@ -637,7 +637,7 @@
         <div><dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Agrandir · réduire · largeur idéale</dd></div>
         <div><dt><kbd>Ctrl</kbd> <kbd>F</kbd> ou <kbd>/</kbd></dt><dd>Rechercher dans le document, sommaire</dd></div>
         <div><dt><kbd>F3</kbd> · <kbd>Maj</kbd> <kbd>F3</kbd></dt><dd>Résultat suivant · précédent</dd></div>
-        <div><dt><kbd>O</kbd></dt><dd>Ouvrir un PDF</dd></div>
+        <div><dt><kbd>O</kbd></dt><dd>Ouvrir un PDF ou des photos</dd></div>
         <div><dt><kbd>B</kbd> <kbd>C</kbd> <kbd>,</kbd></dt><dd>Bibliothèque · carnet · réglages</dd></div>
         <div><dt><kbd>Tab</kbd> puis <kbd>←</kbd> <kbd>→</kbd></dt><dd>Parcourir les mots au clavier, <kbd>Entrée</kbd> pour traduire</dd></div>
         <div><dt><kbd>F2</kbd></dt><dd>Corriger un mot mal lu (page scannée)</dd></div>
