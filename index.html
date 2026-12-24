@@ -57,6 +57,8 @@
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></symbol>
     <symbol id="i-lexicon" viewBox="0 0 24 24"><path d="M5 5.5A1.5 1.5 0 0 1 6.5 4H18v13H6.5A1.5 1.5 0 0 0 5 18.5Z"/><path d="M5 18.5A1.5 1.5 0 0 0 6.5 20H18v-3"/><path d="m9 13.5 2.5-6 2.5 6M9.9 11.6h3.2"/></symbol>
     <symbol id="i-cards" viewBox="0 0 24 24"><rect x="7" y="7" width="13" height="13" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/><path d="M11 13.5h5M11 16.5h3"/></symbol>
+    <symbol id="i-liseuse" viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.6 3.5 5v13c3.5-.4 6.5 0 8.5 1.5 2-1.5 5-1.9 8.5-1.5V5C17 4.6 14 5 12 6.5Z"/><path d="M12 6.5v13"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
   </svg>
 
@@ -90,6 +92,10 @@
               title="Recouvrir chaque paragraphe de sa traduction (T)">
         <svg class="icon" aria-hidden="true"><use href="#i-gloss" /></svg>
         <span class="btn-label">Tout traduire</span>
+      </button>
+
+      <button id="liseuse-btn" class="btn btn-icon reader-only" type="button" data-open-liseuse aria-label="Liseuse : le texte recomposé, confortable" title="Liseuse (L)">
+        <svg class="icon" aria-hidden="true"><use href="#i-liseuse" /></svg>
       </button>
 
       <button id="export-btn" class="btn btn-icon reader-only" type="button" aria-label="Exporter le document traduit en PDF" title="Exporter le document traduit en PDF">
@@ -140,6 +146,10 @@
       <button id="load-engine-btn" class="btn btn-outline btn-small" type="button">Télécharger maintenant</button>
     </div>
   </div>
+
+  <button id="liseuse-fab" class="lis-fab reader-only" type="button" data-open-liseuse>
+    <svg class="icon" aria-hidden="true"><use href="#i-liseuse" /></svg><span>Liseuse</span>
+  </button>
 
   <main id="main" tabindex="-1">
     <!-- ───────── Le pupitre (accueil) ───────── -->
@@ -431,6 +441,31 @@
     </form>
   </dialog>
 
+  <!-- Liseuse : le document recomposé en texte confortable -->
+  <dialog id="liseuse" class="liseuse" aria-labelledby="liseuse-title">
+    <header class="lis-bar">
+      <button id="liseuse-close" class="btn btn-icon" type="button" aria-label="Revenir à la page" title="Revenir à la page (Échap)">
+        <svg class="icon" aria-hidden="true"><use href="#i-back" /></svg>
+      </button>
+      <h2 id="liseuse-title" class="lis-title"></h2>
+      <span id="liseuse-page" class="lis-count" aria-live="off"></span>
+      <button id="liseuse-listen" class="btn btn-icon" type="button" aria-pressed="false" aria-label="Écouter le texte" title="Écouter le texte">
+        <svg class="icon" aria-hidden="true"><use href="#i-speak" /></svg>
+      </button>
+      <button id="liseuse-smaller" class="btn btn-icon lis-a" type="button" aria-label="Texte plus petit" title="Texte plus petit"><span aria-hidden="true">A−</span></button>
+      <button id="liseuse-larger" class="btn btn-icon lis-a is-big" type="button" aria-label="Texte plus grand" title="Texte plus grand"><span aria-hidden="true">A+</span></button>
+    </header>
+    <div id="liseuse-body" class="lis-body" tabindex="-1"></div>
+    <button id="liseuse-status" class="lis-status" type="button" role="status" hidden></button>
+    <fieldset id="liseuse-mode" class="segmented lis-modes">
+      <legend class="visually-hidden">Langue affichée</legend>
+      <span class="seg-thumb" aria-hidden="true"></span>
+      <label><input type="radio" name="liseuse-mode" value="translated" checked /><span>Traduction</span></label>
+      <label><input type="radio" name="liseuse-mode" value="original" /><span>Original</span></label>
+      <label><input type="radio" name="liseuse-mode" value="both" /><span>Les deux</span></label>
+    </fieldset>
+  </dialog>
+
   <!-- Révision : les passages du carnet en cartes à retourner -->
   <dialog id="review-dialog" class="dialog review-dialog" aria-labelledby="review-title">
     <header class="review-head">
@@ -563,6 +598,7 @@
         <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Page précédente / suivante</dd></div>
         <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></dt><dd>Mot · phrase · paragraphe · sélection</dd></div>
         <div><dt><kbd>T</kbd></dt><dd>Traduire tout le document</dd></div>
+        <div><dt><kbd>L</kbd></dt><dd>Liseuse : le texte recomposé, confortable</dd></div>
         <div><dt><kbd>Alt</kbd> maintenue</dt><dd>Revoir l'original sous la traduction (ou appui long sur un paragraphe)</dd></div>
         <div><dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Agrandir · réduire · largeur idéale</dd></div>
         <div><dt><kbd>Ctrl</kbd> <kbd>F</kbd> ou <kbd>/</kbd></dt><dd>Rechercher dans le document, sommaire</dd></div>

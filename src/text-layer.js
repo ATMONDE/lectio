@@ -171,6 +171,47 @@ function toScript(text, table) {
   return [...text].map((c) => table[c] || c).join("");
 }
 
+// Tableau serré : une rangée dont les cases se touchent presque (souvent
+// l'en-tête : « Essai  Masse (kg)  Vitesse (m/s) ») a été lue comme une seule
+// phrase. Si une rangée voisine a bien une case sous chacun de ses morceaux,
+// on la sépare aussi — chaque titre de colonne se traduit alors à sa place.
+function splitTableRows(paragraphs) {
+  const extent = (runs) => [Math.min(...runs.map((r) => r.left)), Math.max(...runs.map((r) => r.left + r.width))];
+  const lineOf = (paragraph) => (paragraph.length === 1 ? paragraph[0] : null);
+  // Deux passages : une rangée séparée aide à séparer sa voisine.
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let p = paragraphs.length - 1; p >= 0; p -= 1) {
+      const line = lineOf(paragraphs[p]);
+      if (!line || line.runs.length < 2) continue;
+      const pieces = [[line.runs[0]]];
+      line.runs.slice(1).forEach((run, i) => {
+        const before = line.runs[i];
+        if (run.left - (before.left + before.width) > line.height * 0.7) pieces.push([run]);
+        else pieces[pieces.length - 1].push(run);
+      });
+      if (pieces.length < 2) continue;
+      const base = line.runs[0].baseline;
+      const rows = new Map();
+      paragraphs.forEach((other, q) => {
+        const cell = q === p ? null : lineOf(other);
+        const dy = cell ? Math.abs(cell.runs[0].baseline - base) / line.height : 0;
+        if (dy < 0.8 || dy > 2.8) return;
+        const key = Math.round(cell.runs[0].baseline / 2);
+        rows.set(key, [...(rows.get(key) || []), extent(cell.runs)]);
+      });
+      const matches = [...rows.values()].some((cells) => {
+        if (cells.length !== pieces.length) return false;
+        const sorted = cells.sort((a, b) => a[0] - b[0]);
+        return pieces.every((runs, i) => {
+          const [left, right] = extent(runs);
+          return sorted[i][0] < right && sorted[i][1] > left;
+        });
+      });
+      if (matches) paragraphs.splice(p, 1, ...pieces.map((runs) => [{ runs, height: Math.max(...runs.map((r) => r.height)) }]));
+    }
+  }
+}
+
 // Regroupe les fragments de pdf.js en lignes visuelles puis en paragraphes.
 // Retourne un tableau de paragraphes, chacun étant un tableau de lignes
 // ({ runs, height }).
@@ -222,8 +263,16 @@ function groupIntoParagraphs(runs) {
       // Liste de définitions (« lᵢ niveau de champ », « μ valeur moyenne ») :
       // chaque ligne qui commence par une variable est un bloc à part.
       const definition = line && run.font?.math && line.runs[0].font?.math;
+      // Intertitre en gras suivi du texte courant, dans un corps presque égal :
+      // sans cela, le titre était traduit avec la première phrase. (Une
+      // simple ligne grasse qui continue en maigre reste un seul paragraphe.)
+      const headed =
+        line &&
+        line.runs.every((r) => r.font?.bold) &&
+        !run.font?.bold &&
+        (ratio < 0.95 || lineRight - lineLeft < run.width * 0.75);
       const isNewParagraph =
-        !prev || dy < 0 || besides || definition || dy > Math.max(run.height, line.height) * paragraphBreak || ratio > 1.25 || ratio < 0.8;
+        !prev || dy < 0 || besides || definition || headed || dy > Math.max(run.height, line.height) * paragraphBreak || ratio > 1.25 || ratio < 0.8;
       line = { runs: [run], height: run.height };
       if (isNewParagraph) paragraphs.push([line]);
       else paragraphs[paragraphs.length - 1].push(line);
@@ -231,6 +280,7 @@ function groupIntoParagraphs(runs) {
     prev = run;
   });
 
+  splitTableRows(paragraphs);
   // Signe isolé (« ) », « , ») écrit à part mais collé à la fin d'une ligne :
   // il la rejoint, sinon il resterait seul sur la page une fois la ligne
   // traduite (« Einc(Ω » … « ) »).

@@ -7,6 +7,7 @@ import { hideBubble, hideSelectionButton, setMode } from "./hover-translate.js";
 import { closeSidePanel, isSidePanelOpen, toggleSidePanel, openSidePanel } from "./side-panel.js";
 import { setFullDocTranslation } from "./full-doc-overlay.js";
 import { closeLangPopover } from "./lang.js";
+import { openLiseuse } from "./liseuse.js";
 
 const MODES = { 1: "word", 2: "sentence", 3: "paragraph", 4: "selection" };
 
@@ -50,6 +51,7 @@ document.addEventListener("keydown", (event) => {
     return openSidePanel("search");
   }
   if (key === "t") return setFullDocTranslation(!state.fullDocTranslationEnabled);
+  if (key === "l") return openLiseuse();
   if (key in MODES) return setMode(MODES[key]);
   if (key === "+" || key === "=") return zoomIn();
   if (key === "-") return zoomOut();

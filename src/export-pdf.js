@@ -12,10 +12,9 @@ import { freeCanvas, trackStep } from "./device.js";
 import { releasePage } from "./pdf-viewer.js";
 import { dom } from "./dom.js";
 import { state } from "./state.js";
-import { recallScan, rememberScan } from "./memory.js";
+import { drawPage, modelOfPage } from "./page-model.js";
 import { translateParagraph } from "./protect.js";
 import { LANGUAGES, loadEngine, friendlyTranslationError } from "./translate.js";
-import { buildPageModel, renderOcrTextLayer, recognizePage, recognizeRegions, findImageRegions } from "./text-layer.js";
 import { composeParagraph, paintParagraph, pageGeometry, ensureFonts } from "./full-doc-overlay.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
 import { toast } from "./toast.js";
@@ -215,36 +214,11 @@ async function exportPage(doc, num, sourceLang, targetLang, writer, { bilingual 
   const native = page.getViewport({ scale: 1 });
   let scale = Math.min(2.4, TARGET_WIDTH_PX / native.width);
   scale = Math.min(scale, Math.sqrt(MAX_PIXELS / (native.width * native.height)));
-  const viewport = page.getViewport({ scale });
-
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.floor(viewport.width);
-  canvas.height = Math.floor(viewport.height);
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  await page.render({ canvasContext: ctx, viewport }).promise;
+  const { canvas, ctx, viewport } = await drawPage(page, scale);
   // Version bilingue : la page d'origine, telle quelle, avant sa traduction.
   const original = bilingual ? await jpegOf(canvas) : null;
-
-  // Texte de la page : natif, ou reconnu (page scannée). On réutilise l'OCR
-  // déjà fait à l'écran — il contient les corrections manuelles.
   const live = state.pageState.get(num);
-  const textContent = await page.getTextContent();
-  let model;
-  if (textContent.items.some((item) => item.str && item.str.trim())) {
-    model = buildPageModel(textContent, viewport, sourceLang, page);
-    // Texte des images de la page (figures, captures d'écran…).
-    const images = live?.imageOcr ?? (await recallScan(state.currentDocumentId, num, "images", sourceLang)) ?? (await recognizeRegions(page, await findImageRegions(page, model, scale), sourceLang));
-    if (images.length) renderOcrTextLayer(images, canvas.width, document.createElement("div"), sourceLang, model, model.length);
-  } else {
-    let ocr = live?.ocr ?? (await recallScan(state.currentDocumentId, num, "page", sourceLang));
-    if (!ocr) {
-      ocr = await recognizePage(page, sourceLang);
-      if (doc === state.pdfDoc) rememberScan(state.currentDocumentId, num, "page", sourceLang, ocr);
-    }
-    model = ocr.length ? renderOcrTextLayer(ocr, canvas.width, document.createElement("div"), sourceLang) : [];
-  }
+  const model = await modelOfPage({ doc, page, num, canvas, viewport, scale, lang: sourceLang });
 
   const textOps = [];
   if (model.length) {

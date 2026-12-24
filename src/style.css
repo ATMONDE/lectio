@@ -2453,6 +2453,271 @@ body[data-view="home"] .toasts {
   pointer-events: none;
 }
 
+/* ─── Liseuse ───────────────────────────────────────────────────────── */
+.liseuse {
+  --lis-size: 19px;
+  width: 100vw;
+  max-width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--surface);
+  color: var(--text);
+  overflow: hidden;
+}
+.liseuse[open] {
+  display: flex;
+  flex-direction: column;
+  animation: lis-in 0.26s var(--ease-out);
+}
+@keyframes lis-in {
+  from { opacity: 0; transform: translateY(14px); }
+}
+.lis-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: max(6px, env(safe-area-inset-top)) 8px 6px;
+  border-bottom: 1px solid var(--rule);
+}
+.lis-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--serif);
+  font-size: 16px;
+  font-style: italic;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lis-count {
+  padding: 0 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.lis-bar .btn-icon {
+  min-width: 42px;
+  min-height: 42px;
+}
+.lis-bar .btn-icon[aria-pressed="true"] {
+  background: var(--accent-wash);
+  color: var(--accent-strong);
+}
+.lis-a span {
+  font-family: var(--serif);
+  font-size: 15px;
+}
+.lis-a.is-big span {
+  font-size: 19px;
+}
+.lis-body {
+  flex: 1;
+  min-height: 0;
+  padding: 8px max(20px, env(safe-area-inset-left)) 120px;
+  overflow-y: auto;
+  overflow-anchor: none; /* compensé à la main, pour Safari aussi */
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  outline: none;
+}
+.lis-page {
+  position: relative;
+  max-width: 37em;
+  margin: 0 auto;
+  font-family: var(--serif);
+  font-size: var(--lis-size);
+  line-height: 1.58;
+}
+.lis-page.is-empty {
+  min-height: 70vh;
+  background:
+    repeating-linear-gradient(to bottom, var(--rule) 0 9px, transparent 9px 30px) 0 48px / 100% calc(100% - 90px) no-repeat;
+  opacity: 0.45;
+}
+.lis-folio {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 26px 0 18px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.lis-folio::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--rule);
+}
+.lis-text {
+  margin: 0 0 0.95em;
+  border-radius: 6px;
+  cursor: pointer;
+  overflow-wrap: break-word;
+  -webkit-tap-highlight-color: transparent;
+}
+.lis-text p {
+  margin: 0;
+}
+.lis-text.is-title {
+  margin: 1em 0 0.6em;
+  font-size: 1.5em;
+  font-weight: 500;
+  line-height: 1.22;
+  text-wrap: balance;
+}
+.lis-text.is-heading {
+  margin: 1.4em 0 0.5em;
+  font-size: 1.14em;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.lis-text.is-small {
+  font-size: 0.86em;
+}
+.lis-text.is-italic {
+  font-style: italic;
+}
+.lis-text:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+/* Une seule langue à la fois, sauf « Les deux » ou paragraphe touché. */
+[data-mode="translated"] .lis-text:not(.shows-both, .is-pending, .is-same) .lis-original,
+[data-mode="original"] .lis-text:not(.shows-both) .lis-translated,
+.lis-text.is-pending .lis-translated,
+.lis-text.is-same .lis-translated {
+  display: none;
+}
+[data-mode="translated"] .lis-text.is-pending .lis-original {
+  opacity: 0.42;
+}
+[data-mode="both"] .lis-text:not(.is-pending) .lis-original,
+.lis-text.shows-both:not(.is-pending) .lis-original {
+  margin-bottom: 0.35em;
+  color: var(--text-muted);
+  font-size: 0.88em;
+}
+[data-mode="both"] .lis-translated,
+.lis-text.shows-both .lis-translated {
+  padding-left: 0.8em;
+  border-left: 2px solid var(--accent);
+}
+.lis-text.is-spoken {
+  background: var(--accent-wash);
+  box-shadow: 0 0 0 8px var(--accent-wash);
+}
+.lis-chip {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0 0.08em;
+  mix-blend-mode: multiply;
+}
+.lis-figure {
+  margin: 1.3em 0;
+  text-align: center;
+}
+.lis-figure img {
+  max-width: 100%;
+  height: auto;
+  mix-blend-mode: multiply;
+}
+/* Code et tableaux : à la taille du texte, quitte à défiler de côté. */
+.lis-figure.is-table,
+.lis-figure.is-code {
+  overflow-x: auto;
+}
+.lis-figure.is-table img,
+.lis-figure.is-code img {
+  max-width: none;
+}
+.lis-figure.is-code {
+  text-align: left;
+}
+.lis-figure.is-slide img {
+  width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+/* La nuit, les découpes de papier blanc s'inversent (teintes conservées). */
+:root[data-theme="night"] .lis-chip,
+:root[data-theme="night"] .lis-figure:not(.is-image) img {
+  filter: invert(1) hue-rotate(180deg);
+  mix-blend-mode: screen;
+}
+:root[data-theme="night"] .lis-figure.is-image img {
+  mix-blend-mode: normal;
+  border-radius: 6px;
+}
+.lis-note {
+  color: var(--text-muted);
+  font-style: italic;
+}
+.lis-modes {
+  background: color-mix(in oklch, var(--text) 8%, var(--surface));
+  position: absolute;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  left: 50%;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  transform: translateX(-50%);
+  box-shadow: var(--shadow-2);
+}
+.lis-modes label > span {
+  min-height: 40px;
+  padding: 0 16px;
+}
+.lis-status {
+  position: absolute;
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 60px);
+  left: 50%;
+  max-width: calc(100vw - 32px);
+  transform: translateX(-50%);
+  padding: 9px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 13px;
+  font-weight: 600;
+}
+.lis-status.is-error {
+  background: var(--danger);
+  color: #fff;
+}
+/* Téléphone : entrée bien visible, au-dessus de la réglette. */
+.lis-fab {
+  display: none;
+}
+@media (max-width: 720px) {
+  #liseuse-btn {
+    display: none;
+  }
+  body[data-view="reader"] .lis-fab {
+    position: fixed;
+    right: 12px;
+    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 66px);
+    z-index: 24;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 44px;
+    padding: 0 16px 0 12px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 14px;
+    font-weight: 700;
+    box-shadow: var(--shadow-2);
+  }
+}
+
 /* ─── Révision (cartes du carnet) ───────────────────────────────────── */
 .review-chip {
   margin-left: auto;

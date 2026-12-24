@@ -311,6 +311,17 @@ Nouveau module **`src/protect.js`** :
 
 `CACHE_VERSION` : `lectio-shell-v26`.
 
+## Liseuse — le 24/12/2026
+
+**`src/liseuse.js`** : `<dialog>` plein écran où le document est recomposé en texte à la taille voulue (six tailles), en traduction, en original ou les deux ; bouton « Liseuse » sur téléphone, icône de livre sur ordinateur, touche L. Les pages se préparent une à une, en avance sur la lecture ; ce qui grandit au-dessus de l'écran est compensé (`place`, `overflow-anchor: none` : Safari compris). En sortant, on revient à la page lue.
+- Mise en page (`layoutOf`) : titres, intertitres et notes d'après le corps ; formules isolées, code et figures découpés sur la page (`growToBlank`, `blankBands` : bandes sans texte, colonne par colonne, donc dessins vectoriels compris) ; formules en ligne = mêmes images que « Tout traduire » (`formulaChips`), en `em` ; tableaux (deux rangées de trois cases ou plus) gardés en image, **traduits sur le dessin** ; diapositives : l'image traduite puis le texte.
+- Toucher un paragraphe montre l'autre langue. Écoute : voix de l'appareil, paragraphe suivi des yeux.
+- `src/page-model.js` : dessin + paragraphes d'une page hors écran, partagé avec l'export PDF.
+
+**Lecture des PDF** : `splitTableRows` (en-tête serré séparé en cases d'après une rangée voisine), intertitre gras séparé du texte (`headed`), découpe des formules au blanc le plus proche (`nearestGap`). **Mot isolé** (`translateLoneWord`) : quatre formulations, on garde une réponse confirmée au moins deux fois.
+
+`CACHE_VERSION` : `lectio-shell-v27`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

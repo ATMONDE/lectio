@@ -387,7 +387,42 @@ export async function translateProtected(text, sourceLang, targetLang, options =
 // diapositive) : traduit avec une majuscule — sans phrase autour, le moteur
 // coupait le mot (« Rappelez- ») ou ajoutait « d' » — puis la casse est
 // rendue à l'identique.
+// Mot isolé (case de tableau, étiquette) : sans phrase, le moteur invente
+// parfois (« Trial » → « Décès », « Enclosure » → « Pièce jointe »). On le
+// lui présente aussi en minuscules, avec un point, avec un article : si sa
+// première réponse n'est confirmée par aucune autre, on prend celle qui
+// revient. (Mesuré sur 25 mots courants : les bonnes réponses restent.)
+const TARGET_ARTICLE = {
+  fr: /^(?:l['’]|(?:le|la|les|un|une|des)\s+)/iu,
+  es: /^(?:el|la|los|las|un|una)\s+/iu,
+  it: /^(?:l['’]|(?:il|lo|la|i|gli|le|un|uno|una)\s+)/iu,
+  de: /^(?:der|die|das|ein|eine)\s+/iu,
+  nl: /^(?:de|het|een)\s+/iu,
+  en: /^(?:the|an?)\s+/iu,
+};
+async function translateLoneWord(word, sourceLang, targetLang, options) {
+  const lower = word.toLocaleLowerCase();
+  // La forme avec majuscule d'abord : la plus sûre (« Remember » → « Rappelez-
+  // vous », quand « remember » donnait « Rappelez- »).
+  const capital = word[0].toLocaleUpperCase() + word.slice(1);
+  const cased = (text) => (/^\p{Lu}/u.test(word) ? text[0].toLocaleUpperCase() : text[0].toLocaleLowerCase()) + text.slice(1);
+  const forms = [capital, `${capital}.`];
+  if (sourceLang !== "de") forms.push(lower); // les noms allemands ont une majuscule
+  if (sourceLang === "en") forms.push(`The ${lower}`);
+  const bare = (text) => (text || "").trim().replace(/[.:!?…\s]+$/u, "").replace(TARGET_ARTICLE[targetLang] || /^$/u, "");
+  const answers = [];
+  for (const form of forms) answers.push(await translateLongText(form, sourceLang, targetLang, options));
+  const keys = answers.map((answer) => bare(answer).toLocaleLowerCase());
+  const votes = (key) => keys.filter((k) => k === key).length;
+  if (!keys[0]) return answers[0];
+  if (votes(keys[0]) > 1) return cased(answers[0]);
+  const winner = keys.findIndex((key) => key && votes(key) > 1);
+  return cased(winner === -1 ? answers[0] : bare(answers[winner]));
+}
+
 async function translateShort(text, sourceLang, targetLang, options) {
+  // (Sigles exclus : « EUT » n'est pas un mot de la langue.)
+  if (/^\p{L}[\p{Ll}'’-]{2,}$/u.test(text.trim())) return translateLoneWord(text.trim(), sourceLang, targetLang, options);
   const short = /^\p{Ll}/u.test(text) && text.length <= 40 && text.trim().split(/\s+/u).length <= 5;
   if (!short) return translateLongText(text, sourceLang, targetLang, options);
   const out = await translateLongText(text[0].toUpperCase() + text.slice(1), sourceLang, targetLang, options);

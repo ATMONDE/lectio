@@ -13,6 +13,7 @@ import "./thumbnails.js";
 import "./view-controls.js";
 import "./side-panel.js";
 import "./kept-marks.js";
+import "./liseuse.js";
 import "./library-panel.js";
 import "./highlights-panel.js";
 import "./settings-panel.js";

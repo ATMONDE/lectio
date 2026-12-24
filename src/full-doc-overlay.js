@@ -751,6 +751,31 @@ function drawParagraph(pState, page, index, text, animated) {
 // sur la même ligne de base, à l'échelle du texte. Les passages coupés sur
 // deux lignes, trop larges, ou sans position connue (scans) restent en texte.
 
+// Colonne la moins encrée autour de `x` (à `reach` près) ; à égalité, la plus proche.
+function nearestGap(canvas, k, x, top, height, reach) {
+  try {
+    const sx = Math.max(0, Math.round((x - reach) * k));
+    const sy = Math.max(0, Math.round(top * k));
+    const w = Math.min(canvas.width - sx, Math.max(3, Math.round(reach * 2 * k)));
+    const h = Math.min(canvas.height - sy, Math.max(1, Math.round(height * k)));
+    const { data } = canvas.getContext("2d", { willReadFrequently: true }).getImageData(sx, sy, w, h);
+    const paper = [data[0], data[1], data[2]];
+    let best = null;
+    for (let col = 0; col < w; col += 1) {
+      let ink = 0;
+      for (let row = 0; row < h; row += 1) {
+        const i = (row * w + col) * 4;
+        if (Math.abs(data[i] - paper[0]) + Math.abs(data[i + 1] - paper[1]) + Math.abs(data[i + 2] - paper[2]) > 90) ink += 1;
+      }
+      const far = Math.abs(col - w / 2);
+      if (!best || ink < best.ink || (ink === best.ink && far < best.far)) best = { ink, far, col };
+    }
+    return best ? (sx + best.col + 0.5) / k : x;
+  } catch {
+    return x;
+  }
+}
+
 function formulaChips(pState, paragraph) {
   const canvas = pState.canvas;
   if (!canvas || !paragraph.boxes?.length) return [];
@@ -780,6 +805,13 @@ function formulaChips(pState, paragraph) {
       x0 = Math.min(x0, box.left + at(a - box.a));
       x1 = Math.max(x1, box.left + at(b - box.a));
     });
+    // Coupe au milieu d'un mot (« 14] » suivi d'une virgule) : ajustée au
+    // blanc le plus proche, la police mesurée n'étant pas celle du PDF.
+    const firstBox = boxes.find((box) => box.a < a && box.b > a);
+    const lastBox = boxes.find((box) => box.a < b && box.b > b);
+    const bandTop = Math.min(...tops);
+    if (firstBox) x0 = nearestGap(canvas, k, x0, bandTop, tallest * 1.3, tallest * 0.22);
+    if (lastBox) x1 = nearestGap(canvas, k, x1, bandTop, tallest * 1.3, tallest * 0.22);
     if (!(x1 > x0) || x1 - x0 > maxWidth * 0.6) return null;
     const main = boxes.filter((box) => box.height >= tallest * 0.85);
     const baseline = Math.max(...main.map((box) => box.top + box.height));
@@ -891,7 +923,7 @@ export function paintParagraph(ctx, ops) {
   });
 }
 
-export { pageGeometry, ensureFonts };
+export { pageGeometry, ensureFonts, formulaChips, splitMarked, chipOf };
 
 // ─── Couleurs relevées sur la page ─────────────────────────────────────
 
