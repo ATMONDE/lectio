@@ -13,15 +13,15 @@ import { scrollMode } from "./fx.js";
 import { state } from "./state.js";
 import { dom } from "./dom.js";
 import { LANGUAGES, loadEngine, friendlyTranslationError } from "./translate.js";
-import { translateParagraph, translateParagraphs, keepReason, paragraphRanges, plainText } from "./protect.js";
+import { translateParagraph, translateParagraphs, keepReason, isProtectedWord, paragraphRanges, plainText } from "./protect.js";
 import { drawPage, modelOfPage } from "./page-model.js";
-import { findImageRegions } from "./text-layer.js";
+import { findImageRegions, splitIntoSentencesWithOffsets } from "./text-layer.js";
 import { formulaChips, splitMarked, chipOf, pageGeometry, ensureFonts, composeParagraph, paintParagraph } from "./full-doc-overlay.js";
 import { onGlossaryChange } from "./glossary.js";
 import { freeCanvas, constrained, trackStep } from "./device.js";
 import { getSetting, saveSetting } from "./db.js";
 import { goToPage, releasePage } from "./pdf-viewer.js";
-import { hideBubble } from "./hover-translate.js";
+import { hideBubble, triggerTranslation, KEPT_WORD } from "./hover-translate.js";
 import { initSegmented } from "./segmented.js";
 import { toast } from "./toast.js";
 
@@ -69,6 +69,9 @@ export function openLiseuse() {
     scroller.appendChild(section);
     session.pages.set(num, { num, section, state: "empty", blocks: [], urls: [] });
   }
+  // Une fenêtre modale est au-dessus de tout : la bulle et les messages y
+  // sont accueillis le temps de la lecture.
+  view.append(dom.bubble, toasts);
   view.showModal();
   scroller.focus({ preventScroll: true });
   const start = session.pages.get(state.currentPage)?.section;
@@ -83,7 +86,23 @@ export function openLiseuse() {
   session.pages.forEach(({ section }) => session.observer.observe(section));
 }
 
-view.addEventListener("close", () => {
+const toasts = document.getElementById("toasts");
+// Échap ferme d'abord la bulle, puis la liseuse.
+view.addEventListener("cancel", (event) => {
+  if (event.target !== view || dom.bubble.hidden) return;
+  event.preventDefault();
+  hideBubble();
+});
+view.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || dom.bubble.hidden) return;
+  event.preventDefault();
+  event.stopPropagation();
+  hideBubble();
+});
+view.addEventListener("close", (closing) => {
+  if (closing.target !== view) return;
+  hideBubble();
+  document.body.append(dom.bubble, toasts);
   stopListening();
   const ended = session;
   session = null;
@@ -596,9 +615,14 @@ function fillFigure(block) {
   if (block.look !== "slide") img.style.width = `${Math.round(em * (block.look === "code" ? 82 : 100)) / 100}em`;
 }
 
-// Toucher un paragraphe montre l'autre langue juste dessous.
+// Toucher un mot de l'original le traduit dans sa phrase, comme sur la page.
+// Toucher une traduction montre l'original juste dessous (puis ses mots).
 scroller.addEventListener("click", async (event) => {
   const el = event.target.closest(".lis-text");
+  if (el && session && event.target.closest(".lis-original") && window.getSelection()?.isCollapsed) {
+    if (touchWord(el, event)) return;
+  }
+  hideBubble();
   if (!el || mode === "both" || !session || !window.getSelection()?.isCollapsed) return;
   revealOther(el);
 });
@@ -609,6 +633,64 @@ scroller.addEventListener("keydown", (event) => {
     revealOther(el);
   }
 });
+// Mot sous le doigt : { word, sentence, position } et son ancre, ou rien.
+function touchWord(el, event) {
+  const own = session;
+  const spot = document.caretPositionFromPoint?.(event.clientX, event.clientY);
+  const legacy = spot ? null : document.caretRangeFromPoint?.(event.clientX, event.clientY);
+  const node = spot?.offsetNode || legacy?.startContainer;
+  if (node?.nodeType !== 3 || own.from === own.to) return false;
+  const text = node.data;
+  const inWord = (char) => char !== undefined && /[\p{L}\p{N}'’-]/u.test(char);
+  let start = spot ? spot.offset : legacy.startOffset;
+  let end = start;
+  while (start > 0 && inWord(text[start - 1])) start -= 1;
+  while (end < text.length && inWord(text[end])) end += 1;
+  while (start < end && /['’-]/u.test(text[start])) start += 1;
+  while (end > start && /['’-]/u.test(text[end - 1])) end -= 1;
+  const word = text.slice(start, end);
+  if (!/[\p{L}\p{N}]/u.test(word)) return false;
+  const range = document.createRange();
+  range.setStart(node, start);
+  range.setEnd(node, end);
+  // Le doigt doit être vraiment sur le mot, pas dans la marge en bout de ligne.
+  const near = [...range.getClientRects()].some(
+    (r) => event.clientX > r.left - 10 && event.clientX < r.right + 10 && event.clientY > r.top - 8 && event.clientY < r.bottom + 8
+  );
+  if (!near) return false;
+
+  // Sa place dans le paragraphe (une formule compte pour son texte d'origine).
+  let offset = start;
+  for (let before = node.previousSibling; before; before = before.previousSibling) offset += (before.data ?? before.alt ?? "").length;
+  const { paragraph } = el._block;
+  const sentence = splitIntoSentencesWithOffsets(paragraph.text, own.from).find((s) => offset < s.end) || { text: paragraph.text, textStart: 0 };
+  const page = el.closest(".lis-page").dataset.page;
+  const anchor = {
+    get isConnected() {
+      return node.isConnected;
+    },
+    getBoundingClientRect: () => range.getBoundingClientRect(),
+    closest: (selector) => (selector === ".page-wrapper" ? { dataset: { pageNum: page } } : node.parentElement.closest(selector)),
+    focus: () => el.focus({ preventScroll: true }),
+  };
+  markWord(range);
+  triggerTranslation(
+    word,
+    anchor,
+    "word",
+    { word, sentence: sentence.text, position: Math.max(0, offset - sentence.textStart) },
+    isProtectedWord(word, sentence.text) ? KEPT_WORD : null
+  );
+  return true;
+}
+
+// Mot surligné sans toucher au texte (API CSS Highlight, là où elle existe).
+function markWord(range) {
+  if (!window.Highlight || !CSS.highlights) return;
+  CSS.highlights.set("lis-word", new Highlight(range));
+}
+new MutationObserver(() => dom.bubble.hidden && window.CSS?.highlights?.delete("lis-word")).observe(dom.bubble, { attributeFilter: ["hidden"] });
+
 async function revealOther(el) {
   const own = session;
   const block = el._block;

@@ -3,7 +3,7 @@
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { listHighlights, deleteHighlight, addHighlight } from "./db.js";
-import { escapeHtml, icon, downloadTextFile } from "./utils.js";
+import { escapeHtml, icon, downloadTextFile, csvCell } from "./utils.js";
 import { toast } from "./toast.js";
 import { openReview, countDue } from "./review.js";
 // Dépendances circulaires volontaires (utilisées seulement dans des fonctions).
@@ -14,27 +14,27 @@ export async function renderHighlightsPanel() {
   dom.sidePanelBody.textContent = "";
 
   if (!state.currentDocumentId) {
-    dom.sidePanelBody.innerHTML = '<p class="panel-empty">Ouvre un document pour retrouver son carnet.</p>';
+    dom.sidePanelBody.innerHTML = '<p class="panel-empty">Aucun document ouvert</p>';
     return;
   }
 
   const highlights = await listHighlights(state.currentDocumentId);
   if (!highlights.length) {
     dom.sidePanelBody.innerHTML =
-      '<p class="panel-empty">Rien dans le carnet pour l\'instant. Traduis un passage, puis touche « Garder » : il viendra s\'inscrire ici, avec sa traduction.</p>';
+      '<p class="panel-empty">Carnet vide</p>';
     return;
   }
 
   const toolbar = document.createElement("div");
   toolbar.className = "panel-toolbar";
   toolbar.innerHTML = `
-    <span>${highlights.length} passage${highlights.length > 1 ? "s" : ""} gardé${highlights.length > 1 ? "s" : ""}</span>
+    <span class="section-count">${highlights.length}</span>
     <span class="panel-toolbar-actions">
-      <button type="button" class="btn btn-primary btn-small" data-action="review" title="Revoir tes passages en cartes à retourner">
-        ${icon("cards")} <span>Réviser</span>
+      <button type="button" class="btn btn-primary btn-small" data-action="review" title="Réviser">
+        ${icon("cards")}<span class="visually-hidden">Réviser</span><b></b>
       </button>
-      <button type="button" class="btn btn-outline btn-small" data-action="export" title="Fichier CSV, importable dans Anki ou un tableur">
-        ${icon("download")} Exporter
+      <button type="button" class="btn btn-icon" data-action="export" aria-label="Exporter (Anki, tableur)" title="Exporter (Anki, tableur)">
+        ${icon("download")}
       </button>
     </span>
   `;
@@ -45,7 +45,7 @@ export async function renderHighlightsPanel() {
     openReview();
   });
   countDue().then(({ due }) => {
-    if (due) reviewBtn.querySelector("span").textContent = `Réviser (${due})`;
+    if (due) reviewBtn.querySelector("b").textContent = String(due);
   });
   dom.sidePanelBody.appendChild(toolbar);
 
@@ -55,9 +55,10 @@ export async function renderHighlightsPanel() {
     item.innerHTML = `
       <p class="highlight-source" lang="${escapeHtml(highlight.sourceLang)}">${escapeHtml(highlight.sourceText)}</p>
       <p class="highlight-translated" lang="${escapeHtml(highlight.targetLang)}">${escapeHtml(highlight.translatedText)}</p>
-      <textarea class="highlight-note" rows="1" placeholder="Ajouter une note…" aria-label="Note personnelle">${escapeHtml(highlight.note || "")}</textarea>
+      <textarea class="highlight-note" rows="1" ${highlight.note ? "" : "hidden"} placeholder="Note" aria-label="Note personnelle">${escapeHtml(highlight.note || "")}</textarea>
       <div class="highlight-meta">
-        <button type="button" class="highlight-page" data-action="goto">p. ${highlight.page} — y retourner</button>
+        <button type="button" class="highlight-page" data-action="goto" aria-label="Aller à la page ${highlight.page}" title="Aller à la page">p. ${highlight.page} ${icon("arrow")}</button>
+        <button type="button" class="mini-btn is-plain" data-action="note" aria-label="Note" title="Note">${icon("pencil")}</button>
         <button type="button" class="mini-btn" data-action="delete" aria-label="Retirer ce passage du carnet">${icon("trash")}</button>
       </div>
     `;
@@ -83,6 +84,13 @@ export async function renderHighlightsPanel() {
       (left[Math.min(position, left.length - 1)] || dom.sidePanelClose).focus({ preventScroll: true });
     });
     const note = item.querySelector(".highlight-note");
+    item.querySelector('[data-action="note"]').addEventListener("click", () => {
+      note.hidden = false;
+      note.focus();
+    });
+    note.addEventListener("blur", () => {
+      note.hidden = !note.value.trim();
+    });
     note.addEventListener("change", async () => {
       highlight.note = note.value.trim();
       try {
@@ -99,10 +107,9 @@ export async function renderHighlightsPanel() {
 // CSV (séparateur virgule, guillemets doublés) : s'importe tel quel dans
 // Anki (recto = original, verso = traduction) ou dans un tableur.
 function exportHighlights(highlights) {
-  const cell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
-  const rows = [["Original", "Traduction", "Note", "Page"].map(cell).join(",")];
+  const rows = [["Original", "Traduction", "Note", "Page"].map(csvCell).join(",")];
   [...highlights].reverse().forEach((h) => {
-    rows.push([h.sourceText, h.translatedText, h.note, h.page].map(cell).join(","));
+    rows.push([h.sourceText, h.translatedText, h.note, h.page].map(csvCell).join(","));
   });
   const name = (state.currentDocMeta?.title || "lectio").replace(/[^\p{L}\p{N}\-_ ]+/gu, "").trim() || "lectio";
   downloadTextFile(`${name} - carnet.csv`, `﻿${rows.join("\r\n")}`, "text/csv");

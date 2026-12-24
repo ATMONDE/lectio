@@ -1,9 +1,10 @@
 // Petites fonctions sans état, utilisées par plusieurs modules.
 
 export function escapeHtml(str) {
-  const div = document.createElement("div");
-  div.textContent = str ?? "";
-  return div.innerHTML;
+  // Guillemets compris : le résultat sert aussi dans des attributs (un nom de
+  // fichier contenant « " » ne doit pas pouvoir en ajouter un).
+  const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  return String(str ?? "").replace(/[&<>"']/g, (char) => entities[char]);
 }
 
 /**
@@ -52,6 +53,14 @@ export function debounce(fn, ms) {
     clearTimeout(timer);
     timer = setTimeout(() => fn(...args), ms);
   };
+}
+
+/** Cellule de CSV. Une valeur qui commence comme une formule de tableur est
+ *  neutralisée : un texte venu d'un PDF ne doit rien exécuter dans Excel. */
+export function csvCell(value) {
+  let text = String(value ?? "");
+  if (/^[=+\-@\t\r]/.test(text) && !/^-?\d/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
 }
 
 /** Icône du sprite défini dans index.html. */

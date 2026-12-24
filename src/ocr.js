@@ -10,6 +10,8 @@ const TESSERACT_LANG = { en: "eng", fr: "fra", es: "spa", de: "deu", it: "ita", 
 
 // Chargé à la première page scannée seulement : la plupart des documents
 // n'en ont pas besoin.
+// Plus petit module WebAssembly utilisant une instruction SIMD.
+const hasSimd = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
 let tesseractScript = null;
 function loadTesseract() {
   if (window.Tesseract) return Promise.resolve();
@@ -47,7 +49,13 @@ function getWorker(lang) {
       }
     }
     await loadTesseract();
+    // Moteur servi par Lectio (aucun code venu d'un autre site) ; seules les
+    // données de langue, qui ne s'exécutent pas, viennent de jsDelivr.
+    const local = (file) => new URL(`../vendor/tesseract/${file}`, import.meta.url).href;
     return Tesseract.createWorker(lang, 1, {
+      workerPath: local("worker.min.js"),
+      workerBlobURL: false,
+      corePath: local(hasSimd ? "tesseract-core-simd-lstm.wasm.js" : "tesseract-core-lstm.wasm.js"),
       logger: (m) => {
         if (m.status === "recognizing text" && typeof m.progress === "number") {
           progressListener?.(m.progress * 100);

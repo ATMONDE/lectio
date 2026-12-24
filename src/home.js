@@ -4,7 +4,7 @@ import { openReview, countDue } from "./review.js";
 import { dom } from "./dom.js";
 import { toast } from "./toast.js";
 import { state } from "./state.js";
-import { listDocuments } from "./db.js";
+import { listDocuments, listAllHighlights } from "./db.js";
 import { escapeHtml, icon, timeAgo } from "./utils.js";
 import { animate, spring, stagger, rise, prefersReducedMotion } from "./fx.js";
 // Dépendances circulaires volontaires (utilisées seulement dans des fonctions).
@@ -118,8 +118,17 @@ export async function renderShelf() {
   }
 
   dom.shelfSection.hidden = docs.length === 0;
-  dom.shelfCount.textContent = docs.length > 1 ? `${docs.length} documents` : "";
+  dom.shelfCount.textContent = docs.length ? String(docs.length) : "";
+  if (docs.length) document.documentElement.dataset.returning = "on";
+  else delete document.documentElement.dataset.returning;
+  try {
+    if (docs.length) localStorage.setItem("lectio:has-docs", "1");
+    else localStorage.removeItem("lectio:has-docs");
+  } catch {
+    // stockage indisponible : l'accueil de première visite s'affichera
+  }
   refreshReviewChip();
+  renderDesk(docs[0]);
 
   // Ne reconstruit (et ne ré-anime) l'étagère que si elle a changé.
   const signature = docs.map((d) => `${d.id}:${d.lastPage}:${d.cover ? 1 : 0}`).join("|");
@@ -127,6 +136,11 @@ export async function renderShelf() {
   shelfSignature = signature;
 
   dom.shelf.textContent = "";
+  const add = document.createElement("li");
+  add.className = "book book-add";
+  add.innerHTML = `<button type="button" class="book-open" aria-label="Ouvrir un PDF"><span class="book-cover">${icon("plus")}</span></button>`;
+  add.firstElementChild.addEventListener("click", () => dom.fileInput.click());
+  if (docs.length) dom.shelf.appendChild(add);
   docs.forEach((doc) => {
     const progress = doc.numPages > 1 ? ((doc.lastPage || 1) - 1) / (doc.numPages - 1) : 0;
     const item = document.createElement("li");
@@ -142,7 +156,7 @@ export async function renderShelf() {
           <span class="book-ribbon"></span>
         </span>
         <span class="book-title">${escapeHtml(doc.title)}</span>
-        <span class="book-meta">${escapeHtml(progressLabel(doc))} · ${escapeHtml(timeAgo(doc.lastOpenedAt))}</span>
+        <span class="book-meta">${escapeHtml(progressLabel(doc))}<span class="book-when"> · ${escapeHtml(timeAgo(doc.lastOpenedAt))}</span></span>
       </button>
       <button type="button" class="btn btn-icon book-delete" aria-label="Retirer ${escapeHtml(doc.title)} de la bibliothèque">
         ${icon("trash")}
@@ -157,6 +171,45 @@ export async function renderShelf() {
   if (!dom.home.hidden && docs.length) {
     animate(dom.shelf.children, { opacity: [0, 1], y: [18, 0] }, { duration: 0.45, delay: stagger(0.05) });
   }
+}
+
+// ─── Le bureau ─────────────────────────────────────────────────────────
+// Le dernier document, ouvert comme un livre : sa couverture d'un côté, où
+// l'on en est de l'autre. À côté, un mot du carnet à retourner.
+const desk = document.getElementById("desk");
+
+async function renderDesk(doc) {
+  desk.hidden = !doc;
+  if (!doc) return;
+  const page = doc.lastPage || 1;
+  const cover = typeof doc.cover === "string" && doc.cover.startsWith("data:image/");
+  desk.innerHTML = `
+    <button type="button" class="desk-book" aria-label="Reprendre ${escapeHtml(doc.title)}, page ${page} sur ${doc.numPages}">
+      <span class="desk-left">${cover ? coverHtml(doc) : `<b>${coverHtml(doc)}</b>`}</span>
+      <span class="desk-right">
+        <span class="desk-title">${escapeHtml(doc.title)}</span>
+        <span class="desk-progress"><i></i></span>
+        <span class="desk-page">${page}<small> / ${doc.numPages}</small></span>
+        <span class="desk-go">${icon("arrow")}</span>
+      </span>
+    </button>`;
+  desk.querySelector(".desk-progress i").style.width = `${Math.max(2, (page / doc.numPages) * 100)}%`;
+  desk.querySelector(".desk-book").addEventListener("click", () => openDocumentFromLibrary(doc.id));
+
+  const words = (await listAllHighlights().catch(() => [])).filter((h) => h.sourceText.length < 60);
+  if (!words.length || !desk.firstElementChild) return;
+  const word = words[Math.floor(Math.random() * words.length)];
+  desk.querySelector(".desk-card")?.remove();
+  const card = document.createElement("button");
+  card.type = "button";
+  card.className = "desk-card";
+  card.setAttribute("aria-label", `Mot du carnet : ${word.sourceText}. Retourner la carte`);
+  card.innerHTML = `<span class="desk-card-in"><span class="desk-face">${escapeHtml(word.sourceText)}${icon("cards")}</span><span class="desk-face is-back">${escapeHtml(word.translatedText)}</span></span>`;
+  card.addEventListener("click", () => {
+    const flipped = card.classList.toggle("is-flipped");
+    card.setAttribute("aria-label", flipped ? word.translatedText : word.sourceText);
+  });
+  desk.appendChild(card);
 }
 
 // ─── Le spécimen ───────────────────────────────────────────────────────
@@ -174,7 +227,7 @@ function clearSpecimen() {
 
 function startSpecimenDemo() {
   stopSpecimenDemo();
-  if (prefersReducedMotion()) return;
+  if (prefersReducedMotion() || document.documentElement.dataset.returning) return;
   demoTimer = setInterval(() => {
     if (demoPaused || document.hidden) return;
     clearSpecimen();
@@ -223,7 +276,9 @@ const reviewHomeBtn = document.getElementById("review-home-btn");
 async function refreshReviewChip() {
   const { due, total } = await countDue();
   reviewHomeBtn.hidden = total === 0;
-  document.getElementById("review-home-label").textContent = due ? `Réviser · ${due} carte${due > 1 ? "s" : ""}` : "Réviser";
+  reviewHomeBtn.title = "Réviser";
+  reviewHomeBtn.setAttribute("aria-label", due ? `Réviser, ${due} carte${due > 1 ? "s" : ""}` : "Réviser");
+  document.getElementById("review-home-label").textContent = due ? String(due) : "";
   reviewHomeBtn.classList.toggle("btn-primary", due > 0);
   reviewHomeBtn.classList.toggle("btn-outline", due === 0);
 }

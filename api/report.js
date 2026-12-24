@@ -18,6 +18,12 @@ module.exports = (req, res) => {
     res.setHeader("Allow", "POST");
     return res.end();
   }
+  // Seule l'application elle-même envoie des rapports, et ils sont petits.
+  const site = req.headers["sec-fetch-site"];
+  if ((site && site !== "same-origin") || Number(req.headers["content-length"] || 0) > 8192) {
+    res.statusCode = 403;
+    return res.end();
+  }
   let body = req.body;
   if (typeof body === "string") {
     try {

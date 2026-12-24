@@ -31,6 +31,14 @@ const switchHtml = (id, checked, label) => `
     <span></span>
   </label>`;
 
+// Une ligne de réglage : icône, nom, commande. L'explication est dans l'infobulle.
+const row = (iconName, label, control, tip = "") => `
+  <div class="settings-row" ${tip ? `title="${tip}"` : ""}>
+    ${icon(iconName)}<span class="settings-label">${label}</span>${control}
+  </div>`;
+const tile = (id, iconName, label, disabled = false, extra = "") => `
+  <button type="button" id="${id}" class="settings-tile ${extra}" ${disabled ? "disabled" : ""}>${icon(iconName)}<span>${label}</span></button>`;
+
 // Dernier arrêt forcé de l'onglet : utile pour signaler un problème.
 function incidentHtml() {
   const incident = lastIncident();
@@ -45,138 +53,68 @@ export function renderSettingsPanel() {
   dom.sidePanelBody.textContent = "";
 
   const root = document.createElement("div");
+  const THEME_ICONS = { auto: "auto", paper: "sun", sepia: "lamp", night: "moon" };
   root.innerHTML = `
-    <section class="settings-section">
-      <h3 class="settings-heading">Apparence</h3>
-      <fieldset class="segmented" id="theme-group">
+    <section class="settings-section" aria-label="Apparence">
+      <fieldset class="segmented seg-icons" id="theme-group">
         <legend class="visually-hidden">Thème</legend>
         <span class="seg-thumb" aria-hidden="true"></span>
         ${THEMES.map(
-          (t) => `<label><input type="radio" name="theme" value="${t.value}" ${
+          (t) => `<label title="${t.label}"><input type="radio" name="theme" value="${t.value}" aria-label="${t.label}" ${
             appearance.theme === t.value ? "checked" : ""
-          } /><span>${t.label}</span></label>`
+          } /><span>${icon(THEME_ICONS[t.value] || "sun")}</span></label>`
         ).join("")}
       </fieldset>
-      <div class="settings-row">
-        <div>
-          <p class="settings-label">Encre</p>
-          <p class="settings-hint" id="ink-name"></p>
-        </div>
-        <div class="ink-swatches" role="group" aria-label="Couleur de l'encre">
-          ${INKS.map(
-            (ink) => `<button type="button" class="ink-swatch" data-ink="${ink.value}"
-              aria-pressed="${appearance.ink === ink.value}" aria-label="${ink.label}" title="${ink.label}"></button>`
-          ).join("")}
-        </div>
+      <div class="ink-swatches" role="group" aria-label="Couleur de l'encre">
+        ${INKS.map(
+          (ink) => `<button type="button" class="ink-swatch" data-ink="${ink.value}"
+            aria-pressed="${appearance.ink === ink.value}" aria-label="${ink.label}" title="${ink.label}"></button>`
+        ).join("")}
       </div>
-      <p class="settings-label">Taille de la bulle de traduction</p>
-      <fieldset class="segmented" id="gloss-size-group">
+      <fieldset class="segmented seg-icons" id="gloss-size-group">
         <legend class="visually-hidden">Taille de la bulle de traduction</legend>
         <span class="seg-thumb" aria-hidden="true"></span>
         ${GLOSS_SIZES.map(
-          (size) => `<label><input type="radio" name="gloss-size" value="${size.value}" ${
+          (size) => `<label title="Bulle : ${size.label.toLowerCase()}"><input type="radio" name="gloss-size" value="${size.value}" aria-label="Bulle ${size.label.toLowerCase()}" ${
             getGlossSize() === size.value ? "checked" : ""
-          } /><span>${size.label}</span></label>`
+          } /><span class="seg-aa" data-size="${size.value}">Aa</span></label>`
         ).join("")}
       </fieldset>
-      <div class="settings-row">
-        <div>
-          <p class="settings-label">Teinter les pages du PDF</p>
-          <p class="settings-hint">En sépia et en nuit, les pages prennent la couleur du thème au lieu de rester blanches.</p>
-        </div>
-        ${switchHtml("tint-toggle", appearance.tint, "Teinter les pages du PDF")}
-      </div>
+      ${row("drop", "Pages teintées", switchHtml("tint-toggle", appearance.tint, "Pages teintées"), "Les pages du PDF prennent la couleur du thème")}
     </section>
 
-    <section class="settings-section">
-      <h3 class="settings-heading">Lecture</h3>
-      <fieldset class="segmented" id="reading-mode-group">
+    <section class="settings-section" aria-label="Lecture">
+      <fieldset class="segmented seg-icons" id="reading-mode-group">
         <legend class="visually-hidden">Mode de lecture</legend>
         <span class="seg-thumb" aria-hidden="true"></span>
-        <label><input type="radio" name="reading-mode" value="paged" ${
-          state.readingMode === "paged" ? "checked" : ""
-        } /><span>Page par page</span></label>
-        <label><input type="radio" name="reading-mode" value="scroll" ${
-          state.readingMode === "scroll" ? "checked" : ""
-        } /><span>Défilement continu</span></label>
+        <label title="Page par page"><input type="radio" name="reading-mode" value="paged" aria-label="Page par page" ${state.readingMode === "paged" ? "checked" : ""} /><span>${icon("page")}</span></label>
+        <label title="Défilement continu"><input type="radio" name="reading-mode" value="scroll" aria-label="Défilement continu" ${state.readingMode === "scroll" ? "checked" : ""} /><span>${icon("scroll")}</span></label>
       </fieldset>
-      <p class="settings-hint">Changer de mode revient au début du document ouvert.</p>
-      <div class="settings-row">
-        <div>
-          <p class="settings-label">Colonne de miniatures</p>
-          <p class="settings-hint">Toutes les pages d'un coup d'œil, même celles pas encore lues.</p>
-        </div>
-        ${switchHtml("thumbnail-rail-toggle", state.showThumbnails, "Afficher la colonne de miniatures")}
-      </div>
-    </section>
-
-    <section class="settings-section">
-      <h3 class="settings-heading">Traduction du document entier</h3>
-      <div class="settings-row">
-        <div>
-          <p class="settings-label">Fond assorti à la page</p>
-          <p class="settings-hint">La traduction reprend la couleur du papier sous le texte d'origine.</p>
-        </div>
-        ${switchHtml("overlay-auto-toggle", state.overlayAutoColor, "Fond assorti à la page")}
-      </div>
-      <div>
-        <button type="button" id="settings-export-btn" class="btn btn-outline btn-small" ${state.pdfDoc ? "" : "disabled"}>
-          ${icon("download")} Exporter le document traduit en PDF
-        </button>
-      </div>
-      <p class="settings-hint">Un fichier PDF traduit, mis en page comme l'original. Créé sur ton appareil ; compte quelques secondes par page.</p>
+      ${row("rail", "Miniatures", switchHtml("thumbnail-rail-toggle", state.showThumbnails, "Miniatures"))}
+      ${row("gloss", "Fond assorti", switchHtml("overlay-auto-toggle", state.overlayAutoColor, "Fond assorti"), "La traduction reprend la couleur du papier")}
       <div class="settings-row" id="overlay-color-row">
-        <p class="settings-label">Ou une couleur de fond fixe</p>
+        <span class="settings-label">Couleur du fond</span>
         <input type="color" id="overlay-color-input" value="${state.overlayBackgroundColor}" aria-label="Couleur de fond de la traduction" />
+      </div>
+      <div class="settings-row" title="Exigence de la lecture des scans : un mot sous ce score est souligné">
+        ${icon("scan")}
+        <input type="range" id="ocr-threshold-input" min="0" max="100" step="5" value="${state.ocrConfidenceThreshold}" aria-label="Exigence de la lecture des scans" />
+        <span class="range-value" id="ocr-threshold-value">${state.ocrConfidenceThreshold}</span>
       </div>
     </section>
 
     ${glossarySectionHtml()}
 
-    <section class="settings-section">
-      <h3 class="settings-heading">Pages scannées</h3>
-      <label class="settings-label" for="ocr-threshold-input">Exigence de la reconnaissance de texte</label>
-      <div class="settings-row">
-        <input type="range" id="ocr-threshold-input" min="0" max="100" step="5" value="${state.ocrConfidenceThreshold}" />
-        <span class="range-value" id="ocr-threshold-value">${state.ocrConfidenceThreshold}</span>
-      </div>
-      <p class="settings-hint">
-        En dessous de ce score de confiance, un mot reconnu est souligné en pointillés : double-clique dessus pour le corriger.
-        Baisse la valeur si trop de mots corrects sont soulignés.
-      </p>
-    </section>
-
-    <section class="settings-section">
-      <h3 class="settings-heading">Tes données</h3>
-      <p class="settings-hint">
-        Documents, carnet et réglages sont stockés uniquement dans ce navigateur. Rien n'est envoyé sur un serveur.
-      </p>
-      <div>
-        <button type="button" id="clear-library-btn" class="btn btn-outline btn-danger-quiet btn-small">
-          ${icon("trash")} Vider toute la bibliothèque
-        </button>
-      </div>
-    </section>
-
-    <section class="settings-section">
-      <h3 class="settings-heading">Application</h3>
-      <div class="settings-row">
-        <div>
-          <p class="settings-label">Mode économe</p>
-          <p class="settings-hint">Pages un peu moins nettes, moins de calculs en avance : pour les téléphones à court de mémoire ou les très gros PDF. Prend effet au rechargement.</p>
-        </div>
-        ${switchHtml("safe-mode-toggle", isSafeMode(), "Mode économe")}
-      </div>
+    <section class="settings-section" aria-label="Application">
+      ${row("leaf", "Mode économe", switchHtml("safe-mode-toggle", isSafeMode(), "Mode économe"), "Moins de mémoire, pages un peu moins nettes")}
       ${incidentHtml()}
-      <div>
-        <button type="button" id="settings-install-btn" class="btn btn-outline btn-small">
-          ${icon("download")} Installer Lectio sur cet appareil
-        </button>
+      <div class="settings-tiles">
+        ${tile("settings-export-btn", "download", "Exporter", !state.pdfDoc)}
+        ${tile("settings-install-btn", "plus", "Installer")}
+        ${tile("settings-shortcuts-btn", "keyboard", "Raccourcis")}
+        ${tile("settings-legal-btn", "info", "Crédits")}
+        ${tile("clear-library-btn", "trash", "Tout effacer", false, "is-danger")}
       </div>
-      <p class="settings-hint">Une icône, sa propre fenêtre, et la lecture même sans connexion.</p>
-      <button type="button" id="settings-shortcuts-btn" class="link-btn">${icon("keyboard")} Raccourcis clavier</button>
-      <button type="button" id="settings-legal-btn" class="link-btn">Mentions et crédits</button>
-      <p class="settings-credit">Conçu et développé par Mamadou Djouldé DIALLO.<br />© 2026 Mamadou Djouldé DIALLO — logiciel libre, licence AGPL 3.0.</p>
     </section>
   `;
   dom.sidePanelBody.append(...root.children);
@@ -197,9 +135,7 @@ export function renderSettingsPanel() {
 
   // Apparence
   initSegmented($("#theme-group"), (theme) => setAppearance({ theme }));
-  const inkName = $("#ink-name");
   const syncInk = (value) => {
-    inkName.textContent = INKS.find((ink) => ink.value === value)?.label || "";
     dom.sidePanelBody.querySelectorAll(".ink-swatch").forEach((swatch) => {
       swatch.setAttribute("aria-pressed", String(swatch.dataset.ink === value));
     });
@@ -268,7 +204,7 @@ export function renderSettingsPanel() {
   );
   $("#safe-mode-toggle").addEventListener("change", (event) => {
     setSafeMode(event.target.checked);
-    toast(event.target.checked ? "Mode économe activé — recharge la page pour l'appliquer." : "Mode économe désactivé — recharge la page pour l'appliquer.", {
+    toast(event.target.checked ? "Mode économe activé" : "Mode économe désactivé", {
       action: "Recharger",
       onAction: () => window.location.reload(),
       duration: 6000,

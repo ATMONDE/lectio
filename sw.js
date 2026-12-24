@@ -16,7 +16,7 @@
 // et incrémenter CACHE_VERSION. Un fichier oublié ici n'est pas disponible
 // au premier lancement hors connexion (c'était le cas de tous les modules
 // issus de la modularisation jusqu'à la v3).
-const CACHE_VERSION = "lectio-shell-v29";
+const CACHE_VERSION = "lectio-shell-v30";
 
 const APP_SHELL = [
   "./",
@@ -30,6 +30,14 @@ const APP_SHELL = [
   "./vendor/pdf.worker.min.js",
   "./vendor/tesseract.min.js",
   "./src/style.css",
+  "./src/design.css",
+  "./src/fonts.css",
+  "./vendor/fonts/dm-mono-latin-400.woff2",
+  "./vendor/fonts/dm-mono-latin-500.woff2",
+  "./vendor/fonts/karla-latin.woff2",
+  "./vendor/fonts/newsreader-italic-latin.woff2",
+  "./vendor/fonts/newsreader-latin.woff2",
+  "./src/tips.js",
   "./src/theme-boot.js",
   "./src/main.js",
   "./src/appearance.js",
@@ -79,14 +87,10 @@ const APP_SHELL = [
   "./icons/icon-maskable-512.png",
 ];
 
-// Polices (Google Fonts) : mises en cache au fil de l'eau pour que
-// l'interface garde sa typographie hors connexion.
-const FONT_ORIGINS = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"];
-
-// Moteur de traduction (2 Mo) : gardé au premier usage, et d'une version du
-// site à l'autre. À renommer si le fichier change.
+// Moteurs (traduction 2 Mo, lecture des scans 4 Mo) : gardés au premier
+// usage, et d'une version du site à l'autre. À renommer si un fichier change.
 const ENGINE_CACHE = "lectio-engine-v1";
-const isEngine = (url) => url.pathname.endsWith("/bergamot-translator-worker.wasm");
+const isEngine = (url) => url.pathname.endsWith("/bergamot-translator-worker.wasm") || url.pathname.includes("/vendor/tesseract/");
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -124,23 +128,22 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   const isSameOrigin = url.origin === self.location.origin;
-  const isFont = FONT_ORIGINS.includes(url.origin);
 
   // Tout le reste (modèles de traduction, données OCR…) part directement
   // au réseau / à son propre cache.
-  if (!isSameOrigin && !isFont) return;
+  if (!isSameOrigin) return;
   // Modèles de traduction (servis via /models/) : gros fichiers gérés par
   // leur propre cache dans translate.js — surtout pas en double ici.
-  if (isSameOrigin && url.pathname.startsWith("/models/")) return;
+  if (url.pathname.startsWith("/models/")) return;
 
-  if (isSameOrigin && url.pathname.startsWith("/api/")) return;
+  if (url.pathname.startsWith("/api/")) return;
 
   // Fichiers du site : le cache d'abord (l'application s'ouvre sans attendre
   // le réseau). Ils forment un tout, installé ensemble sous CACHE_VERSION :
   // une nouvelle version arrive par une nouvelle CACHE_VERSION et le bandeau
   // « Recharger ». La mise en ligne la rend unique à chaque publication.
-  if (isSameOrigin && isEngine(url)) event.respondWith(cacheFirst(request, ENGINE_CACHE));
-  else event.respondWith(isSameOrigin ? shellFirst(request) : cacheFirst(request, CACHE_VERSION));
+  if (isEngine(url)) event.respondWith(cacheFirst(request, ENGINE_CACHE));
+  else event.respondWith(shellFirst(request));
 });
 
 async function shellFirst(request) {
@@ -159,8 +162,6 @@ async function cacheFirst(request, cacheName) {
   if (cached) return cached;
 
   const response = await fetch(request);
-  // "opaque" : réponse d'un autre domaine sans CORS (feuille de style des
-  // polices) — utilisable telle quelle, donc on la garde aussi.
-  if (response && (response.ok || response.type === "opaque")) cache.put(request, response.clone());
+  if (response.ok) cache.put(request, response.clone());
   return response;
 }

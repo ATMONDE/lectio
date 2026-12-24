@@ -341,6 +341,19 @@ Mesures (téléphone émulé, processeur ralenti 4 fois, PDF de 200 pages) :
 
 `CACHE_VERSION` : `lectio-shell-v29`.
 
+## Refonte de l'interface et sécurité — le 24/12/2026
+
+**Interface** : voir `docs/design.md`. Accueil en deux états (`data-returning` sur `<html>`, posé avant l'affichage par `theme-boot.js`) ; icônes et infobulles à la place des textes ; marge vivante ; réglages redessinés.
+
+**Liseuse** : toucher un mot de l'original ouvre la bulle (`touchWord`). La bulle et les messages sont déplacés dans la fenêtre modale tant qu'elle est ouverte. Échap ferme d'abord la bulle.
+
+**Sécurité**
+- Plus aucun code venu d'un autre site : moteur de Tesseract dans `vendor/tesseract/` (identique au paquet npm 7.0.0), polices dans `vendor/fonts/`. CSP réduite à `script-src 'self' 'wasm-unsafe-eval'`, `worker-src 'self'`, `style-src 'self'`, `font-src 'self'`. Seul tiers restant : les données de langue de Tesseract (jsDelivr, non exécutables).
+- `escapeHtml` échappe aussi les guillemets (un nom de fichier pouvait ajouter un attribut) ; `csvCell` neutralise les formules de tableur dans les exports ; `/api/report` refuse les autres sites et les corps de plus de 8 Ko.
+- Vérifié sous la CSP réelle dans Chromium et WebKit : aucune violation.
+
+`CACHE_VERSION` : `lectio-shell-v30`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

@@ -14,6 +14,7 @@ import "./thumbnails.js";
 import "./view-controls.js";
 import "./side-panel.js";
 import "./kept-marks.js";
+import "./tips.js";
 import "./liseuse.js";
 import "./library-panel.js";
 import "./highlights-panel.js";

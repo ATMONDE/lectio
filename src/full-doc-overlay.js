@@ -189,7 +189,7 @@ function offerDownload() {
   const key = state.currentDocumentId || state.pdfDoc;
   if (offered.has(key)) return;
   offered.add(key);
-  toast("Traduit ! Appui long sur un paragraphe pour revoir l'original.", {
+  toast("Appui long : voir l'original", {
     action: "Télécharger",
     onAction: () => dom.exportBtn.click(),
     duration: 7000,

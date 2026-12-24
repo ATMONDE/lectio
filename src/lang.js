@@ -64,7 +64,7 @@ export function syncLangUi() {
   if (same) {
     dom.engineState.textContent = "Choisis deux langues différentes pour traduire.";
   } else if (ready) {
-    dom.engineState.innerHTML = "<strong>Traducteur prêt.</strong> Il fonctionne aussi hors connexion.";
+    dom.engineState.innerHTML = "<strong>Traducteur prêt</strong>";
   } else if (loading) {
     dom.engineState.textContent = "Téléchargement en cours…";
   } else {
@@ -153,7 +153,7 @@ dom.loadEngineBtn.addEventListener("click", async () => {
   setEngineStatus(0, source, target);
   try {
     await loadEngine(source, target, (progress) => setEngineStatus(progress, source, target));
-    const shown = showStatusBar("Traducteur prêt — il reste disponible hors connexion.", 100);
+    const shown = showStatusBar("Traducteur prêt", 100);
     setTimeout(() => hideStatusBar(shown), 2200);
   } catch (err) {
     console.error("Échec du chargement du moteur de traduction :", err);

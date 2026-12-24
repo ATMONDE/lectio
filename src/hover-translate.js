@@ -106,6 +106,7 @@ function translateSpan(span) {
   triggerTranslation(getTextForMode(span), span, state.currentMode, context, keptMessage(span, context));
 }
 
+export const KEPT_WORD = "Formule, code ou adresse : gardé tel quel, Lectio ne le traduit pas.";
 const KEPT_MESSAGES = {
   formule: "Formule mathématique : elle se lit telle quelle, Lectio ne la traduit pas.",
   code: "Code informatique : il reste tel quel, Lectio ne le traduit pas.",
@@ -118,7 +119,7 @@ const KEPT_MESSAGES = {
 function keptMessage(span, context) {
   if (state.currentMode === "word") {
     const word = span.textContent || span.dataset.word;
-    return isProtectedWord(word, context?.sentence) ? "Formule, code ou adresse : gardé tel quel, Lectio ne le traduit pas." : null;
+    return isProtectedWord(word, context?.sentence) ? KEPT_WORD : null;
   }
   const paragraph = span.parentElement?._model?.[Number(span.dataset.p)];
   const reason = paragraph && keepReason(paragraph);
@@ -211,7 +212,7 @@ export function hideSelectionButton() {
 document.addEventListener("click", (event) => {
   if (dom.bubble.hidden) return;
   const target = event.target;
-  if (dom.bubble.contains(target) || target.classList?.contains("text-block") || dom.selectionButton.contains(target)) {
+  if (dom.bubble.contains(target) || target.classList?.contains("text-block") || target.closest?.("dialog:not(#liseuse), .lis-original") || dom.selectionButton.contains(target)) {
     return;
   }
   hideBubble();
@@ -294,7 +295,9 @@ function revealAnchorAboveSheet() {
     const sheetTop = dom.bubble.getBoundingClientRect().top;
     const rect = anchor.getBoundingClientRect();
     const hidden = rect.bottom - (sheetTop - 14);
-    if (hidden > 0) window.scrollBy({ top: hidden + 10, behavior: scrollMode() });
+    // Dans la liseuse, c'est son propre cadre qui défile.
+    const frame = dom.bubble.closest("dialog")?.querySelector(".lis-body") || window;
+    if (hidden > 0) frame.scrollBy({ top: hidden + 10, behavior: scrollMode() });
   });
 }
 
@@ -345,7 +348,7 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
   state.lastTranslation = null;
   window.speechSynthesis?.cancel();
 
-  const metaBase = `${LANGUAGES[sourceLang].label} → ${LANGUAGES[targetLang].label} · ${MODE_LABELS[mode]}`;
+  const metaBase = `${sourceLang} → ${targetLang}`;
   dom.bubbleMeta.textContent = metaBase;
   dom.bubbleContext.hidden = true;
   dom.bubbleSource.textContent = text;
@@ -394,7 +397,7 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
           positionBubble();
         }
       });
-      const shown = showStatusBar("Traducteur prêt — il reste disponible hors connexion.", 100);
+      const shown = showStatusBar("Traducteur prêt", 100);
       setTimeout(() => hideStatusBar(shown), 2200);
       if (isCurrent()) setBubbleLoading("Traduction");
       limit.resume();
@@ -419,7 +422,7 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
       translated = result.translation;
       if (result.sentenceTranslation) {
         showContext(result.sentenceTranslation, result.range, targetLang);
-        dom.bubbleMeta.textContent = `${metaBase} · ${result.inContext ? "dans sa phrase" : "sens courant"}`;
+        dom.bubbleMeta.textContent = `${metaBase}${result.inContext ? "" : " · sens courant"}`;
       }
     } else {
       translated = await limit.race(

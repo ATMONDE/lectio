@@ -46,7 +46,7 @@ export async function renderLibraryPanel() {
 
   if (!docs.length) {
     dom.sidePanelBody.innerHTML =
-      '<p class="panel-empty">Ton étagère est vide. Chaque PDF que tu ouvres vient s\'y ranger tout seul, avec ta page en cours.</p>';
+      '<p class="panel-empty">Étagère vide</p>';
     return;
   }
 

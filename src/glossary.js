@@ -10,6 +10,7 @@
 // (pour le partager avec une classe ou une équipe).
 
 import { getSetting, saveSetting } from "./db.js";
+import { csvCell } from "./utils.js";
 
 const KEY = "glossary";
 let entries = []; // { id, from, to, src, tgt }
@@ -129,11 +130,6 @@ export function glossaryMatches(text, from, to) {
 
 // ─── CSV (partage) ─────────────────────────────────────────────────────
 // Colonnes : langue source, langue cible, terme, traduction.
-
-function csvCell(value) {
-  const text = String(value ?? "");
-  return /[",;\n]/u.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
 
 export function glossaryCsv() {
   const rows = [["source", "cible", "terme", "traduction"], ...entries.map((e) => [e.from, e.to, e.src, e.tgt])];

@@ -2626,6 +2626,9 @@ body[data-view="home"] .toasts {
   background: var(--accent-wash);
   box-shadow: 0 0 0 8px var(--accent-wash);
 }
+::highlight(lis-word) {
+  background: var(--lit);
+}
 .lis-chip {
   display: inline-block;
   max-width: 100%;

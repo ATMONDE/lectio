@@ -4,6 +4,7 @@
 // après un zoom, un rechargement ou une nouvelle lecture d'une page scannée.
 import { state } from "./state.js";
 import { listHighlights } from "./db.js";
+import { scrollMode } from "./fx.js";
 
 const words = (text) => (text || "").split(/\s+/u).filter(Boolean);
 let cache = { documentId: null, list: [] };
@@ -18,6 +19,8 @@ async function highlightsOfDocument() {
 
 function markLayer(layer, highlights) {
   layer.querySelectorAll(".text-block.is-kept").forEach((span) => span.classList.remove("is-kept", "is-kept-end"));
+  const notes = [];
+  layer.parentElement?.querySelector(".margin-notes")?.remove();
   const pageNum = Number(layer.closest(".page-wrapper")?.dataset.pageNum);
   const wanted = highlights.filter((h) => !h.page || h.page === pageNum);
   if (!wanted.length) return;
@@ -39,9 +42,13 @@ function markLayer(layer, highlights) {
     if (target.length === 1) {
       // Un mot gardé : souligné partout où il apparaît sur la page.
       const word = core(target[0]);
+      let first = null;
       spans.forEach((span) => {
-        if (word && core(span.textContent) === word) span.classList.add("is-kept", "is-kept-end");
+        if (!word || core(span.textContent) !== word) return;
+        span.classList.add("is-kept", "is-kept-end");
+        first ||= span;
       });
+      if (first) notes.push({ span: first, highlight });
       continue;
     }
     const needle = flat(highlight.sourceText);
@@ -57,7 +64,45 @@ function markLayer(layer, highlights) {
       }
     });
     last?.classList.add("is-kept-end");
+    if (last) notes.push({ span: spans.find((span, i) => (starts[i + 1] ?? joined.length) > at), highlight });
   }
+  writeMargin(layer, notes);
+}
+
+// ─── La marge vivante ──────────────────────────────────────────────────
+// Sur un écran large, la traduction des passages gardés s'écrit dans la
+// marge de la page, à leur hauteur — comme les gloses d'un livre annoté.
+// (Affichée ou non par la feuille de style, selon la place.)
+function writeMargin(layer, notes) {
+  if (!notes.length) return;
+  const margin = document.createElement("div");
+  margin.className = "margin-notes";
+  let free = 0;
+  notes
+    .map(({ span, highlight }) => ({ span, highlight, top: span.offsetTop }))
+    .sort((a, b) => a.top - b.top)
+    .forEach(({ span, highlight, top }) => {
+      const note = document.createElement("button");
+      note.type = "button";
+      note.className = "margin-note";
+      note.lang = highlight.targetLang || "";
+      note.textContent = highlight.translatedText;
+      note.setAttribute("aria-label", `${highlight.sourceText} : ${highlight.translatedText}`);
+      free = Math.max(free, top - 3);
+      note.style.top = `${free}px`;
+      free += 14 + 20 * Math.min(3, Math.ceil(highlight.translatedText.length / 24));
+      const light = (on) => span.classList.toggle("is-lit", on);
+      note.addEventListener("pointerenter", () => light(true));
+      note.addEventListener("pointerleave", () => light(false));
+      note.addEventListener("focus", () => light(true));
+      note.addEventListener("blur", () => light(false));
+      note.addEventListener("click", (event) => {
+        event.stopPropagation();
+        span.scrollIntoView({ block: "center", behavior: scrollMode() });
+      });
+      margin.appendChild(note);
+    });
+  layer.after(margin);
 }
 
 async function markAll() {

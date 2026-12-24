@@ -21,13 +21,10 @@
      clair→sombre). Script classique, synchrone, volontairement minuscule. -->
 <script src="src/theme-boot.js"></script>
 
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link
-  href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400;1,6..72,500;1,6..72,700&family=Karla:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap"
-  rel="stylesheet"
-/>
+<link rel="preload" href="vendor/fonts/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="src/fonts.css" />
 <link rel="stylesheet" href="src/style.css" />
+<link rel="stylesheet" href="src/design.css" />
 </head>
 <body data-view="home">
   <!-- Jeu d'icônes maison (trait 1.6, bouts ronds) — un seul sprite, aucune
@@ -59,6 +56,25 @@
     <symbol id="i-cards" viewBox="0 0 24 24"><rect x="7" y="7" width="13" height="13" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/><path d="M11 13.5h5M11 16.5h3"/></symbol>
     <symbol id="i-liseuse" viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.6 3.5 5v13c3.5-.4 6.5 0 8.5 1.5 2-1.5 5-1.9 8.5-1.5V5C17 4.6 14 5 12 6.5Z"/><path d="M12 6.5v13"/></symbol>
     <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8 10h8M8 14h5"/></symbol>
+    <symbol id="i-offline" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.6-7.95A6 6 0 0 1 9 6.4M12.5 5.200A6 6 0 0 1 18 10.500a3.8 3.8 0 0 1 1.8 6.5"/><path d="m4 4 16 16"/></symbol>
+    <symbol id="i-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 4.5v15a7.5 7.5 0 0 0 0-15Z" fill="currentColor"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.7"/><path d="M12 4v1.500M12 18.500V20M4 12h1.500M18.5 12H20M6.3 6.300l1.1 1.100M16.6 16.600l1.1 1.100M17.7 6.300l-1.1 1.100M7.4 16.600l-1.1 1.1"/></symbol>
+    <symbol id="i-lamp" viewBox="0 0 24 24"><path d="M8 4h8l3 8H5Z"/><path d="M12 12v7M8.5 19.500h7"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.200A8 8 0 0 1 9.8 4.500a8 8 0 1 0 9.7 9.700Z"/></symbol>
+    <symbol id="i-mot" viewBox="0 0 24 24"><path d="M5 15 8 7l3 8M6.1 12.300h3.800M14 15V7.500M14 12.500a2.5 2.5 0 1 0 0-.1"/><path d="M4 19h15" stroke-width="2"/></symbol>
+    <symbol id="i-phrase" viewBox="0 0 24 24"><path d="M4 7h16M4 12h9" opacity=".45"/><path d="M4 17h12" stroke-width="2.2"/><circle cx="19" cy="17" r=".9" fill="currentColor"/></symbol>
+    <symbol id="i-para" viewBox="0 0 24 24"><path d="M4 6.500h16M4 11h16M4 15.500h16M4 20h9"/></symbol>
+    <symbol id="i-select" viewBox="0 0 24 24"><path d="M9 5h6M9 19h6M12 5v14"/><path d="M4 9v6M20 9v6" opacity=".5"/></symbol>
+    <symbol id="i-page" viewBox="0 0 24 24"><path d="M7 4h7l4 4v12H7Z"/><path d="M14 4v4h4"/></symbol>
+    <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 4c3.5 4 5.5 6.7 5.5 9.500a5.5 5.5 0 0 1-11 0C6.5 10.7 8.5 8 12 4Z"/></symbol>
+    <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M5 19c0-9 5-13 14-14 0 9-4 14-11 14-1 0-2-.3-3-1"/><path d="M5 20c2-5 5-8 9-10"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="m5 19 1-4L16 5l3 3L9 18Z"/><path d="m14 7 3 3"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.500M5 19.500h14"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m9 8-4 4 4 4M15 8l4 4-4 4"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M3 12c2.5-4 5.5-6 9-6s6.5 2 9 6c-2.5 4-5.5 6-9 6s-6.5-2-9-6Z"/><circle cx="12" cy="12" r="2.5"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
   </svg>
 
@@ -89,22 +105,22 @@
       </button>
 
       <button id="translate-doc-btn" class="btn btn-quiet reader-only" type="button" aria-pressed="false" disabled
-              title="Recouvrir chaque paragraphe de sa traduction (T)">
+              title="Tout traduire (T)">
         <svg class="icon" aria-hidden="true"><use href="#i-gloss" /></svg>
         <span class="btn-label">Tout traduire</span>
       </button>
 
-      <button id="liseuse-btn" class="btn btn-icon reader-only" type="button" data-open-liseuse aria-label="Liseuse : le texte recomposé, confortable" title="Liseuse (L)">
+      <button id="liseuse-btn" class="btn btn-icon reader-only" type="button" data-open-liseuse aria-label="Liseuse" title="Liseuse (L)">
         <svg class="icon" aria-hidden="true"><use href="#i-liseuse" /></svg>
       </button>
 
-      <button id="export-btn" class="btn btn-icon reader-only" type="button" aria-label="Exporter le document traduit en PDF" title="Exporter le document traduit en PDF">
+      <button id="export-btn" class="btn btn-icon reader-only" type="button" aria-label="Télécharger la traduction" title="Télécharger la traduction">
         <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
       </button>
 
       <span class="topbar-sep reader-only" aria-hidden="true"></span>
 
-      <button id="search-btn" class="btn btn-icon reader-only" type="button" aria-label="Rechercher dans le document" title="Rechercher (Ctrl+F)">
+      <button id="search-btn" class="btn btn-icon reader-only" type="button" aria-label="Rechercher dans le document" title="Rechercher (/)">
         <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
       </button>
       <button id="highlights-btn" class="btn btn-icon reader-only" type="button" aria-label="Carnet de gloses" title="Carnet (C)">
@@ -147,10 +163,6 @@
     </div>
   </div>
 
-  <button id="liseuse-fab" class="lis-fab reader-only" type="button" data-open-liseuse>
-    <svg class="icon" aria-hidden="true"><use href="#i-liseuse" /></svg><span>Liseuse</span>
-  </button>
-
   <!-- Annonces pour les lecteurs d'écran : une phrase à la fois, sans les pourcentages -->
   <p id="announcer" class="visually-hidden" role="status" aria-live="polite"></p>
 
@@ -159,23 +171,19 @@
     <section id="home" class="home" aria-labelledby="home-title">
       <div class="home-hero">
         <div class="home-copy">
-          <p class="kicker" data-rise>Lecteur de PDF <span aria-hidden="true">·</span> traduction au fil du texte</p>
           <h1 id="home-title" class="home-title" data-rise>
             Lis dans <em>leur</em> langue.<br />
             Comprends dans <em class="rubric">la tienne</em>.
           </h1>
-          <p class="home-lede" data-rise>
-            Ouvre un PDF, pose le curseur sur un mot, une phrase ou un paragraphe&nbsp;: sa traduction
-            vient s'écrire juste à côté, comme une note dans la marge. Tout se passe sur ton
-            appareil — rien n'est envoyé nulle part.
-          </p>
           <div class="home-cta" data-rise>
             <button id="home-open-btn" class="btn btn-primary btn-large" type="button">
               <svg class="icon" aria-hidden="true"><use href="#i-open" /></svg>
               Ouvrir un PDF
             </button>
-            <p class="home-cta-hint">ou dépose-le n'importe où sur cette page</p>
-            <button id="sample-btn" class="link-btn home-sample" type="button">ou essaie avec un exemple (Bacon, en anglais)</button>
+            <button id="sample-btn" class="btn btn-large btn-ghost" type="button" title="Un essai de Francis Bacon, en anglais">
+              <svg class="icon" aria-hidden="true"><use href="#i-eye" /></svg>
+              Essayer
+            </button>
           </div>
         </div>
 
@@ -207,13 +215,15 @@
             </p>
             <figcaption class="specimen-source">Francis Bacon, <cite>Of Studies</cite>, 1625</figcaption>
           </div>
-          <p class="specimen-hint"><span class="specimen-hint-arrow" aria-hidden="true">↖</span> Essaie&nbsp;: survole un mot.</p>
         </figure>
       </div>
 
+      <!-- Le bureau : le document en cours, ouvert, et un mot du carnet -->
+      <section id="desk" class="desk" aria-label="Reprendre" hidden></section>
+
       <section id="shelf-section" class="shelf-section" aria-labelledby="shelf-title" hidden>
         <header class="section-head">
-          <h2 id="shelf-title" class="section-title">Ton étagère</h2>
+          <h2 id="shelf-title" class="section-title">Étagère</h2>
           <span id="shelf-count" class="section-count"></span>
           <button id="review-home-btn" class="btn btn-outline btn-small review-chip" type="button" hidden>
             <svg class="icon" aria-hidden="true"><use href="#i-cards" /></svg><span id="review-home-label">Réviser</span>
@@ -222,40 +232,23 @@
         <ul id="shelf" class="shelf"></ul>
       </section>
 
-      <section class="principles" aria-label="Ce qui rend Lectio différent">
-        <article class="principle">
-          <span class="principle-num" aria-hidden="true">i.</span>
-          <h3>Rien ne quitte ton appareil.</h3>
-          <p>Le traducteur tourne dans ton navigateur. Pas de compte, pas de serveur, pas de clé — et c'est gratuit, pour de bon.</p>
-        </article>
-        <article class="principle">
-          <span class="principle-num" aria-hidden="true">ii.</span>
-          <h3>Les pages scannées aussi.</h3>
-          <p>Pas de texte dans le PDF&nbsp;? Lectio le reconnaît lui-même et te laisse corriger d'un double-clic les mots douteux.</p>
-        </article>
-        <article class="principle">
-          <span class="principle-num" aria-hidden="true">iii.</span>
-          <h3>Même sans réseau.</h3>
-          <p>Installe l'application&nbsp;: tes documents, ton carnet et tes traducteurs restent disponibles hors connexion.</p>
-        </article>
-      </section>
+      <ul class="promises">
+        <li><svg class="icon" aria-hidden="true"><use href="#i-lock" /></svg>Privé</li>
+        <li><svg class="icon" aria-hidden="true"><use href="#i-scan" /></svg>Scans</li>
+        <li><svg class="icon" aria-hidden="true"><use href="#i-offline" /></svg>Hors ligne</li>
+      </ul>
 
       <footer class="home-foot">
-        <div class="home-foot-links">
-          <button id="install-link" class="link-btn" type="button">
-            <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg> Installer l'application
-          </button>
-          <button id="shortcuts-btn" class="link-btn" type="button">
-            <svg class="icon" aria-hidden="true"><use href="#i-keyboard" /></svg> Raccourcis clavier
-          </button>
-          <button id="legal-btn" class="link-btn" type="button">Mentions et crédits</button>
-        </div>
         <p class="home-foot-credit">
-          Conçu et développé par <strong>Mamadou Djouldé DIALLO</strong><br />
-          © 2026 Mamadou Djouldé DIALLO — logiciel libre sous licence
-          <a href="https://github.com/ATMONDE/lectio/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">AGPL&nbsp;3.0</a> ·
-          <a href="https://github.com/ATMONDE/lectio" target="_blank" rel="noopener noreferrer">code source</a>
+          © 2026 <strong>Mamadou Djouldé DIALLO</strong> ·
+          <a href="https://github.com/ATMONDE/lectio/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">AGPL&nbsp;3.0</a>
         </p>
+        <div class="home-foot-links">
+          <button id="install-link" class="btn btn-icon" type="button" aria-label="Installer l'application" title="Installer l'application"><svg class="icon" aria-hidden="true"><use href="#i-download" /></svg></button>
+          <button id="shortcuts-btn" class="btn btn-icon" type="button" aria-label="Raccourcis clavier" title="Raccourcis clavier (?)"><svg class="icon" aria-hidden="true"><use href="#i-keyboard" /></svg></button>
+          <button id="legal-btn" class="btn btn-icon" type="button" aria-label="Mentions et crédits" title="Mentions et crédits"><svg class="icon" aria-hidden="true"><use href="#i-info" /></svg></button>
+          <a class="btn btn-icon" href="https://github.com/ATMONDE/lectio" target="_blank" rel="noopener noreferrer" aria-label="Code source" title="Code source"><svg class="icon" aria-hidden="true"><use href="#i-code" /></svg></a>
+        </div>
       </footer>
     </section>
 
@@ -286,11 +279,15 @@
     <fieldset id="hover-mode" class="segmented dock-modes">
       <legend class="visually-hidden">Ce que je veux traduire</legend>
       <span class="seg-thumb" aria-hidden="true"></span>
-      <label><input type="radio" name="hover-mode" value="word" checked /><span>Mot</span></label>
-      <label><input type="radio" name="hover-mode" value="sentence" aria-label="Phrase" /><span><span class="seg-long seg-mid">Phrase</span><span class="seg-short seg-mid-short" aria-hidden="true">Phr.</span></span></label>
-      <label><input type="radio" name="hover-mode" value="paragraph" aria-label="Paragraphe" /><span><span class="seg-long">Paragraphe</span><span class="seg-short" aria-hidden="true">¶</span></span></label>
-      <label><input type="radio" name="hover-mode" value="selection" aria-label="Sélection" /><span><span class="seg-long">Sélection</span><span class="seg-short" aria-hidden="true">Sél.</span></span></label>
+      <label title="Mot (1)"><input type="radio" name="hover-mode" value="word" checked aria-label="Mot" /><span><svg class="icon" aria-hidden="true"><use href="#i-mot" /></svg></span></label>
+      <label title="Phrase (2)"><input type="radio" name="hover-mode" value="sentence" aria-label="Phrase" /><span><svg class="icon" aria-hidden="true"><use href="#i-phrase" /></svg></span></label>
+      <label title="Paragraphe (3)"><input type="radio" name="hover-mode" value="paragraph" aria-label="Paragraphe" /><span><svg class="icon" aria-hidden="true"><use href="#i-para" /></svg></span></label>
+      <label title="Sélection libre (4)"><input type="radio" name="hover-mode" value="selection" aria-label="Sélection libre" /><span><svg class="icon" aria-hidden="true"><use href="#i-select" /></svg></span></label>
     </fieldset>
+
+    <button id="liseuse-fab" class="btn btn-icon dock-liseuse" type="button" data-open-liseuse aria-label="Liseuse" title="Liseuse (L)">
+      <svg class="icon" aria-hidden="true"><use href="#i-liseuse" /></svg>
+    </button>
 
     <div class="dock-group dock-zoom">
       <button id="zoom-out-btn" class="btn btn-icon" type="button" aria-label="Réduire" title="Réduire (−)">
@@ -304,7 +301,7 @@
 
     <div class="dock-group dock-view">
       <button id="scroll-mode-toggle-btn" class="btn btn-icon" type="button" aria-pressed="false"
-              aria-label="Défilement continu" title="Défilement continu / page par page">
+              aria-label="Défilement continu" title="Défilement continu">
         <svg class="icon" aria-hidden="true"><use href="#i-scroll" /></svg>
       </button>
       <button id="thumbnails-toggle-btn" class="btn btn-icon" type="button" aria-pressed="false"
@@ -413,12 +410,12 @@
         <label class="choice">
           <input type="radio" name="export-layout" value="translated" checked />
           <span class="choice-art choice-art-single" aria-hidden="true"><i></i></span>
-          <span class="choice-text"><strong>Traduction seule</strong><small>Le document dans ta langue, mis en page comme l'original.</small></span>
+          <span class="choice-text"><strong>Traduction</strong></span>
         </label>
         <label class="choice">
           <input type="radio" name="export-layout" value="bilingual" />
           <span class="choice-art choice-art-pair" aria-hidden="true"><i></i><i></i></span>
-          <span class="choice-text"><strong>Bilingue</strong><small>Chaque page d'origine suivie de sa traduction : pour comparer, apprendre, vérifier.</small></span>
+          <span class="choice-text"><strong>Bilingue</strong></span>
         </label>
       </fieldset>
       <fieldset class="choice-list" id="export-pages">
@@ -435,8 +432,7 @@
             <input id="export-to" type="number" inputmode="numeric" min="1" value="1" aria-label="Dernière page" /></span>
         </label>
       </fieldset>
-      <p class="export-note">Tout se fait sur ton appareil : le document n'est envoyé nulle part.
-        <button type="button" id="export-terms-btn" class="link-btn">Vérifier d'abord les termes clés</button></p>
+      <button type="button" id="export-terms-btn" class="btn btn-ghost export-terms"><svg class="icon" aria-hidden="true"><use href="#i-lexicon" /></svg> Termes clés</button>
       <div class="dialog-actions">
         <button class="btn btn-outline" value="cancel" type="submit">Annuler</button>
         <button id="export-go" class="btn btn-primary" value="go" type="submit">Créer le PDF</button>
@@ -492,7 +488,6 @@
         <button class="btn btn-outline review-main-btn" type="button" data-answer="again">À revoir</button>
         <button class="btn btn-primary review-main-btn" type="button" data-answer="good">Je savais</button>
       </div>
-      <p class="review-hint">Essaie de traduire dans ta tête, puis retourne la carte. Ce que tu sais revient de plus en plus tard.</p>
     </div>
     <div id="review-done" class="review-done" hidden>
       <div class="export-ready-mark" aria-hidden="true"><svg class="icon"><use href="#i-check" /></svg></div>
@@ -507,11 +502,10 @@
   <!-- Termes clés : le vocabulaire du document et sa traduction, à vérifier -->
   <dialog id="terms-dialog" class="dialog terms-dialog" aria-labelledby="terms-title">
     <header class="review-head">
-      <h2 id="terms-title">Termes clés du document</h2>
+      <h2 id="terms-title">Termes clés</h2>
       <form method="dialog"><button class="btn btn-icon" type="submit" aria-label="Fermer"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg></button></form>
     </header>
     <p id="terms-summary" class="terms-summary"></p>
-    <p class="export-note">Le vocabulaire qui revient le plus, et comment Lectio le traduit. Corrige ce qui ne convient pas à ton domaine : ta correction s'appliquera partout dans le document.</p>
     <p id="terms-status" class="terms-status" role="status"></p>
     <ul id="terms-list" class="terms-list"></ul>
   </dialog>
@@ -522,13 +516,12 @@
       <p id="glossary-pair"></p>
       <label class="field glossary-field">
         <span class="field-label" id="glossary-src-label">Terme</span>
-        <input id="glossary-src" class="text-input" type="text" maxlength="80" autocomplete="off" spellcheck="false" />
+        <input id="glossary-src" placeholder="skin depth" class="text-input" type="text" maxlength="80" autocomplete="off" spellcheck="false" />
       </label>
       <label class="field glossary-field">
         <span class="field-label" id="glossary-tgt-label">Toujours traduire par</span>
-        <input id="glossary-tgt" class="text-input" type="text" maxlength="120" autocomplete="off" />
+        <input id="glossary-tgt" placeholder="l'épaisseur de peau" class="text-input" type="text" maxlength="120" autocomplete="off" />
       </label>
-      <p class="export-note">S'applique partout : la bulle, « Tout traduire » et l'export PDF. Astuce : écris l'article (« la chambre », « le savoir-faire ») pour que la phrase s'accorde avec le genre du mot.</p>
       <div class="dialog-actions">
         <button class="btn btn-outline" value="cancel" type="submit" formnovalidate>Annuler</button>
         <button class="btn btn-primary" value="save" type="submit">Enregistrer</button>
@@ -572,7 +565,7 @@
         <h3>Tes données</h3>
         <p>Lectio n'a ni compte ni serveur de traduction. Tes documents, ton carnet et tes réglages restent dans ce navigateur, sur ton appareil. Aucun cookie publicitaire, aucun suivi.</p>
         <p>Si Lectio doit s'arrêter faute de mémoire, il te propose d'envoyer un rapport technique au développeur : l'étape en cours, les dernières étapes et le modèle d'appareil — jamais le contenu de tes documents. Rien n'est envoyé sans ton clic.</p>
-        <p>Le site est hébergé par Vercel. Au premier usage, ton navigateur télécharge les modèles de traduction (via Lectio, depuis le stockage public du projet Bergamot chez Google Cloud), le moteur de lecture des scans depuis jsDelivr, et les polices depuis Google Fonts : ces services reçoivent alors ton adresse IP, comme pour n'importe quel site.</p>
+        <p>Le site est hébergé par Vercel. Au premier usage, ton navigateur télécharge les modèles de traduction (via Lectio, depuis le stockage public du projet Bergamot chez Google Cloud) et, pour un document scanné, les données de langue du lecteur de scans (jsDelivr).</p>
 
         <h3>Composants libres utilisés</h3>
         <ul>

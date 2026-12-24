@@ -69,19 +69,22 @@ export function glossarySectionHtml() {
     )
     .join("");
   const pairLabel = from === to ? "" : `${LANGUAGES[from].label} → ${LANGUAGES[to].label}`;
+  const tool = (id, name, label, disabled) =>
+    `<button type="button" id="${id}" class="btn btn-icon" aria-label="${label}" title="${label}" ${disabled ? "disabled" : ""}>${icon(name)}</button>`;
   return `
     <section class="settings-section" id="glossary-section">
-      <h3 class="settings-heading">Glossaire</h3>
-      <p class="settings-hint">Fixe la traduction d'un terme de ton domaine (« skin depth » → « épaisseur de peau »). Elle s'applique partout : bulle, « Tout traduire », export PDF.</p>
-      ${pairLabel ? `<p class="settings-label">${pairLabel} · ${list.length} terme${list.length > 1 ? "s" : ""}</p>` : ""}
-      ${items ? `<ul class="glossary-list">${items}</ul>` : `<p class="settings-hint glossary-empty">Aucun terme pour cette paire. Astuce : dans la bulle, le bouton « Glossaire » fixe la traduction affichée en un geste.</p>`}
-      <div class="glossary-actions">
-        <button type="button" id="glossary-terms-btn" class="btn btn-primary btn-small" ${state.pdfDoc && from !== to ? "" : "disabled"}>${icon("search")} Termes clés du document</button>
-        <button type="button" id="glossary-add-btn" class="btn btn-outline btn-small">${icon("plus")} Ajouter un terme</button>
-        <button type="button" id="glossary-import-btn" class="btn btn-quiet btn-small">Importer (CSV)</button>
-        <button type="button" id="glossary-export-btn" class="btn btn-quiet btn-small" ${total ? "" : "disabled"}>Exporter (CSV)</button>
+      <div class="settings-row">
+        ${icon("lexicon")}
+        <h3 class="settings-label">Glossaire <small>${pairLabel ? `${from.toUpperCase()} → ${to.toUpperCase()} · ${list.length}` : ""}</small></h3>
+        <span class="glossary-actions">
+          ${tool("glossary-terms-btn", "search", "Termes clés du document", !(state.pdfDoc && from !== to))}
+          ${tool("glossary-import-btn", "upload", "Importer (CSV)")}
+          ${tool("glossary-export-btn", "download", "Exporter (CSV)", !total)}
+          ${tool("glossary-add-btn", "plus", "Ajouter un terme")}
+        </span>
         <input type="file" id="glossary-file" accept=".csv,text/csv,text/plain" hidden />
       </div>
+      ${items ? `<ul class="glossary-list">${items}</ul>` : ""}
     </section>`;
 }
 

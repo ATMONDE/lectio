@@ -14,5 +14,9 @@
   }
   root.dataset.theme = theme;
   root.dataset.ink = prefs.ink || "bordeaux";
+  // Déjà venu : l'accueil s'ouvre directement sur ses documents.
+  try {
+    if (localStorage.getItem("lectio:has-docs")) root.dataset.returning = "on";
+  } catch (e) {}
   root.dataset.tint = prefs.tint === false ? "off" : "on";
 })();
