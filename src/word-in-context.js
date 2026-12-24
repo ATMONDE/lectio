@@ -15,6 +15,8 @@
 //      remaniée), on donne le sens le plus courant du mot, en le disant.
 // Méthode mesurée sur le vrai modèle — voir docs/handoff-technique.md.
 import { translateText } from "./translate.js";
+import { translateProtected } from "./protect.js";
+import { glossaryRevision } from "./glossary.js";
 
 const MARKER = "XXXX";
 
@@ -160,8 +162,8 @@ const cache = new Map();
  *   range: {start:number,end:number}|null, inContext: boolean }>}
  *   `range` situe la traduction du mot dans la phrase traduite.
  */
-export async function translateWordInContext({ word, sentence, position, sourceLang, targetLang, channel, onSentence }) {
-  const options = { channel };
+export async function translateWordInContext({ word, sentence, position, sourceLang, targetLang, channel, onSentence, onEngineNeeded }) {
+  const options = { channel, onEngineNeeded };
   const sentenceText = (sentence || "").trim();
   const at = sentenceText.indexOf(word, Math.max(0, position ?? 0));
   const index = at !== -1 ? at : sentenceText.indexOf(word);
@@ -172,13 +174,14 @@ export async function translateWordInContext({ word, sentence, position, sourceL
     return { translation: await translateText(word, sourceLang, targetLang, options), sentenceTranslation: null, range: null, inContext: false };
   }
 
-  const key = `${sourceLang}:${targetLang}:${index}:${word}:${sentenceText}`;
+  const key = `${glossaryRevision()}:${sourceLang}:${targetLang}:${index}:${word}:${sentenceText}`;
   if (cache.has(key)) {
     onSentence?.(cache.get(key).sentenceTranslation);
     return cache.get(key);
   }
 
-  const sentenceTranslation = await translateText(sentenceText, sourceLang, targetLang, options);
+  // Formules et termes du glossaire respectés, comme dans la page traduite.
+  const sentenceTranslation = await translateProtected(sentenceText, sourceLang, targetLang, options);
   onSentence?.(sentenceTranslation);
 
   // Un mot outil (« of », « de »…) n'a pas d'équivalent stable dans la

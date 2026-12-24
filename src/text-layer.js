@@ -703,12 +703,14 @@ function startWordCorrection(span) {
     if (finished) return;
     finished = true;
     const corrected = input.value.trim();
+    const changed = save && corrected && corrected !== span._ocrWord.text;
     if (save && corrected) {
       span._ocrWord.text = corrected;
       span._ocrWord.confidence = 100;
     }
     input.remove();
     layer._rebuild?.();
+    if (changed) layer.dispatchEvent(new CustomEvent("lectio:ocr-corrected", { bubbles: true }));
   };
 
   input.addEventListener("keydown", (event) => {

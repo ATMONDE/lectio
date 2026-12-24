@@ -14,6 +14,7 @@
 import { trackStep, constrained, veryConstrained, isIOS, useEngine, registerEngine } from "./device.js";
 import { BatchTranslator, TranslatorBacking } from "../vendor/bergamot/translator.js";
 // Dépendance circulaire volontaire (utilisée seulement dans des fonctions).
+import { recallTranslation, rememberTranslation } from "./memory.js";
 import "./ocr.js";
 
 export const LANGUAGES = {
@@ -58,7 +59,9 @@ function registry() {
 
 let progress = null; // { total, loaded: Map(url -> octets), onProgress }
 
+let extendJob = null; // repousse le délai de la tâche en cours
 function reportProgress(url, bytes) {
+  extendJob?.(); // ça avance : une connexion lente n'est pas une panne
   if (!progress) return;
   progress.loaded.set(url, bytes);
   let loaded = 0;
@@ -98,7 +101,23 @@ async function fetchModelFile(url, checksum) {
     reportProgress(url, Number(cached.headers.get("Content-Length")) || 1e9);
     return cached.arrayBuffer();
   }
+  if (!cache) return downloadModelFile(null, url, checksum);
 
+  // Même fichier déjà en route (nouvel essai) : on attend celui-là.
+  if (!downloads.has(url)) {
+    downloads.set(url, downloadModelFile(cache, url, checksum).finally(() => downloads.delete(url)));
+  }
+  const direct = await downloads.get(url);
+  if (direct) return direct.slice(0);
+  const stored = await cache.match(url);
+  if (!stored) throw new Error("Modèle introuvable dans le cache après téléchargement");
+  return stored.arrayBuffer();
+}
+
+// Range le fichier dans le cache (et ne retourne rien), ou retourne ses
+// octets quand le navigateur ne sait pas l'y ranger au fil de l'eau.
+const downloads = new Map();
+async function downloadModelFile(cache, url, checksum) {
   const response = await fetch(url, {
     credentials: "omit",
     integrity: checksum ? `sha256-${hexToBase64(checksum)}` : undefined,
@@ -126,9 +145,7 @@ async function fetchModelFile(url, checksum) {
       headers: { "Content-Type": "application/octet-stream", "Content-Length": String(response.headers.get("Content-Length") || "") },
     })
   );
-  const stored = await cache.match(url);
-  if (!stored) throw new Error("Modèle introuvable dans le cache après téléchargement");
-  return stored.arrayBuffer();
+  return null;
 }
 
 // Adaptateur entre le moteur de Mozilla et Lectio : catalogue local des
@@ -233,14 +250,19 @@ function withJobTimeout(promise) {
         resetTranslator();
         reject(err);
       };
-      timer = setTimeout(() => {
-        resetTranslator();
-        reject(new Error("Le traducteur ne répond plus. Réessaie : il va redémarrer."));
-      }, JOB_TIMEOUT_MS);
+      extendJob = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          resetTranslator();
+          reject(new Error("Le traducteur ne répond plus. Réessaie : il va redémarrer."));
+        }, JOB_TIMEOUT_MS);
+      };
+      extendJob();
     }),
   ]).finally(() => {
     clearTimeout(timer);
     failCurrentJob = null;
+    extendJob = null;
   });
 }
 
@@ -338,8 +360,22 @@ export async function translateText(text, sourceLang, targetLang, options = {}) 
   const key = `${sourceLang}:${targetLang}:${text}`;
   if (memo.has(key)) return memo.get(key);
 
+  // Déjà traduite lors d'une visite précédente : relue sur l'appareil.
+  const recalled = await recallTranslation(sourceLang, targetLang, text);
+  if (recalled !== undefined) return keepInMemo(key, recalled);
+
+  // `onEngineNeeded` : appelé seulement s'il faut vraiment le moteur — c'est
+  // là que l'appelant le charge en affichant sa progression.
+  if (options.onEngineNeeded && !isEngineReady(sourceLang, targetLang)) await options.onEngineNeeded();
+  if (memo.has(key)) return memo.get(key);
+
   const translated = await run(() => translateRaw(text, sourceLang, targetLang), options.channel);
   markReady(route);
+  rememberTranslation(sourceLang, targetLang, text, translated);
+  return keepInMemo(key, translated);
+}
+
+function keepInMemo(key, translated) {
   if (memo.size >= MEMO_MAX) memo.delete(memo.keys().next().value);
   memo.set(key, translated);
   return translated;

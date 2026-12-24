@@ -39,8 +39,23 @@ function openDb() {
         db.createObjectStore(STORE_SETTINGS, { keyPath: "key" });
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      // Connexion coupée par le navigateur (iPhone en arrière-plan) ou base
+      // demandée par un autre onglet : la suivante sera rouverte.
+      db.onclose = () => {
+        dbPromise = null;
+      };
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+    request.onerror = () => {
+      dbPromise = null; // l'échec n'est pas définitif
+      reject(request.error);
+    };
   });
   return dbPromise;
 }

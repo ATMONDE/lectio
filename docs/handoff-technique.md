@@ -303,6 +303,14 @@ Nouveau module **`src/protect.js`** :
 
 `CACHE_VERSION` : `lectio-shell-v25`.
 
+## Mémoire de l'appareil et douze corrections — le 24/12/2026
+
+**Mémoire** (`src/memory.js`, base IndexedDB `lectio-memory`, séparée de la bibliothèque) : chaque phrase passée par le moteur et chaque page scannée lue (corrections manuelles comprises) sont gardées sur l'appareil. Un document déjà traduit se rouvre traduit en ≈ 0,3 s (contre ≈ 3 s) **sans charger le modèle**, donc sans ses ≈ 400 Mo de mémoire. Le traducteur se charge à la demande : `translateText` appelle `options.onEngineNeeded` seulement si une phrase est inconnue. Écritures groupées ; 60 000 phrases au plus (les plus anciennes partent) ; effacées avec le document ou avec « Vider la bibliothèque ». Changer `MODEL_TAG` si les modèles changent.
+
+**Corrigé** : rechargement normal ou second onglet pris pour un plantage (étapes marquées par onglet, effacées au `pagehide`) ; premier téléchargement du traducteur abandonné après 90 s sur connexion lente (délai repoussé tant que ça avance, téléchargement partagé entre deux essais) ; message d'erreur de « Tout traduire » écrasé ; glossaire ou mot corrigé pendant une traduction en cours ignoré (`invalidateTranslation`, numéro de révision) ; défilement continu bloqué par la lecture de la première page scannée ; document supprimé qui réapparaissait ; connexion IndexedDB perdue jamais rouverte ; geste avalé après un appui long ; deux ouvertures rapprochées : la dernière gagne ; phrase affichée en mode « Mot » conforme au glossaire et aux formules ; PDF exporté en russe cherchable (police Unicode F2) ; nouvel essai possible sur le même mot après une erreur.
+
+`CACHE_VERSION` : `lectio-shell-v26`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

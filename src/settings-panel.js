@@ -3,6 +3,7 @@
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { saveSetting, getSetting, clearLibrary } from "./db.js";
+import { forgetEverything } from "./memory.js";
 import { confirmDialog, icon, escapeHtml } from "./utils.js";
 import { toast } from "./toast.js";
 import { initSegmented } from "./segmented.js";
@@ -249,6 +250,7 @@ export function renderSettingsPanel() {
     if (!confirmed) return;
     try {
       await clearLibrary();
+      await forgetEverything();
       if (state.pdfDoc) await closeDocument();
       renderShelf();
       toast("Bibliothèque vidée");

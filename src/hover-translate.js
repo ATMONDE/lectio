@@ -7,10 +7,10 @@ import { state, HOVER_DEBOUNCE_MS, TRANSLATE_TIMEOUT_MS } from "./state.js";
 import { translateProtected, keepReason, isProtectedWord } from "./protect.js";
 import { lookupTerm } from "./glossary.js";
 import { openGlossaryDialog } from "./glossary-ui.js";
-import { loadEngine, isEngineReady, isSuperseded, friendlyTranslationError, LANGUAGES } from "./translate.js";
+import { loadEngine, isSuperseded, friendlyTranslationError, LANGUAGES } from "./translate.js";
 import { addHighlight } from "./db.js";
 import { setEngineStatus, showStatusBar, hideStatusBar } from "./status-bar.js";
-import { withTimeout, clamp } from "./utils.js";
+import { pausableTimeout, clamp } from "./utils.js";
 import { animate, spring } from "./fx.js";
 import { toast } from "./toast.js";
 import { initSegmented } from "./segmented.js";
@@ -99,7 +99,7 @@ function translateSpan(span) {
   if (!span.isConnected) return;
   const spans = getSpansForMode(span);
   // Même passage déjà affiché : inutile de tout relancer.
-  if (!dom.bubble.hidden && spans.length === pinnedSpans.length && spans[0] === pinnedSpans[0]) return;
+  if (!dom.bubble.hidden && !dom.bubble.classList.contains("bubble-error") && spans.length === pinnedSpans.length && spans[0] === pinnedSpans[0]) return;
   pin(spans);
   // Un mot se traduit dans le sens de sa phrase, pas isolément.
   const context = state.currentMode === "word" ? getWordContext(span) : null;
@@ -352,38 +352,40 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
   }
 
   try {
-    if (!isEngineReady(sourceLang, targetLang)) {
-      setBubbleLoading("Premier usage : téléchargement du traducteur");
+    const timeoutMessage = `La traduction met plus de ${TRANSLATE_TIMEOUT_MS / 1000} s. Essaie un passage plus court.`;
+    const limit = pausableTimeout(TRANSLATE_TIMEOUT_MS, timeoutMessage);
+    // Appelé seulement si le passage n'est pas déjà dans la mémoire de
+    // l'appareil : le traducteur se charge alors, avec sa progression.
+    const onEngineNeeded = async () => {
+      limit.pause();
+      if (isCurrent()) setBubbleLoading("Préparation du traducteur");
       await loadEngine(sourceLang, targetLang, (progress) => {
         setEngineStatus(progress, sourceLang, targetLang);
         if (isCurrent()) {
-          dom.bubbleText.textContent = `Téléchargement du traducteur… ${Math.round(progress)} %`;
+          dom.bubbleText.textContent = `Préparation du traducteur… ${Math.round(progress)} %`;
           positionBubble();
         }
       });
       const shown = showStatusBar("Traducteur prêt — il reste disponible hors connexion.", 100);
       setTimeout(() => hideStatusBar(shown), 2200);
-      if (!isCurrent()) return;
-      setBubbleLoading("Traduction");
-    }
-
-    const timeoutMessage = `La traduction met plus de ${TRANSLATE_TIMEOUT_MS / 1000} s. Essaie un passage plus court.`;
+      if (isCurrent()) setBubbleLoading("Traduction");
+      limit.resume();
+    };
     let translated;
     if (context?.sentence) {
-      const result = await withTimeout(
+      const result = await limit.race(
         trackStep("traduction d'un mot", translateWordInContext({
           ...context,
           sourceLang,
           targetLang,
           channel: "gloss",
+          onEngineNeeded,
           // La phrase traduite s'affiche dès qu'elle est prête, pendant que
           // le mot est repéré dedans.
           onSentence: (sentenceTranslation) => {
             if (isCurrent()) showContext(sentenceTranslation, null, targetLang);
           },
-        })),
-        TRANSLATE_TIMEOUT_MS,
-        timeoutMessage
+        }))
       );
       if (!isCurrent()) return;
       translated = result.translation;
@@ -392,10 +394,8 @@ export async function triggerTranslation(text, anchorEl, mode = state.currentMod
         dom.bubbleMeta.textContent = `${metaBase} · ${result.inContext ? "dans sa phrase" : "sens courant"}`;
       }
     } else {
-      translated = await withTimeout(
-        trackStep("traduction d'un passage", translateProtected(text, sourceLang, targetLang, { channel: "gloss" })),
-        TRANSLATE_TIMEOUT_MS,
-        timeoutMessage
+      translated = await limit.race(
+        trackStep("traduction d'un passage", translateProtected(text, sourceLang, targetLang, { channel: "gloss", onEngineNeeded }))
       );
     }
     if (!isCurrent()) return;

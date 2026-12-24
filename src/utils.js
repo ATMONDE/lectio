@@ -6,20 +6,30 @@ export function escapeHtml(str) {
   return div.innerHTML;
 }
 
-export function withTimeout(promise, ms, timeoutMessage) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(timeoutMessage)), ms);
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (err) => {
-        clearTimeout(timer);
-        reject(err);
-      }
-    );
+/**
+ * Fait échouer une promesse trop lente. Le compte à rebours peut être suspendu :
+ * le téléchargement du traducteur n'est pas une traduction qui traîne.
+ */
+export function pausableTimeout(ms, message) {
+  let timer = null;
+  let fail;
+  const expired = new Promise((_, reject) => {
+    fail = () => reject(new Error(message));
   });
+  expired.catch(() => {});
+  const resume = () => {
+    clearTimeout(timer);
+    timer = setTimeout(fail, ms);
+  };
+  const pause = () => clearTimeout(timer);
+  return {
+    pause,
+    resume,
+    race(promise) {
+      resume();
+      return Promise.race([promise, expired]).finally(pause);
+    },
+  };
 }
 
 export function clamp(value, min, max) {

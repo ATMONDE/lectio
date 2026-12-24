@@ -12,8 +12,9 @@ import { freeCanvas, trackStep } from "./device.js";
 import { releasePage } from "./pdf-viewer.js";
 import { dom } from "./dom.js";
 import { state } from "./state.js";
+import { recallScan, rememberScan } from "./memory.js";
 import { translateParagraph } from "./protect.js";
-import { LANGUAGES, loadEngine, isEngineReady, friendlyTranslationError } from "./translate.js";
+import { LANGUAGES, loadEngine, friendlyTranslationError } from "./translate.js";
 import { buildPageModel, renderOcrTextLayer, recognizePage, recognizeRegions, findImageRegions } from "./text-layer.js";
 import { composeParagraph, paintParagraph, pageGeometry, ensureFonts } from "./full-doc-overlay.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
@@ -103,16 +104,16 @@ export async function exportTranslatedPdf({ bilingual = false, from = 1, to = nu
   const progress = (message, value) => showStatusBar(message, value, false, true);
 
   try {
-    if (!isEngineReady(sourceLang, targetLang)) {
-      progress("Téléchargement du traducteur…", 0);
-      await loadEngine(sourceLang, targetLang, (p) => progress(`Téléchargement du traducteur… ${Math.round(p)} %`, p));
-    }
+    const onEngineNeeded = async () => {
+      progress("Préparation du traducteur…", 0);
+      await loadEngine(sourceLang, targetLang, (p) => progress(`Préparation du traducteur… ${Math.round(p)} %`, p));
+    };
 
     const writer = new PdfWriter();
     for (let num = from; num <= last; num += 1) {
       if (cancelled || doc !== state.pdfDoc) break;
       progress(`Création du PDF — page ${num - from + 1} sur ${count}…`, ((num - from) / count) * 100);
-      await trackStep(`export PDF (page ${num})`, exportPage(doc, num, sourceLang, targetLang, writer, bilingual));
+      await trackStep(`export PDF (page ${num})`, exportPage(doc, num, sourceLang, targetLang, writer, { bilingual, onEngineNeeded }));
       // Laisse l'interface respirer entre deux pages.
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
@@ -209,7 +210,7 @@ function safeFileName(name) {
   return name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim() || "document";
 }
 
-async function exportPage(doc, num, sourceLang, targetLang, writer, bilingual = false) {
+async function exportPage(doc, num, sourceLang, targetLang, writer, { bilingual = false, onEngineNeeded } = {}) {
   const page = await doc.getPage(num);
   const native = page.getViewport({ scale: 1 });
   let scale = Math.min(2.4, TARGET_WIDTH_PX / native.width);
@@ -234,10 +235,14 @@ async function exportPage(doc, num, sourceLang, targetLang, writer, bilingual = 
   if (textContent.items.some((item) => item.str && item.str.trim())) {
     model = buildPageModel(textContent, viewport, sourceLang, page);
     // Texte des images de la page (figures, captures d'écran…).
-    const images = live?.imageOcr ?? (await recognizeRegions(page, await findImageRegions(page, model, scale), sourceLang));
+    const images = live?.imageOcr ?? (await recallScan(state.currentDocumentId, num, "images", sourceLang)) ?? (await recognizeRegions(page, await findImageRegions(page, model, scale), sourceLang));
     if (images.length) renderOcrTextLayer(images, canvas.width, document.createElement("div"), sourceLang, model, model.length);
   } else {
-    const ocr = live?.ocr ?? (await recognizePage(page, sourceLang));
+    let ocr = live?.ocr ?? (await recallScan(state.currentDocumentId, num, "page", sourceLang));
+    if (!ocr) {
+      ocr = await recognizePage(page, sourceLang);
+      if (doc === state.pdfDoc) rememberScan(state.currentDocumentId, num, "page", sourceLang, ocr);
+    }
     model = ocr.length ? renderOcrTextLayer(ocr, canvas.width, document.createElement("div"), sourceLang) : [];
   }
 
@@ -255,7 +260,7 @@ async function exportPage(doc, num, sourceLang, targetLang, writer, bilingual = 
     for (let i = 0; i < model.length; i += 1) {
       if (cancelled) return;
       // `null` : paragraphe laissé tel quel (formule, code, chiffres…).
-      const text = known ? known[i] : await translateParagraph(model[i], sourceLang, targetLang);
+      const text = known ? known[i] : await translateParagraph(model[i], sourceLang, targetLang, { onEngineNeeded });
       if (text != null) all.push(composeParagraph(pseudo, geometry, i, text));
     }
     all.forEach((ops) => {
@@ -297,6 +302,33 @@ const measureCtx = document.createElement("canvas").getContext("2d");
 // Caractères hors Latin-1 présents dans l'encodage WinAnsi des PDF.
 const WIN_ANSI = { "€": 0x80, "…": 0x85, "Œ": 0x8c, "‘": 0x91, "’": 0x92, "“": 0x93, "”": 0x94, "–": 0x96, "—": 0x97, "œ": 0x9c, "Ÿ": 0x9f };
 
+const inWinAnsi = (char) => {
+  const code = char.codePointAt(0);
+  return code < 0x80 || (code >= 0xa0 && code <= 0xff) || char in WIN_ANSI;
+};
+const isWinAnsi = (text) => [...text].every(inWinAnsi);
+const utf16Hex = (text) => Array.from({ length: text.length }, (_, i) => text.charCodeAt(i).toString(16).padStart(4, "0")).join("");
+
+// Titre du document : en Unicode dès qu'une lettre sort de l'encodage simple.
+function pdfTitle(text) {
+  return isWinAnsi(text) ? pdfHexString(text) : `<feff${utf16Hex(text)}>`;
+}
+
+// Correspondance caractère → Unicode de la police F2, où le code d'un
+// caractère EST son numéro Unicode (russe, grec… : cherchable et copiable).
+function unicodeMap() {
+  const rows = Array.from({ length: 256 }, (_, i) => {
+    const high = i.toString(16).padStart(2, "0");
+    return `<${high}00> <${high}ff> <${high}00>`;
+  });
+  let ranges = "";
+  for (let i = 0; i < rows.length; i += 100) {
+    const part = rows.slice(i, i + 100);
+    ranges += `${part.length} beginbfrange\n${part.join("\n")}\nendbfrange\n`;
+  }
+  return `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Lectio-Unicode def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <ffff>\nendcodespacerange\n${ranges}endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend`;
+}
+
 function pdfHexString(text) {
   let hex = "";
   for (const char of text) {
@@ -315,7 +347,7 @@ class PdfWriter {
     this.length = 0;
     this.offsets = []; // offsets[n] = position de l'objet n
     this.pageRefs = [];
-    this.nextId = 4; // 1 = catalogue, 2 = arbre des pages, 3 = police
+    this.nextId = 8; // 1 = catalogue, 2 = arbre des pages, 3 à 7 = polices
     this.write("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n", true);
   }
 
@@ -357,18 +389,20 @@ class PdfWriter {
       // Étire le texte invisible à la largeur réelle de la ligne visible,
       // pour que la sélection tombe au bon endroit.
       measureCtx.font = `${size}px Helvetica, Arial, sans-serif`;
-      const natural = measureCtx.measureText(op.text).width || 1;
+      const simple = isWinAnsi(op.text);
+      // Police Unicode (F2) : chaque caractère y mesure un demi-corps.
+      const natural = simple ? measureCtx.measureText(op.text).width || 1 : op.text.length * size * 0.5;
       const stretch = Math.max(40, Math.min(250, ((op.textWidth / scale) / natural) * 100));
       const x = op.textLeft / scale;
       const y = heightPt - op.baseline / scale;
-      content += `BT 3 Tr /F1 ${num(size)} Tf ${num(stretch)} Tz 1 0 0 1 ${num(x)} ${num(y)} Tm ${pdfHexString(op.text)} Tj ET\n`;
+      content += `BT 3 Tr /${simple ? "F1" : "F2"} ${num(size)} Tf ${num(stretch)} Tz 1 0 0 1 ${num(x)} ${num(y)} Tm ${simple ? pdfHexString(op.text) : `<${utf16Hex(op.text)}>`} Tj ET\n`;
     });
     const contentBytes = encoder.encode(content);
     this.object(contentId, `<< /Length ${contentBytes.length} >>`, contentBytes);
 
     this.object(
       pageId,
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(widthPt)} ${num(heightPt)}] /Resources << /XObject << /Im0 ${imageId} 0 R >> /Font << /F1 3 0 R >> >> /Contents ${contentId} 0 R >>`
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(widthPt)} ${num(heightPt)}] /Resources << /XObject << /Im0 ${imageId} 0 R >> /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentId} 0 R >>`
     );
     this.pageRefs.push(`${pageId} 0 R`);
   }
@@ -378,7 +412,14 @@ class PdfWriter {
     this.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
     this.object(2, `<< /Type /Pages /Kids [${this.pageRefs.join(" ")}] /Count ${this.pageRefs.length} >>`);
     this.object(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
-    this.object(infoId, `<< /Title ${pdfHexString(title)} /Creator ${pdfHexString("Lectio")} /Producer ${pdfHexString("Lectio")} >>`);
+    // Police du texte invisible hors alphabet latin : jamais dessinée, elle
+    // n'a pas besoin d'être incluse, seulement sa correspondance Unicode.
+    this.object(4, "<< /Type /Font /Subtype /Type0 /BaseFont /Helvetica /Encoding /Identity-H /DescendantFonts [5 0 R] /ToUnicode 6 0 R >>");
+    this.object(5, "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Helvetica /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /DW 500 >>");
+    const map = encoder.encode(unicodeMap());
+    this.object(6, `<< /Length ${map.length} >>`, map);
+    this.object(7, "<< /Type /FontDescriptor /FontName /Helvetica /Flags 32 /FontBBox [-166 -225 1000 931] /ItalicAngle 0 /Ascent 718 /Descent -207 /CapHeight 718 /StemV 88 >>");
+    this.object(infoId, `<< /Title ${pdfTitle(title)} /Creator ${pdfHexString("Lectio")} /Producer ${pdfHexString("Lectio")} >>`);
 
     const xrefOffset = this.length;
     let xref = `xref\n0 ${infoId + 1}\n0000000000 65535 f \n`;

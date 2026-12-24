@@ -3,6 +3,7 @@
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { listDocuments, deleteDocument } from "./db.js";
+import { forgetDocument } from "./memory.js";
 import { escapeHtml, icon, timeAgo, confirmDialog } from "./utils.js";
 import { toast } from "./toast.js";
 // Dépendances circulaires volontaires (utilisées seulement dans des fonctions).
@@ -33,6 +34,7 @@ export async function confirmAndDeleteDocument(doc) {
 
   await deleteDocument(doc.id);
   if (state.currentDocumentId === doc.id) await closeDocument();
+  forgetDocument(doc.id); // ses traductions et son texte reconnu aussi
   toast("Document retiré de la bibliothèque");
   renderShelf();
   return true;

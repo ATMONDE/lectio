@@ -46,11 +46,30 @@ function readSteps() {
   }
 }
 
-const unfinished = readSteps().filter((step) => Date.now() - step.t < 180_000);
+// Chaque onglet a son nom : le travail en cours dans un autre onglet n'est
+// pas un plantage de celui-ci. (Le nom survit au rechargement automatique
+// qui suit un plantage.)
+const TAB = (() => {
+  try {
+    const name = sessionStorage.getItem("lectio:tab") || Math.random().toString(36).slice(2, 10);
+    sessionStorage.setItem("lectio:tab", name);
+    return name;
+  } catch {
+    return "";
+  }
+})();
+const RECENT_MS = 180_000;
+const recentSteps = readSteps().filter((step) => Date.now() - step.t < RECENT_MS);
+const mine = (step) => !step.tab || step.tab === TAB;
+const unfinished = recentSteps.filter(mine);
 const legacyOpening = Number(readFlag(LEGACY_KEY));
 if (legacyOpening && Date.now() - legacyOpening < 120_000) unfinished.push({ label: "ouverture du document", t: legacyOpening });
 writeFlag(LEGACY_KEY, null);
-writeFlag(STEPS_KEY, null);
+const saveSteps = (steps) => writeFlag(STEPS_KEY, steps.length ? JSON.stringify(steps) : null);
+saveSteps(recentSteps.filter((step) => !mine(step)));
+// Rechargement ou fermeture par l'utilisateur : la page est prévenue, ce
+// n'est pas un plantage (un onglet tué par le système ne reçoit rien).
+window.addEventListener("pagehide", () => saveSteps(readSteps().filter((step) => !mine(step))));
 
 /** Étape pendant laquelle l'onglet a été fermé lors de la visite précédente. */
 export const crashStep = unfinished.length ? unfinished[unfinished.length - 1].label : null;
@@ -87,7 +106,7 @@ let stepId = 0;
 export function beginStep(label) {
   stepId += 1;
   const id = stepId;
-  writeFlag(STEPS_KEY, JSON.stringify([...readSteps(), { id, label, t: Date.now() }]));
+  writeFlag(STEPS_KEY, JSON.stringify([...readSteps(), { id, tab: TAB, label, t: Date.now() }]));
   const trail = readTrail();
   trail.push(`${new Date().toISOString().slice(11, 19)} ${label}`);
   writeFlag(TRAIL_KEY, JSON.stringify(trail.slice(-12)));
@@ -95,8 +114,7 @@ export function beginStep(label) {
   return () => {
     if (done) return;
     done = true;
-    const rest = readSteps().filter((step) => step.id !== id);
-    writeFlag(STEPS_KEY, rest.length ? JSON.stringify(rest) : null);
+    saveSteps(readSteps().filter((step) => step.id !== id || step.tab !== TAB));
   };
 }
 

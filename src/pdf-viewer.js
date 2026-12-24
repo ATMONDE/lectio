@@ -6,6 +6,7 @@ import { saveDocument, saveDocumentFile, getDocument, getDocumentFile, listDocum
 import { clamp, debounce } from "./utils.js";
 import { animate, spring } from "./fx.js";
 import { toast } from "./toast.js";
+import { recallScan, rememberScan } from "./memory.js";
 // Dépendances circulaires volontaires et sans risque (voir "Modularisation"
 // dans docs/handoff-technique.md) : utilisées seulement depuis des
 // fonctions, jamais pendant le chargement du graphe de modules.
@@ -15,7 +16,7 @@ import { renderNativeTextLayer, renderOcrTextLayer, runOcr, findImageRegions, re
 import { showStatusBar } from "./status-bar.js";
 import { isSkipped } from "./ocr.js";
 import { buildThumbnails, highlightActiveThumbnail, releaseThumbnails } from "./thumbnails.js";
-import { queueOverlay, setFullDocTranslation } from "./full-doc-overlay.js";
+import { queueOverlay, invalidateTranslation, setFullDocTranslation } from "./full-doc-overlay.js";
 import { showHome, showReader } from "./home.js";
 import { syncViewControlButtons } from "./view-controls.js";
 import { warmEngine, adoptDocumentLanguage } from "./lang.js";
@@ -58,6 +59,10 @@ dom.fileInput.addEventListener("change", async (event) => {
   if (file) await openPdfFile(file);
 });
 
+// Deux documents ouverts coup sur coup : c'est le DERNIER demandé qui
+// s'affiche, même si le premier, plus gros, finit de se charger après lui.
+let openRequest = 0;
+
 export async function openPdfFile(file) {
   const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
   if (!isPdf) {
@@ -65,6 +70,7 @@ export async function openPdfFile(file) {
     return;
   }
 
+  const request = (openRequest += 1);
   let pdfDoc;
   try {
     // pdf.js reçoit les octets (il les transfère à son worker : ils quittent
@@ -109,7 +115,7 @@ export async function openPdfFile(file) {
   // l'appareil manque de mémoire pendant le rendu, le document reste dans
   // l'étagère et peut être rouvert (en mode économe).
   if (meta.inLibrary) await saveDocument(meta).catch((err) => console.error("Fiche du document non enregistrée :", err));
-  await showDocument(pdfDoc, meta, known ? known.lastPage || 1 : 1);
+  await showDocument(pdfDoc, meta, known ? known.lastPage || 1 : 1, request);
 }
 
 async function storeFileIfNeeded(id, blob, alreadyKnown) {
@@ -141,8 +147,12 @@ async function storeFileIfNeeded(id, blob, alreadyKnown) {
 // revenir au pupitre) pendant le rendu ou la reconnaissance de texte, qui
 // prennent plusieurs secondes — la fiche d'un document ne doit alors jamais
 // recevoir les données d'un autre.
-async function showDocument(pdfDoc, meta, startPage) {
-  await closeCurrentDocument();
+async function showDocument(pdfDoc, meta, startPage, request) {
+  if (request === openRequest) await closeCurrentDocument();
+  if (request !== openRequest) {
+    pdfDoc.destroy().catch(() => {});
+    return;
+  }
   state.pdfDoc = pdfDoc;
   state.currentDocumentId = meta.id;
   state.currentDocMeta = meta;
@@ -163,7 +173,13 @@ async function showDocument(pdfDoc, meta, startPage) {
   // Même si un autre document a été ouvert entre-temps, la fiche de CELUI-CI
   // reçoit sa couverture : `meta` est la sienne, pas la fiche courante.
   if (meta.inLibrary !== false) {
-    saveDocument(meta).catch((err) => console.error("Sauvegarde du document dans la bibliothèque impossible :", err));
+    // On complète la fiche telle qu'elle est MAINTENANT : retirée de la
+    // bibliothèque pendant le rendu, elle ne doit pas revenir ; rouverte, sa
+    // progression ne doit pas reculer.
+    const current = await getDocument(meta.id).catch(() => meta);
+    if (!current) return;
+    const lastOpenedAt = Math.max(current.lastOpenedAt || 0, meta.lastOpenedAt || 0);
+    saveDocument({ ...meta, ...current, cover: meta.cover, lastOpenedAt }).catch((err) => console.error("Sauvegarde du document dans la bibliothèque impossible :", err));
   }
 }
 
@@ -214,10 +230,19 @@ async function readImagesOfPage(args) {
 
 async function readImagesOfPageInner({ doc, page, num, pState, pdfCanvas, textLayerEl, cssWidth, scale, lang }) {
   const stillThere = () => doc === state.pdfDoc && pState.canvas === pdfCanvas && textLayerEl.isConnected;
+  const docId = state.currentDocumentId;
   try {
+    const known = await recallScan(docId, num, "images", lang);
+    if (doc !== state.pdfDoc) return;
+    if (known) {
+      pState.imageOcr = known;
+      if (known.length && stillThere()) addImageText();
+      return;
+    }
     const regions = await findImageRegions(page, pState.paragraphs, scale);
     if (!regions.length) {
       pState.imageOcr = [];
+      rememberScan(docId, num, "images", lang, []);
       return;
     }
     const message = `Lecture du texte des images — page ${num}…`;
@@ -231,21 +256,35 @@ async function readImagesOfPageInner({ doc, page, num, pState, pdfCanvas, textLa
     hideStatusBar(shown);
     if (doc !== state.pdfDoc || found === null) return; // abandonnée : retentée au prochain affichage
     pState.imageOcr = found;
-    if (!found.length || !stillThere()) return;
-
-    renderOcrTextLayer(found, cssWidth, textLayerEl, lang, pState.paragraphs, pState.nativeCount);
-    // De nouveaux paragraphes : la traduction complète de la page est à refaire
-    // (celle du texte déjà traduit revient aussitôt, elle est en mémoire).
-    pState.translated = null;
-    pState.overlayLangKey = null;
-    if (state.fullDocTranslationEnabled) queueOverlay(num);
+    rememberScan(docId, num, "images", lang, found);
+    if (found.length && stillThere()) addImageText();
   } catch (err) {
     console.warn(`Images de la page ${num} non lues :`, err);
     pState.imageOcr = [];
   }
+
+  function addImageText() {
+    renderOcrTextLayer(pState.imageOcr, cssWidth, textLayerEl, lang, pState.paragraphs, pState.nativeCount);
+    // De nouveaux paragraphes : la traduction complète de la page est à refaire
+    // (celle du texte déjà traduit revient aussitôt, elle est en mémoire).
+    invalidateTranslation(num);
+  }
 }
 
+// Mot reconnu corrigé à la main : la correction est gardée sur l'appareil,
+// et la traduction de la page est à refaire avec le bon mot.
+document.addEventListener("lectio:ocr-corrected", (event) => {
+  const num = Number(event.target.closest(".page-wrapper")?.dataset.pageNum);
+  const pState = state.pageState.get(num);
+  if (!pState) return;
+  const lang = dom.sourceLangSelect.value;
+  if (pState.ocr?.length) rememberScan(state.currentDocumentId, num, "page", lang, pState.ocr);
+  else if (pState.imageOcr?.length) rememberScan(state.currentDocumentId, num, "images", lang, pState.imageOcr);
+  invalidateTranslation(num);
+});
+
 export async function openDocumentFromLibrary(id) {
+  const request = (openRequest += 1);
   let meta;
   let pdfDoc;
   try {
@@ -262,7 +301,7 @@ export async function openDocumentFromLibrary(id) {
     toast("Ce document n'a pas pu être rouvert.", { isError: true });
     return;
   }
-  await showDocument(pdfDoc, { ...meta, inLibrary: true, lastOpenedAt: Date.now() }, meta.lastPage || 1);
+  await showDocument(pdfDoc, { ...meta, inLibrary: true, lastOpenedAt: Date.now() }, meta.lastPage || 1, request);
 }
 
 // Libère ce que pdf.js garde d'une page après l'avoir dessinée : surtout
@@ -322,6 +361,7 @@ async function closeCurrentDocument() {
 
 /** Ferme le document et revient au pupitre. */
 export async function closeDocument() {
+  openRequest += 1; // une ouverture en cours est abandonnée
   hideBubble();
   hideSelectionButton();
   hideStatusBar();
@@ -337,9 +377,11 @@ export async function closeDocument() {
 // (Re)construit le lecteur pour le document courant, à la page demandée.
 // `keepTranslations` : conserve les traductions déjà calculées (zoom,
 // redimensionnement) — elles ne dépendent pas de l'échelle.
+let viewerRequest = 0;
 export async function openViewer(startPage, { keepTranslations = false } = {}) {
   const doc = state.pdfDoc;
   if (!doc) return;
+  const request = (viewerRequest += 1);
 
   teardownObservers();
   hideBubble();
@@ -374,10 +416,11 @@ export async function openViewer(startPage, { keepTranslations = false } = {}) {
   state.currentPage = clamp(startPage, 1, doc.numPages);
 
   const firstPage = await doc.getPage(1);
-  if (doc !== state.pdfDoc) return; // un autre document a été ouvert entre-temps
+  if (doc !== state.pdfDoc || request !== viewerRequest) return; // autre document ou nouvelle échelle entre-temps
   const native = firstPage.getViewport({ scale: 1 });
   state.basePageSize = { width: native.width, height: native.height };
 
+  let firstRender = null;
   if (state.readingMode === "scroll") {
     const fragment = document.createDocumentFragment();
     for (let num = 1; num <= doc.numPages; num += 1) fragment.appendChild(buildPageWrapper(num));
@@ -386,17 +429,23 @@ export async function openViewer(startPage, { keepTranslations = false } = {}) {
     const startWrapper = getPageState(state.currentPage).wrapper;
     if (state.currentPage > 1) scrollToWrapper(startWrapper, "auto");
     else window.scrollTo({ top: 0, behavior: "auto" });
-    await renderPageIntoWrapper(state.currentPage, startWrapper);
+    // Les pages voisines se dessinent sans attendre la première, qui peut
+    // demander plusieurs secondes de lecture si elle est scannée.
+    firstRender = renderPageIntoWrapper(state.currentPage, startWrapper);
     setupScrollModeObserver();
   } else {
     const wrapper = buildPageWrapper(state.currentPage);
     dom.pagesScroll.appendChild(wrapper);
     window.scrollTo({ top: 0, behavior: "auto" });
-    await renderPageIntoWrapper(state.currentPage, wrapper);
+    firstRender = renderPageIntoWrapper(state.currentPage, wrapper);
   }
 
-  if (state.showThumbnails) buildThumbnails();
   updatePageUi();
+  // Miniatures : après la première page, sans attendre une lecture longue.
+  await Promise.race([firstRender, new Promise((resolve) => setTimeout(resolve, 1500))]);
+  if (doc !== state.pdfDoc || request !== viewerRequest) return;
+  if (state.showThumbnails) buildThumbnails();
+  await firstRender;
 }
 
 // Zoom et redimensionnement : même document, même page, nouvelle échelle.
@@ -846,6 +895,13 @@ async function renderPageIntoWrapper(num, wrapper) {
         imagesPending = true;
       }
     } else {
+      // Page scannée déjà lue lors d'une visite précédente (corrections
+      // comprises) : relue sur l'appareil, sans reconnaissance.
+      if (pState.ocr === undefined) {
+        const known = await recallScan(state.currentDocumentId, num, "page", lang);
+        if (isStale()) return;
+        if (known) pState.ocr = known;
+      }
       // Page scannée : une seule reconnaissance par page et par langue, même
       // si la page est re-rendue (zoom, rotation) pendant qu'elle tourne.
       if (pState.ocr === undefined && !budget.autoOcr && !pState.ocrRequested) {
@@ -857,7 +913,10 @@ async function renderPageIntoWrapper(num, wrapper) {
           trackStep(`lecture du texte de la page scannée ${num}`, runOcr(page, num, lang, () => isPageWanted(doc, num)))
         );
         if (isStale()) return;
-        if (result !== null) pState.ocr = result;
+        if (result !== null) {
+          pState.ocr = result;
+          rememberScan(state.currentDocumentId, num, "page", lang, result);
+        }
         // Abandonnée (page dépassée en défilant) : relancée quand la page
         // reviendra à l'écran, voir le suivi du défilement.
         else pState.ocrSkipped = true;

@@ -17,7 +17,7 @@
 //    pages suivantes sont préparées en avance.
 import { dom } from "./dom.js";
 import { state } from "./state.js";
-import { loadEngine, isEngineReady, friendlyTranslationError } from "./translate.js";
+import { loadEngine, friendlyTranslationError } from "./translate.js";
 import { translateParagraph, keepReason, paragraphRanges, plainText, MARK_RE } from "./protect.js";
 import { saveSetting, getSetting } from "./db.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
@@ -95,6 +95,17 @@ export function queueOverlay(num) {
   return state.overlayChain;
 }
 
+/** Traduction d'une page à refaire (mot corrigé, glossaire, texte ajouté) :
+ *  une traduction en cours est abandonnée, elle part de l'ancien texte. */
+export function invalidateTranslation(num) {
+  const pState = state.pageState.get(num);
+  if (!pState) return;
+  pState.revision = (pState.revision || 0) + 1;
+  pState.translated = null;
+  pState.overlayLangKey = null;
+  if (state.fullDocTranslationEnabled && pState.rendered) queueOverlay(num);
+}
+
 async function applyFullPageOverlay(num) {
   const doc = state.pdfDoc;
   const pState = state.pageState.get(num);
@@ -102,8 +113,9 @@ async function applyFullPageOverlay(num) {
 
   const langKey = overlayLangKey();
   const paragraphs = pState.paragraphs;
+  const revision = pState.revision || 0;
   const stillWanted = () =>
-    state.fullDocTranslationEnabled && doc === state.pdfDoc && overlayLangKey() === langKey && pState.rendered;
+    (pState.revision || 0) === revision && state.fullDocTranslationEnabled && doc === state.pdfDoc && overlayLangKey() === langKey && pState.rendered;
 
   await ensureFonts(paragraphs);
   if (!stillWanted()) return;
@@ -116,15 +128,17 @@ async function applyFullPageOverlay(num) {
   }
 
   const [sourceLang, targetLang] = langKey.split(":");
+  let statusTimer = null;
 
   try {
-    if (!isEngineReady(sourceLang, targetLang)) {
-      showStatusBar("Premier usage : téléchargement du traducteur…", 0);
+    // Le traducteur n'est chargé que si une phrase n'a encore jamais été
+    // traduite : un document déjà lu se rouvre traduit aussitôt.
+    const onEngineNeeded = async () => {
+      showStatusBar("Préparation du traducteur…", 0);
       await loadEngine(sourceLang, targetLang, (progress) =>
-        showStatusBar(`Téléchargement du traducteur… ${Math.round(progress)} %`, progress)
+        showStatusBar(`Préparation du traducteur… ${Math.round(progress)} %`, progress)
       );
-      if (!stillWanted()) return;
-    }
+    };
 
     const page = pageGeometry(pState);
     pState.overlayEl.textContent = "";
@@ -138,30 +152,30 @@ async function applyFullPageOverlay(num) {
     });
 
     const translated = [];
-    let statusTimer = setTimeout(() => showStatusBar(`Traduction de la page ${num}…`, 0), 600);
+    statusTimer = setTimeout(() => showStatusBar(`Traduction de la page ${num}…`, 0), 600);
     for (let i = 0; i < paragraphs.length; i += 1) {
       if (!stillWanted()) {
-        clearTimeout(statusTimer);
         return; // désactivé, page libérée ou langue changée : on s'arrête proprement
       }
-      const text = await trackStep(`traduction de la page ${num}`, translateParagraph(paragraphs[i], sourceLang, targetLang));
+      const text = await trackStep(`traduction de la page ${num}`, translateParagraph(paragraphs[i], sourceLang, targetLang, { onEngineNeeded }));
       translated.push(text);
       if (!dom.engineStatus.hidden) showStatusBar(`Traduction de la page ${num}…`, ((i + 1) / paragraphs.length) * 100);
       // Chaque paragraphe s'écrit dès qu'il est prêt.
       if (stillWanted() && text != null) drawParagraph(pState, page, i, text, true);
     }
     clearTimeout(statusTimer);
-    statusTimer = null;
-
     if (!stillWanted()) return;
     pState.translated = translated;
     pState.overlayLangKey = langKey;
     hideStatusBar();
     offerDownload();
   } catch (err) {
+    clearTimeout(statusTimer);
     console.error("Traduction plein document impossible :", err);
     setFullDocTranslation(false);
     showStatusBar(friendlyTranslationError(err), null, true);
+  } finally {
+    clearTimeout(statusTimer);
   }
 }
 
@@ -183,11 +197,7 @@ function offerDownload() {
 // garde ses traductions en mémoire, seul le terme changé est remplacé).
 onGlossaryChange(() => {
   prefetched.clear();
-  state.pageState.forEach((pState, num) => {
-    pState.translated = null;
-    pState.overlayLangKey = null;
-    if (state.fullDocTranslationEnabled && pState.rendered) queueOverlay(num);
-  });
+  state.pageState.forEach((_, num) => invalidateTranslation(num));
 });
 
 // ─── Revoir l'original ─────────────────────────────────────────────────
@@ -210,6 +220,7 @@ function endPeek() {
 }
 
 document.addEventListener("pointerdown", (event) => {
+  swallowClick = false; // un appui long sans clic ne doit pas avaler le geste suivant
   if (!state.fullDocTranslationEnabled || event.button > 0) return;
   const span = event.target.closest?.(".text-block");
   const wrapper = span?.closest(".page-wrapper");

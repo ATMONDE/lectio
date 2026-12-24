@@ -5,7 +5,7 @@
 // s'applique ensuite partout (bulle, « Tout traduire », export PDF).
 import { dom } from "./dom.js";
 import { state } from "./state.js";
-import { LANGUAGES, loadEngine, isEngineReady, friendlyTranslationError } from "./translate.js";
+import { LANGUAGES, loadEngine, friendlyTranslationError } from "./translate.js";
 import { translateProtected, isProtectedWord } from "./protect.js";
 import { lookupTerm, removeTerm, allGlossary, glossaryReady } from "./glossary.js";
 import { openGlossaryDialog } from "./glossary-ui.js";
@@ -192,19 +192,19 @@ export async function openKeyTerms() {
     });
     summaryEl.textContent = `${LANGUAGES[from].label} → ${LANGUAGES[to].label} · ${terms.length} termes${doc.numPages > pages ? ` (sur les ${pages} premières pages)` : ""}`;
 
-    if (!isEngineReady(from, to)) {
-      statusEl.textContent = "Téléchargement du traducteur…";
+    const onEngineNeeded = async () => {
       await loadEngine(from, to, (p) => {
-        if (alive()) statusEl.textContent = `Téléchargement du traducteur… ${Math.round(p)} %`;
+        if (alive()) statusEl.textContent = `Préparation du traducteur… ${Math.round(p)} %`;
       });
-    }
+      if (alive()) statusEl.textContent = "Traduction des termes…";
+    };
     statusEl.textContent = "Traduction des termes…";
     for (let i = 0; i < terms.length; i += 1) {
       if (!alive()) return;
       // Traduction « du moteur », sans le glossaire : c'est elle qu'on juge.
       terms[i].translation = glossaryEntry(terms[i].term, from, to)
         ? null
-        : await translateProtected(terms[i].term, from, to);
+        : await translateProtected(terms[i].term, from, to, { onEngineNeeded });
       if (terms[i].translation == null) terms[i].translation = "";
       renderRow(rows[i], terms[i], from, to);
     }
