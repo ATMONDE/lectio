@@ -48,6 +48,15 @@ const ok = (name, pass, info = "") => console.log(pass ? "PASS" : "FAIL", name, 
   ok("liste serrée : un bloc par élément", has(/^• La porte est fermée\.$/) && has(/^• La fenêtre est ouverte\.$/) && has(/^• La lumière est allumée\.$/) && has(/^2\. Lisez le livre\.$/), lines.map((l) => l.text).join(" | "));
   ok("points de suspension dans une phrase : rien de coupé", has(/porte s'(?:est ouverte|ouvrit)|porte ouverte/) && has(/45°/) && has(/20 °C/));
 
+  const styles = () => page.evaluate(() => [...document.querySelectorAll('.page-wrapper[data-page-num="3"] .overlay-line :is(b, i)')].map((e) => `${e.tagName} ${e.textContent}`).join(" "));
+  const expected = /I facteur I (?:de I )?qualité.*B pertes B (?:de B )?paroi.*I mesuré/;
+  ok("gras et italique au milieu d'une phrase", expected.test(await styles()), await styles());
+  await page.click("#zoom-in-btn");
+  await page.waitForTimeout(1800);
+  ok("…gardés après un zoom", expected.test(await styles()), await styles());
+  await page.click("#zoom-out-btn");
+  await page.waitForTimeout(1200);
+
   // Liseuse : le sommaire sans ses numéros, la bibliographie en texte
   const reading = await page.evaluate(async () => {
     await (await import("/src/pdf-viewer.js")).goToPage(2);

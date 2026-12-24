@@ -17,6 +17,7 @@ import { budget } from "./device.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
 // Dépendance circulaire volontaire et sans risque : utilisée seulement
 // depuis des gestionnaires d'évènements, jamais au chargement du module.
+import { BOLD, ITALIC } from "./emphasis.js";
 import { onWordEnter, onWordLeave, onWordActivate } from "./hover-translate.js";
 
 const measureCtx = document.createElement("canvas").getContext("2d");
@@ -315,6 +316,30 @@ function markerOf(tokens, lines) {
   return { text: first.display, left: second.left };
 }
 
+// Passages en gras ou en italique dans un paragraphe qui ne l'est pas (ou
+// l'inverse), chacun avec sa phrase : voir emphasis.js.
+function emphasisOf(styled, text, sentences, lead, votes) {
+  const bold = votes.bold > votes.prose / 2;
+  const italic = votes.italic > votes.prose / 2;
+  const list = [];
+  styled.forEach(([a, b, isBold, isItalic]) => {
+    const marks = (isBold !== bold ? BOLD : "") + (isItalic !== italic ? ITALIC : "");
+    const last = list[list.length - 1];
+    if (last?.marks === marks && !text.slice(last.b, a).trim()) last.b = b;
+    else list.push({ a, b, marks });
+  });
+  return list
+    .filter(({ marks }) => marks)
+    .map(({ a, b, marks }) => {
+      while (a < b && /[^\p{L}\p{N}]/u.test(text[a])) a += 1;
+      while (b > a && /[^\p{L}\p{N}]/u.test(text[b - 1])) b -= 1;
+      const sentence = sentences.find((s) => a >= s.textStart && b <= s.textStart + s.text.length);
+      return { a: a - lead, b: b - lead, marks, sentence: sentence?.text, at: a - (sentence?.textStart || 0) };
+    })
+    .filter(({ a, b, sentence }) => sentence && b - a <= 80 && b - a < sentence.length * 0.7 && /\p{L}{2,}/u.test(text.slice(a + lead, b + lead)))
+    .slice(0, 8);
+}
+
 // Début en gras d'un paragraphe ordinaire (« Attention. », « Figure 2. ») :
 // le nombre de « . » et « : » qu'il contient, pour le retrouver traduit.
 function boldLeadOf(runs) {
@@ -430,6 +455,7 @@ function buildParagraph(lines, lang) {
   const tokens = [];
   const lineBoxes = [];
   const votes = { bold: 0, italic: 0, serif: 0, sans: 0, mono: 0, math: 0, prose: 0, total: 0 };
+  const styled = []; // [début, fin, gras, italique] de chaque fragment de texte
   // Passages en police de formules ou de code : gardés tels quels à la traduction.
   const special = [];
 
@@ -453,6 +479,7 @@ function buildParagraph(lines, lang) {
       // L'apparence du paragraphe se décide sur son texte, pas sur ses
       // formules (police mathématique, souvent à empattements et italique).
       if (!run.font?.math) {
+        styled.push([runStart, text.length, Boolean(run.font?.bold), Boolean(run.font?.italic)]);
         votes.prose += weight;
         if (run.font?.bold) votes.bold += weight;
         if (run.font?.italic) votes.italic += weight;
@@ -531,6 +558,7 @@ function buildParagraph(lines, lang) {
     justified: isJustified(lineBoxes),
     marker: markerOf(tokens, lineBoxes),
     boldLead: boldLeadOf(lines[0].runs),
+    emphasis: emphasisOf(styled, text, sentences, lead, votes),
     leaderRight: lines.length === 1 ? lines[0].runs[lines[0].runs.length - 1].leaderRight : undefined,
     folio: Boolean(lines[0].runs[0].afterLeader) && /^[\divxlc]+$/iu.test(text.trim()),
     // Boîte de chaque mot (repère du texte ci-dessus) : sert à recopier une

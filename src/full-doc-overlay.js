@@ -23,6 +23,7 @@ import { saveSetting, getSetting } from "./db.js";
 import { showStatusBar, hideStatusBar } from "./status-bar.js";
 import { toast } from "./toast.js";
 import { onGlossaryChange } from "./glossary.js";
+import { BOLD, ITALIC, STYLE_MARKS, findEmphasis, markStyles } from "./emphasis.js";
 import { buildPageModel } from "./text-layer.js";
 import { budget, trackStep } from "./device.js";
 
@@ -106,6 +107,15 @@ export function invalidateTranslation(num) {
   if (state.fullDocTranslationEnabled && pState.rendered) queueOverlay(num);
 }
 
+// Gras et italiques au milieu des phrases : repris juste après la traduction.
+async function restyle(num, langKey, stillWanted) {
+  const pState = state.pageState.get(num);
+  const changed = await findEmphasis(pState.paragraphs, pState.translated, ...langKey.split(":"), stillWanted);
+  if (!changed || !stillWanted()) return;
+  evenSizes(pState, pageGeometry(pState), pState.translated);
+  drawOverlay(num, false);
+}
+
 async function applyFullPageOverlay(num) {
   const doc = state.pdfDoc;
   const pState = state.pageState.get(num);
@@ -123,7 +133,9 @@ async function applyFullPageOverlay(num) {
   // Déjà traduite dans cette paire de langues (retour sur la page, zoom,
   // changement de couleur) : simple re-dessin, sans repasser par le moteur.
   if (pState.overlayLangKey === langKey && pState.translated?.length === paragraphs.length) {
+    evenSizes(pState, pageGeometry(pState), pState.translated);
     drawOverlay(num, false);
+    await restyle(num, langKey, stillWanted);
     return;
   }
 
@@ -173,6 +185,7 @@ async function applyFullPageOverlay(num) {
     if (evenSizes(pState, page, translated)) drawOverlay(num, false);
     hideStatusBar();
     offerDownload();
+    await restyle(num, langKey, stillWanted);
   } catch (err) {
     clearTimeout(statusTimer);
     console.error("Traduction plein document impossible :", err);
@@ -349,10 +362,14 @@ function detectOptical() {
 const drawnSize = (size) => (optical ? Math.max(OPTICAL_SIZE, size) : size);
 
 // Prépare la mesure ; ce que mesure le canvas est à multiplier par le retour.
-let boldFont = ""; // même police en gras, pour un début de paragraphe (BOLD)
+// Même police, avec le gras ou l'italique inversé : pour les mots marqués.
+let styledFonts = {};
 function measureAs(paragraph, size, bold) {
   const drawn = drawnSize(size);
-  boldFont = fontSpec(paragraph, drawn, true);
+  if (paragraph.boldLead || paragraph.styled) {
+    const slanted = { ...paragraph, italic: !paragraph.italic };
+    styledFonts = { [BOLD]: fontSpec(paragraph, drawn, !bold), [ITALIC]: fontSpec(slanted, drawn, bold), [BOLD + ITALIC]: fontSpec(slanted, drawn, !bold) };
+  }
   measureCtx.font = fontSpec(paragraph, drawn, bold);
   return size / drawn;
 }
@@ -413,6 +430,9 @@ function ensureFonts(paragraphs) {
   const specs = new Set(paragraphs.map((paragraph) => fontSpec(paragraph, 16)));
   // Une page scannée peut révéler du gras après analyse de l'encre.
   paragraphs.filter((p) => p.scanned || p.boldLead).forEach((p) => specs.add(fontSpec(p, 16, true)));
+  paragraphs.flatMap((p) => (p.emphasis || []).map((e) => [p, e.marks])).forEach(([p, marks]) =>
+    specs.add(fontSpec(marks.includes(ITALIC) ? { ...p, italic: !p.italic } : p, 16, marks.includes(BOLD) ? !p.bold : p.bold))
+  );
   return Promise.all(
     [...specs].map((spec) => {
       if (!fontLoads.has(spec)) fontLoads.set(spec, document.fonts.load(spec).catch(() => {}));
@@ -731,7 +751,9 @@ function withoutMarker(text, paragraph) {
 export function composeParagraph(pState, page, index, text) {
   let paragraph = pState.paragraphs[index];
   if (!paragraph?.lines.length) return [];
+  text = markStyles(text, paragraph);
   const body = withoutMarker(text || "", paragraph);
+  const bullet = body ? `${paragraph.marker.text} ` : ""; // pour le texte de l'export PDF
   if (body) {
     paragraph = hung(paragraph);
     text = body;
@@ -754,7 +776,7 @@ export function composeParagraph(pState, page, index, text) {
 
   const unit = measureAs(paragraph, layout.size, bold);
   const drawnFont = measureCtx.font;
-  const drawnBold = boldFont;
+  const fonts = styledFonts;
   const metrics = measureCtx.measureText("Hg");
   const ascent = metrics.fontBoundingBoxAscent * unit || layout.size * 0.8;
   const descent = metrics.fontBoundingBoxDescent * unit || layout.size * 0.2;
@@ -787,7 +809,9 @@ export function composeParagraph(pState, page, index, text) {
       blur: look.uneven && !slot.bare ? Math.max(2, slot.height * 0.3) : 0,
       color: look.color,
       font,
-      drawnBold,
+      styledFonts: fonts,
+      bold: Boolean(bold),
+      italic: Boolean(paragraph.italic),
       drawnFont, // pour un canvas : à peindre à l'échelle `unit`
       unit,
       optical: optical ? drawnSize(layout.size) : 0,
@@ -801,9 +825,9 @@ export function composeParagraph(pState, page, index, text) {
       scaleX: 1,
       wordSpacing: 0,
       // Formules recopiées de l'original, à l'échelle du texte traduit.
-      chips: content.text && /[\uE000\u2063]/u.test(content.text) ? chips : null,
+      chips: content.text && /[\uE000\u2063\u2064]/u.test(content.text) ? chips : null,
       chipScale,
-      plain: plainText(content.text, paragraph)?.replaceAll(BOLD, ""),
+      plain: (i === 0 && content.text ? bullet : "") + (plainText(content.text, paragraph)?.replace(STYLE_MARKS, "") ?? ""),
     };
     if (content.text) {
       if (content.width > slot.maxWidth) {
@@ -999,8 +1023,7 @@ function formulaChips(pState, paragraph) {
   return list;
 }
 
-// Marque (invisible) d'un mot en gras dans un paragraphe qui ne l'est pas.
-const BOLD = "\u2063";
+// Début de paragraphe en gras : marque ses mots (voir emphasis.js).
 function embolden(text, count) {
   if (!count) return text;
   let end = 0;
@@ -1010,11 +1033,17 @@ function embolden(text, count) {
     if (!count) break;
   }
   if (count || end > 90 || end >= text.trimEnd().length) return text;
-  return text.slice(0, end).replace(/(^|\s)(?=[^\s:])/gu, `$1${BOLD}`) + text.slice(end);
+  return text.slice(0, end).replace(STYLE_MARKS, "").replace(/(^|\s)(?=[^\s:])/gu, `$1${BOLD}`) + text.slice(end);
 }
 
 function splitMarked(text) {
-  return text.split(/(\uE000\d+\uE001|\u2063[^\s\uE000]+)/u).filter(Boolean);
+  return text.split(/(\uE000\d+\uE001|[\u2063\u2064]+[^\s\uE000\u2063\u2064]+)/u).filter(Boolean);
+}
+
+// Mot marqué : { marks, word }, ou null.
+function styledPart(part) {
+  const m = /^([\u2063\u2064]+)(.*)$/su.exec(part);
+  return m && { marks: m[1], word: m[2] };
 }
 
 function chipOf(part, chips) {
@@ -1023,13 +1052,14 @@ function chipOf(part, chips) {
 }
 
 function measureMarked(word, chips, scale, unit) {
-  if (!word.includes("\uE000") && !word.includes(BOLD)) return measureCtx.measureText(word).width * unit;
+  if (!/[\uE000\u2063\u2064]/u.test(word)) return measureCtx.measureText(word).width * unit;
   return splitMarked(word).reduce((sum, part) => {
     const chip = chipOf(part, chips);
-    if (part.startsWith(BOLD)) {
+    const styled = styledPart(part);
+    if (styled) {
       const font = measureCtx.font;
-      measureCtx.font = boldFont;
-      const width = measureCtx.measureText(part.slice(1)).width * unit;
+      measureCtx.font = styledFonts[styled.marks] || font;
+      const width = measureCtx.measureText(styled.word).width * unit;
       measureCtx.font = font;
       return sum + width;
     }
@@ -1041,10 +1071,12 @@ function measureMarked(word, chips, scale, unit) {
 function appendMarked(inner, op) {
   splitMarked(op.text).forEach((part) => {
     const chip = chipOf(part, op.chips);
-    if (part.startsWith(BOLD)) {
-      const strong = document.createElement("b");
-      strong.style.fontWeight = "700";
-      strong.textContent = part.slice(1);
+    const styled = styledPart(part);
+    if (styled) {
+      const strong = document.createElement(styled.marks.includes(BOLD) ? "b" : "i");
+      strong.style.fontWeight = op.bold !== styled.marks.includes(BOLD) ? "700" : "400";
+      strong.style.fontStyle = op.italic !== styled.marks.includes(ITALIC) ? "italic" : "normal";
+      strong.textContent = styled.word;
       inner.append(strong);
       return;
     }
@@ -1074,10 +1106,11 @@ function paintMarked(ctx, op) {
   let x = 0;
   splitMarked(op.text).forEach((part) => {
     const chip = chipOf(part, op.chips);
-    if (part.startsWith(BOLD)) {
-      ctx.font = op.drawnBold;
-      ctx.fillText(part.slice(1), x, 0);
-      x += ctx.measureText(part.slice(1)).width;
+    const styled = styledPart(part);
+    if (styled) {
+      ctx.font = op.styledFonts[styled.marks] || op.drawnFont;
+      ctx.fillText(styled.word, x, 0);
+      x += ctx.measureText(styled.word).width;
       ctx.font = op.drawnFont;
       return;
     }

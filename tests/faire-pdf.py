@@ -130,6 +130,7 @@ for t in ["\u2022 The door is closed.", "\u2022 The window is open.", "\u2022 Th
 y -= 20
 for t in ["1. Open the box.", "2. Read the book.", "3. Close the door."]: c.drawString(60, y, t); y -= 13
 y -= 20
+y = put("The <i>quality factor</i> of the chamber depends on the <b>wall losses</b> and on the antenna. This value is never negative, and <i>it must be measured</i> before each test.", 60, y, 475) - 10
 put("We waited..... and then the door opened. The angle is 45\u00b0 and the temperature is 20 \u00b0C.", 60, y, 475)
 c.save()
 print("PDF d'essai dans", out)

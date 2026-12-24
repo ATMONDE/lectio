@@ -603,14 +603,14 @@ const LEADING_WORDS = {
 const wordCount = (part) => (part.match(/\p{L}{3,}/gu) || []).length;
 
 /** Un vrai mot de la phrase que le moteur n'a relié à rien : prudence. */
-export function hasOrphan(map, source) {
+export function hasOrphan(map, source, except = null) {
   return [...source.matchAll(/\p{L}{4,}/gu)].some(
-    ({ index, 0: word }) => !map.links.some((link) => link.a < index + word.length && link.b > index)
+    ({ index, 0: word }) => !(except && index < except.b && index + word.length > except.a) && !map.links.some((link) => link.a < index + word.length && link.b > index)
   );
 }
 
 /** Place, dans `map.target`, de la traduction de source[a, b[ (sans son article), ou null. */
-export function termSpan(map, source, { a, b }, sourceLang, targetLang) {
+export function termSpan(map, source, { a, b, passage }, sourceLang, targetLang) {
   const own = map.links.filter((link) => link.a < b && link.b > a);
   if (!own.length) return null;
   let start = Math.min(...own.map((link) => link.c));
@@ -630,7 +630,7 @@ export function termSpan(map, source, { a, b }, sourceLang, targetLang) {
   if (lead && start + lead[0].length < end) start += lead[0].length;
   // Un mot de la phrase sans traduction, et un passage plus long que le
   // terme : il contient sans doute ce mot (« brewer rotates »).
-  if (wordCount(map.target.slice(start, end)) > wordCount(source.slice(a, b)) && hasOrphan(map, source)) return null;
+  if (wordCount(map.target.slice(start, end)) > wordCount(source.slice(a, b)) && hasOrphan(map, source, passage ? { a, b } : null)) return null;
   return { start, end };
 }
 

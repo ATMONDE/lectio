@@ -525,6 +525,16 @@ Reste : une étiquette de schéma traduite peut couper un trait.
 
 `CACHE_VERSION` : `lectio-shell-v49`.
 
+## Gras et italique au milieu d'une phrase — le 24/12/2026
+
+- `emphasisOf` (`text-layer.js`) relève les passages dont le style s'écarte de celui du paragraphe ; `src/emphasis.js` retrouve leurs mots dans la traduction (`mapWords`, `termSpan`) et les marque (U+2063 gras, U+2064 italique) au moment de composer.
+- La page s'affiche d'abord traduite, les styles suivent. Le résultat est gardé dans la mémoire des traductions ; le moteur n'est jamais réveillé pour un simple style.
+- En cas de doute sur les mots à marquer, le passage reste dans le style du paragraphe.
+- Export PDF : mêmes styles ; les puces et numéros sont dans le texte copiable.
+- Une étiquette que le dessin traverse déjà dans l'original reste recouverte par son cache.
+
+`CACHE_VERSION` : `lectio-shell-v50`.
+
 ## Plantages iPhone : mesures dans le vrai moteur de Safari — le 27/11/2026 (suite)
 
 Les plantages continuaient sur iPhone. Le moteur de Safari (WebKit 26.6, via Playwright) a pu être installé dans l'environnement de travail : toutes les mesures précédentes, faites dans Chromium, sous-estimaient fortement le problème. Mémoire des processus WebKit, iPhone 15 émulé, site réel :

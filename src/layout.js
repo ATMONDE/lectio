@@ -280,7 +280,7 @@ export async function translateOnPage({ blocks, model, canvas, ctx, from, to, al
     if (text != null) painted.push(composeParagraph(pseudo, geometry, i, text));
   }
   if (!alive()) return null;
-  painted.forEach((ops) => paintParagraph(ctx, ops));
+  paintParagraph(ctx, painted.flat());
   return blocks.map((block) =>
     painted
       .flat()

@@ -13,6 +13,7 @@ import { releasePage } from "./pdf-viewer.js";
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { drawPage, modelOfPage } from "./page-model.js";
+import { findEmphasis } from "./emphasis.js";
 import { translateParagraphs } from "./protect.js";
 import { LANGUAGES, loadEngine, friendlyTranslationError } from "./translate.js";
 import { composeParagraph, evenSizes, paintParagraph, pageGeometry, ensureFonts } from "./full-doc-overlay.js";
@@ -265,10 +266,13 @@ async function exportPage(doc, num, sourceLang, targetLang, writer, { bilingual 
       await translateParagraphs(model, sourceLang, targetLang, { onEngineNeeded, onEach: (text) => texts.push(text), wanted: () => !cancelled, ahead: 5 });
     }
     if (cancelled) return;
+    await findEmphasis(model, texts, sourceLang, targetLang, () => !cancelled);
     evenSizes(pseudo, geometry, texts);
     const all = texts.map((text, i) => (text == null ? [] : composeParagraph(pseudo, geometry, i, text)));
+    // Tous les caches, puis tous les textes : la ligne du dessous ne rogne pas
+    // les jambages (p, g, q) de celle du dessus.
+    paintParagraph(ctx, all.flat());
     all.forEach((ops) => {
-      paintParagraph(ctx, ops);
       textOps.push(...ops.filter((op) => op.text).map((op) => ({ ...op, text: op.plain ?? op.text })));
     });
   }
