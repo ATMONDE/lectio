@@ -707,7 +707,7 @@ Suite à une fausse alerte ("le site refuse de s'ouvrir pour mes amis", en réal
 
 **Ajouté dans `vercel.json` (nouveau fichier), sans risque de casser l'app** :
 - `X-Content-Type-Options: nosniff` — empêche le navigateur de deviner un autre type de fichier que celui déclaré (protection basique contre certaines attaques par injection de contenu).
-- `X-Frame-Options: DENY` — empêche que Lectio soit chargé dans une `<iframe>` sur un autre site (protection contre le "clickjacking").
+- `X-Frame-Options: DENY` — empêche que Lectio soit chargé dans une `<iframe>` sur un autre site (protection contre le "clickjacking"). **Remplacé le 24/12/2026** par `frame-ancestors https://atmonde.com` dans la Content-Security-Policy : seule l'application Atmonde peut afficher Lectio, sans la barre du navigateur.
 - `Referrer-Policy: strict-origin-when-cross-origin` — limite les informations envoyées à un autre site quand on clique un lien sortant.
 - `Permissions-Policy` — désactive explicitement l'accès caméra/micro/géolocalisation/paiement/USB, qu'on n'utilise nulle part dans l'app.
 
