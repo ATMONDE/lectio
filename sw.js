@@ -2,10 +2,9 @@
 // "Correction du cache").
 //
 // Stratégie :
-//  - nos propres fichiers (HTML/CSS/JS) : "network-first" — toujours la
-//    version en ligne quand le réseau répond, le cache seulement hors
-//    connexion. Un déploiement est donc visible dès le rechargement suivant ;
-//  - polices (Google Fonts) : "cache-first".
+//  - nos propres fichiers : le cache d'abord, installés ensemble sous
+//    CACHE_VERSION. Une nouvelle version arrive par le bandeau « Recharger » ;
+//  - moteurs (traduction, lecture des scans) : gardés au premier usage.
 // pdf.js, Tesseract.js et Motion sont servis depuis vendor/ (notre propre
 // origine) : ils font partie des fichiers de l'app.
 //
@@ -176,6 +175,7 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("message", (event) => {
   if (event.data === "skip-waiting") self.skipWaiting();
+  if (event.data === "version") event.ports[0]?.postMessage(CACHE_VERSION);
 });
 
 self.addEventListener("activate", (event) => {

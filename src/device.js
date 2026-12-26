@@ -207,6 +207,22 @@ export function useEngine(name, task) {
   return run;
 }
 
+// La version vit à un seul endroit : CACHE_VERSION, dans sw.js, que chaque
+// mise en ligne rend unique. Le service worker en service dit la sienne ;
+// sans lui, les fichiers viennent du réseau, comme sw.js.
+async function runningVersion() {
+  const worker = navigator.serviceWorker?.controller;
+  const name = worker
+    ? await new Promise((resolve) => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = (event) => resolve(event.data);
+        setTimeout(resolve, 1500);
+        worker.postMessage("version", [port2]);
+      })
+    : await fetch("./sw.js", { cache: "no-store" }).then((response) => response.text()).catch(() => "");
+  return /lectio-shell-(v[\w-]+)/.exec(name || "")?.[1] || "inconnue";
+}
+
 /** Envoie le rapport du dernier plantage (sur demande de l'utilisateur). */
 export async function sendCrashReport() {
   const incident = lastIncident();
@@ -217,7 +233,7 @@ export async function sendCrashReport() {
     screen: `${screen.width}x${screen.height} @${window.devicePixelRatio}`,
     memory: navigator.deviceMemory ? `${navigator.deviceMemory} Go` : "inconnue",
     safeMode,
-    version: document.querySelector('meta[name="lectio-version"]')?.content || "",
+    version: await runningVersion(),
   };
   const response = await fetch("./api/report", {
     method: "POST",
