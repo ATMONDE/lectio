@@ -7,7 +7,7 @@ const TMP = path.join(os.tmpdir(), "lectio-tests");
 const vercel = JSON.parse(fs.readFileSync(path.join(ROOT, "vercel.json")));
 const HEADERS = Object.fromEntries(vercel.headers[0].headers.map((h) => [h.key, h.value.replace(/; upgrade-insecure-requests/, "")]));
 const MODELS = vercel.rewrites.find((r) => r.source.startsWith("/models/")).destination.replace(":path*", "");
-const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".pdf": "application/pdf", ".webmanifest": "application/manifest+json" };
+const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".pdf": "application/pdf", ".webmanifest": "application/manifest+json" };
 
 function model(name) {
   const file = path.join(TMP, "models", name);
@@ -23,7 +23,7 @@ function serve() {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       let url = decodeURIComponent(req.url.split("?")[0]);
-      if (url === "/") url = "/index.html";
+      if (url.endsWith("/")) url += "index.html";
       const file = path.join(ROOT, path.normalize(url));
       try {
         const body = fs.readFileSync(url.startsWith("/models/") ? model(url.slice(8)) : file);

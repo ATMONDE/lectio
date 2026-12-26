@@ -16,7 +16,7 @@
 // et incrémenter CACHE_VERSION. Un fichier oublié ici n'est pas disponible
 // au premier lancement hors connexion (c'était le cas de tous les modules
 // issus de la modularisation jusqu'à la v3).
-const CACHE_VERSION = "lectio-shell-v54";
+const CACHE_VERSION = "lectio-shell-v55";
 
 const APP_SHELL = [
   "./",
@@ -156,6 +156,8 @@ const APP_SHELL = [
 const ENGINE_CACHE = "lectio-engine-v1";
 const isEngine = (url) => url.pathname.endsWith("/bergamot-translator-worker.wasm") || url.pathname.includes("/vendor/tesseract/");
 
+const isGuide = (url) => /^\/(?:guides|traduire-un-pdf-en-francais|lire-un-pdf-scanne)(?:\/|$)/.test(url.pathname);
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
@@ -205,6 +207,9 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/models/")) return;
 
   if (url.pathname.startsWith("/api/")) return;
+  // Les pages de présentation (dossier par dossier) ne sont pas l'application :
+  // sans cette ligne, l'accueil s'ouvrirait à leur place.
+  if (isGuide(url)) return;
 
   // Fichiers du site : le cache d'abord (l'application s'ouvre sans attendre
   // le réseau). Ils forment un tout, installé ensemble sous CACHE_VERSION :

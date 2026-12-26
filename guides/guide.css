@@ -1,0 +1,132 @@
+/* Les pages de présentation, trouvées par un moteur de recherche. Mêmes jetons que l'application. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--desk);
+  color: var(--text);
+  font: 17px/1.6 var(--sans);
+}
+a {
+  color: var(--accent-text);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.guide-top,
+.guide-foot,
+.guide {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: var(--s4);
+}
+.guide-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--touch);
+  color: var(--text);
+  font: italic 22px var(--serif);
+  text-decoration: none;
+}
+.guide-brand img {
+  border-radius: var(--radius-s);
+}
+.guide h1 {
+  margin: var(--s5) 0 var(--s4);
+  font: 500 clamp(32px, 6vw, 48px) / 1.1 var(--serif);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.guide h2 {
+  margin: var(--s7) 0 var(--s2);
+  font: 500 24px/1.25 var(--serif);
+}
+.guide :is(p, ol, ul) {
+  max-width: 64ch;
+}
+.guide li {
+  margin-bottom: var(--s2);
+}
+.guide-lede {
+  color: var(--text-muted);
+  font: 20px/1.5 var(--serif);
+}
+.guide-open {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  margin: var(--s3) 0;
+  padding: 0 var(--s5);
+  border-radius: var(--radius-m);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+.guide-open:hover {
+  background: var(--accent-press);
+}
+.guide-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s4);
+  margin: var(--s6) 0;
+}
+.guide-pair p {
+  margin: 0 0 var(--s2);
+  font-size: 15px;
+  font-weight: 700;
+}
+.guide-pair img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-s);
+}
+.guide-pair figcaption {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  font-size: 15px;
+}
+.guide-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s5);
+  margin-top: var(--s7);
+  border-top: 1px solid var(--rule);
+  color: var(--text-muted);
+  font-size: 15px;
+}
+.signature {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--touch);
+  color: inherit;
+  text-decoration: none;
+}
+.signature-symbol {
+  height: 22px;
+}
+.signature-word {
+  height: 10px;
+  fill: var(--text);
+}
+.atmonde-m {
+  stroke: var(--onde);
+}
+.atmonde-a {
+  stroke: var(--text);
+}
+@media (max-width: 640px) {
+  .guide-pair {
+    grid-template-columns: 1fr;
+  }
+}
