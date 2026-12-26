@@ -26,12 +26,16 @@ Jamais : le nom ou le contenu d'un document, une langue lue, un cookie, un numé
 | Dans le bureau | Il faut confier au bureau une clé Vercel, qui peut ouvrir bien plus que Lectio | Par la prise, comme les autres outils |
 | Prix | Gratuit dans une limite | Gratuit si l'on trouve une base gratuite |
 
-## Ce qui n'est pas vérifié
+## Ce qui reste à confirmer
 
-- La limite gratuite exacte de Vercel, la durée de conservation, et l'absence de cookie : la page officielle n'était pas accessible
-  pendant ce travail. **À lire avant d'activer** : vercel.com/docs/analytics.
+- **Lu dans des résultats de recherche seulement** (26 déc. 2026, les pages de Vercel n'ont pas pu être ouvertes) : l'offre gratuite
+  compterait 50 000 événements par mois, visibles pendant un mois. Au-delà, encore 3 jours de collecte puis 7 jours de pause, sans facture.
+  Source à relire : vercel.com/docs/analytics/limits-and-pricing.
+- **Pas vérifié du tout** : l'absence de cookie, et combien de temps vit le numéro de visiteur. **À lire avant d'activer** :
+  vercel.com/docs/analytics/privacy-policy.
 - Où garder les totaux de B. Les deux bases gratuites sont déjà prises par S2S et Scolaris. Les y mêler n'est pas souhaitable.
-- L'offre actuelle de l'hébergeur est la gratuite : ses conditions sont à relire si un outil devient payant.
+- L'offre actuelle de l'hébergeur est la gratuite, qui serait réservée à un usage personnel ou non commercial. Lectio, libre et gratuit,
+  semble y entrer ; les conditions sont à relire si un outil devient payant.
 
 ## Recommandation : A pour commencer, réduit au minimum
 
