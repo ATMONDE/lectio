@@ -23,7 +23,6 @@ const ok = (name, pass, info = "") => console.log(pass ? "PASS" : "FAIL", name, 
     return page.evaluate(async () => {
       const { state } = await import("/src/state.js");
       const pages = [];
-      const fonts = new Set();
       let links = 0;
       for (let n = 1; n <= state.pdfDoc.numPages; n += 1) {
         const p = await state.pdfDoc.getPage(n);

@@ -105,7 +105,7 @@ function translateSpan(span) {
   pin(spans);
   // Un mot se traduit dans le sens de sa phrase, pas isolément.
   const context = state.currentMode === "word" ? getWordContext(span) : null;
-  triggerTranslation(getTextForMode(span), span, state.currentMode, context, keptMessage(span, context));
+  triggerTranslation(getTextForMode(span), span, context, keptMessage(span, context));
 }
 
 export const KEPT_WORD = "Formule, code ou adresse : gardé tel quel, Lectio ne le traduit pas.";
@@ -201,7 +201,7 @@ function showSelectionButton(range, text) {
       closest: (selector) => startEl?.closest(selector) ?? null,
     };
     hideSelectionButton();
-    triggerTranslation(text, virtualAnchor, "selection");
+    triggerTranslation(text, virtualAnchor);
   };
 }
 
@@ -341,7 +341,7 @@ function setBubbleLoading(message) {
   dom.bubbleActions.hidden = true;
 }
 
-export async function triggerTranslation(text, anchorEl, mode = state.currentMode, context = null, kept = null) {
+export async function triggerTranslation(text, anchorEl, context = null, kept = null) {
   if (!text || !text.trim()) return;
   const link = linkOf(anchorEl);
   glossLink.hidden = !link;

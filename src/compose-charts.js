@@ -55,7 +55,7 @@ function drawSlices({ series: [{ values }], slices }, { x, y, w, h }, path) {
 }
 
 // Graduations rondes : 1, 2, 5, 10… environ cinq intervalles.
-export function scaleOf(low, high) {
+function scaleOf(low, high) {
   const raw = (high - low || 1) / 5;
   const power = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 5, 10].find((n) => n * power >= raw * 0.999) * power;

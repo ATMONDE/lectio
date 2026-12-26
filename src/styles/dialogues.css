@@ -173,11 +173,6 @@ body[data-view="home"] .toasts {
 .choice-text strong {
   font-size: 14px;
 }
-.choice-text small {
-  color: var(--text-muted);
-  font-size: 12.5px;
-  line-height: 1.35;
-}
 .choice-range {
   flex-direction: row;
   flex-wrap: wrap;
@@ -218,9 +213,6 @@ body[data-view="home"] .toasts {
   background:
     repeating-linear-gradient(to bottom, transparent 0 4px, var(--accent) 4px 5px) 4px 5px / 12px 17px no-repeat,
     var(--surface);
-}
-.export-note {
-  font-size: 12.5px;
 }
 .export-ready-mark {
   display: grid;

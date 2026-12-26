@@ -31,7 +31,7 @@ export function isInstalled() {
 }
 
 /** Identifie le navigateur et l'appareil (assez pour choisir les bonnes consignes). */
-export function detectBrowser(ua = navigator.userAgent, nav = navigator) {
+function detectBrowser(ua = navigator.userAgent, nav = navigator) {
   const isIOS = /iPad|iPhone|iPod/.test(ua) || (nav.platform === "MacIntel" && nav.maxTouchPoints > 1);
   const isAndroid = /Android/.test(ua);
   const inApp = /FBAN|FBAV|FB_IAB|Instagram|Line\/|WhatsApp|Snapchat|TikTok|musical_ly|Twitter|LinkedInApp|Pinterest|MicroMessenger|; wv\)/.test(ua);
@@ -42,7 +42,7 @@ export function detectBrowser(ua = navigator.userAgent, nav = navigator) {
   else if (/OPR\/|OPT\/|OPiOS/.test(ua)) name = "opera";
   else if (/CriOS|Chrome|Chromium/.test(ua)) name = "chrome";
   else if (/Safari/.test(ua)) name = "safari";
-  return { name, isIOS, isAndroid, isMobile: isIOS || isAndroid, inApp };
+  return { name, isIOS, isAndroid, inApp };
 }
 
 function instructions() {

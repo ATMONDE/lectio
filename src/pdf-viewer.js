@@ -335,7 +335,7 @@ export async function openViewer(startPage, { keepTranslations = false } = {}) {
 }
 
 // Zoom et redimensionnement : même document, même page, nouvelle échelle.
-export function rerenderPages() {
+function rerenderPages() {
   if (!state.pdfDoc) return Promise.resolve();
   return openViewer(state.currentPage, { keepTranslations: true });
 }

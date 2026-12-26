@@ -99,11 +99,11 @@ function readTrail() {
   }
 }
 /** Dernières étapes, au moment du chargement (celles de la visite qui a planté). */
-export const previousTrail = readTrail();
+const previousTrail = readTrail();
 
 let stepId = 0;
 /** Note le début d'une opération lourde ; retourne de quoi la clore. */
-export function beginStep(label) {
+function beginStep(label) {
   stepId += 1;
   const id = stepId;
   writeFlag(STEPS_KEY, JSON.stringify([...readSteps(), { id, tab: TAB, label, t: Date.now() }]));

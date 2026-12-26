@@ -214,7 +214,7 @@ function parseHocr(hocrHtml, unit) {
 }
 
 /** Décharge le moteur de reconnaissance s'il ne travaille pas (voir device.js). */
-export async function releaseOcrEngine() {
+async function releaseOcrEngine() {
   if (!current) return;
   const { workerPromise } = current;
   current = null;

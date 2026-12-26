@@ -70,7 +70,7 @@ function write(storeName, key, value, doc) {
   flushTimer ||= setTimeout(flushMemory, FLUSH_MS);
 }
 
-export async function flushMemory() {
+async function flushMemory() {
   clearTimeout(flushTimer);
   flushTimer = null;
   const batches = Object.entries(pending).map(([name, map]) => [name, [...map.values()]]);

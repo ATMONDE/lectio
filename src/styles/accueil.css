@@ -440,11 +440,6 @@ main {
   margin: 0;
   padding-left: 18px;
 }
-.settings-credit {
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--text-muted);
-}
 
 /* ─── Signature de la marque mère ─── */
 .signature {

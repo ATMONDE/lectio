@@ -75,20 +75,10 @@
   background: var(--accent-tint);
   color: var(--accent-strong);
 }
-.btn-quiet[aria-pressed="true"] {
-  border-color: color-mix(in oklab, var(--accent) 45%, transparent);
-}
 
 .btn-danger {
   background: var(--danger);
   color: var(--on-accent);
-}
-.btn-danger-quiet {
-  color: var(--danger);
-  border-color: color-mix(in oklab, var(--danger) 45%, transparent);
-}
-.btn-danger-quiet:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--danger) 10%, transparent);
 }
 
 .link-btn {
@@ -106,8 +96,4 @@
 }
 .link-btn:hover {
   color: var(--accent-strong);
-}
-.link-btn .icon {
-  width: 16px;
-  height: 16px;
 }

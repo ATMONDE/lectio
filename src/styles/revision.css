@@ -1,7 +1,4 @@
 /* ─── Révision (cartes du carnet) ───────────────────────────────────── */
-.review-chip {
-  margin-left: auto;
-}
 .review-dialog {
   width: min(560px, calc(100vw - 24px));
   padding: 18px 22px 22px;
@@ -129,11 +126,6 @@
 .review-main-btn {
   justify-content: center;
   min-height: 46px;
-}
-.dialog .review-hint {
-  margin: 0;
-  font-size: 12.5px;
-  text-align: center;
 }
 .review-done {
   display: flex;

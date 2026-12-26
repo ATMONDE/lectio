@@ -179,7 +179,7 @@ function sameWord(x, y) {
 }
 
 /** { translation, others } : la traduction retenue et les autres rencontrées. */
-export async function translateTerm(term, sentences, chosen, from, to, options = {}) {
+async function translateTerm(term, sentences, chosen, from, to, options = {}) {
   const alone = (await translateProtected(term, from, to, options)) || "";
   const groups = []; // { forms: Map(forme → n), count }
   for (const { sentence, a, b } of samplesFor(term, sentences, chosen)) {

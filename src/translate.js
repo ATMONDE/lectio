@@ -322,7 +322,7 @@ function resetTranslator() {
 }
 
 /** Décharge le moteur s'il ne travaille pas (rechargé à la demande suivante). */
-export function releaseTranslator() {
+function releaseTranslator() {
   if (!translator || busy || queue.length) return;
   resetTranslator();
 }

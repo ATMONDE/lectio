@@ -41,7 +41,7 @@ function threshold(grey) {
 }
 
 // La plus grande zone claire d'un seul tenant : la feuille.
-function sheetMask({ grey, width, height }, limit) {
+function sheetMask({ grey, width }, limit) {
   const label = new Int32Array(grey.length);
   const queue = new Int32Array(grey.length);
   let [best, bestSize] = [0, 0];
@@ -84,7 +84,7 @@ function fitLine(points) {
 }
 
 /** Les coins de la feuille [haut-gauche, haut-droit, bas-droit, bas-gauche], ou null. */
-export function findSheet(canvas) {
+function findSheet(canvas) {
   const look = smallGrey(canvas, LOOK);
   const { width, height, scale } = look;
   const { at, gap } = threshold(look.grey);

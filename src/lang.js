@@ -42,7 +42,7 @@ function savePrefs() {
   }
 }
 
-export function syncLangUi() {
+function syncLangUi() {
   const source = dom.sourceLangSelect.value;
   const target = dom.targetLangSelect.value;
   const same = source === target;

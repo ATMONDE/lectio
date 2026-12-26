@@ -106,17 +106,6 @@
   gap: 2px;
 }
 
-/* ─── Choix en icônes (réglages) ─── */
-.seg-icons label > span {
-  min-width: 44px;
-  min-height: 36px;
-  padding: 0;
-}
-.seg-icons .icon {
-  width: 21px;
-  height: 21px;
-}
-
 /* ─── La marge vivante (ordinateur) ─── */
 .margin-notes {
   position: absolute;
@@ -193,12 +182,6 @@ body.fulldoc-on .margin-notes {
   font-weight: 400;
   color: var(--text-muted);
 }
-.seg-aa {
-  font-family: var(--serif);
-}
-.seg-aa[data-size="1"] { font-size: 14px !important; }
-.seg-aa[data-size="1.25"] { font-size: 18px !important; }
-.seg-aa:not([data-size="1"], [data-size="1.25"]) { font-size: 22px !important; }
 .ink-swatches {
   justify-content: space-between;
 }

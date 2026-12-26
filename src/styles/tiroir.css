@@ -369,9 +369,6 @@
   justify-content: space-between;
   gap: 14px;
 }
-.settings-row > div {
-  min-width: 0;
-}
 
 .ink-swatches {
   display: flex;

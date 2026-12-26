@@ -65,7 +65,7 @@ const ARTICLES = {
 };
 
 /** Traduction fixée, sans son article, et genre connu ("m", "f") ou null. */
-export function termForm(tgt, to) {
+function termForm(tgt, to) {
   for (const [re, gender] of ARTICLES[to] || []) {
     if (re.test(tgt) && tgt.replace(re, "").trim()) return { value: tgt.replace(re, "").trim(), gender };
   }

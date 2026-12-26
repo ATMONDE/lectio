@@ -249,7 +249,7 @@ async function prefetchAhead(fromPage) {
 // ─── Dessin ────────────────────────────────────────────────────────────
 
 /** (Re)dessine toute la sur-couche d'une page à partir des traductions en cache. */
-export function drawOverlay(num, animated = false) {
+function drawOverlay(num, animated = false) {
   const pState = state.pageState.get(num);
   if (!pState?.overlayEl || !pState.translated) return;
   const page = pageGeometry(pState);

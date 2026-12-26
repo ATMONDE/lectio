@@ -11,7 +11,7 @@ import { freeCanvas } from "./device.js";
 
 // ─── Lecture de la mise en page ────────────────────────────────────────
 
-export const boxOf = (paragraph) => {
+const boxOf = (paragraph) => {
   const left = Math.min(...paragraph.lines.map((l) => l.left));
   const top = Math.min(...paragraph.lines.map((l) => l.top));
   const right = Math.max(...paragraph.lines.map((l) => l.left + l.width));
@@ -24,7 +24,7 @@ export const inside = (a, b) => {
   const y = a.top + a.height / 2;
   return x >= b.left && x <= b.left + b.width && y >= b.top && y <= b.top + b.height;
 };
-export const union = (a, b) => {
+const union = (a, b) => {
   const left = Math.min(a.left, b.left);
   const top = Math.min(a.top, b.top);
   return {

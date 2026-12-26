@@ -519,7 +519,6 @@ function touchWord(el, event) {
   triggerTranslation(
     word,
     anchor,
-    "word",
     { word, sentence: sentence.text, position: Math.max(0, offset - sentence.textStart), onResult: (result) => markAnswer(el, result) },
     isProtectedWord(word, sentence.text) ? KEPT_WORD : null
   );

@@ -1,6 +1,5 @@
 // PDF protégé, EPUB, sauvegarde, thème de nuit.
 const { chromium } = require("playwright");
-const fs = require("fs");
 const { execFileSync } = require("child_process");
 const { serve, PDF, IMAGES } = require("./serveur");
 const ok = (name, pass, info = "") => console.log(pass ? "PASS" : "FAIL", name, info);

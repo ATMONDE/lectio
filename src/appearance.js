@@ -36,7 +36,7 @@ export function getAppearance() {
   return { theme: prefs.theme || "auto", ink, tint: prefs.tint !== false };
 }
 
-export function resolvedTheme() {
+function resolvedTheme() {
   const { theme } = getAppearance();
   if (theme !== "auto") return theme;
   return systemDark.matches ? "night" : "paper";
@@ -52,7 +52,7 @@ export function setAppearance(patch) {
   applyAppearance();
 }
 
-export function applyAppearance() {
+function applyAppearance() {
   const { ink, tint } = getAppearance();
   const theme = resolvedTheme();
   const root = document.documentElement;
