@@ -35,6 +35,8 @@ const SLUGS = ["traduire-un-pdf-en-francais", "lire-un-pdf-scanne"];
   const page = await (await browser.newContext()).newPage();
   await page.goto(site.url);
   await page.evaluate(async () => { await navigator.serviceWorker.ready; if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener("controllerchange", r, { once: true })); });
+  const linked = await page.evaluate(() => [...document.querySelectorAll(".home-foot a")].map((x) => x.getAttribute("href")));
+  ok("l'accueil mène à chaque page", SLUGS.every((slug) => linked.includes(`/${slug}/`)), linked.join());
   await page.goto(`${site.url}${SLUGS[0]}/`);
   ok("la page s'ouvre aussi avec Lectio installé", (await page.locator("h1").innerText()) === "Traduire un PDF en français");
   await page.locator(".guide-open").first().click();
