@@ -48,7 +48,7 @@ Avec des documents inventés pour l'occasion.
 | ![Une page entière traduite, mise en page gardée](docs/maquette/09-tout-traduire-fidele.jpg) | ![Le thème Nuit, encre Forêt](docs/maquette/05-nuit-encre-foret.jpg) |
 | ![L'accueil sur téléphone](docs/maquette/08-mobile-pupitre.jpg) | ![La traduction d'une phrase sur téléphone](docs/maquette/07-mobile-glose.jpg) |
 
-Et les [réglages](docs/maquette/04-reglages.jpg).
+Et une [page scannée traduite](docs/maquette/10-tout-traduire-scan.jpg), et les [réglages](docs/maquette/04-reglages.jpg).
 
 ## Stack technique (MVP à 0 €, même à l'échelle)
 

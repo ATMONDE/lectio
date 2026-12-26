@@ -187,4 +187,24 @@ desk = Image.new("RGB", (1500, 2000), "#4a3524")
 desk.paste(paper.transform(desk.size, Image.PERSPECTIVE, k, Image.BICUBIC), (0, 0), mask.transform(desk.size, Image.PERSPECTIVE, k, Image.BICUBIC))
 desk.save(os.path.join(images, "IMG_2050.jpg"), quality=88)
 paper.rotate(-5, Image.BICUBIC, fillcolor="#f1efe8").save(os.path.join(images, "IMG_2051.jpg"), quality=88)
+# Page scannée avec titre, sous-titre, intertitre et paragraphes : le bruit change, le découpage non
+import random
+random.seed(7)
+def scan_page(name):
+    page = Image.new("L", (1240, 1754), 238); d = ImageDraw.Draw(page); y = 150
+    serif = "/usr/share/fonts/truetype/liberation/LiberationSerif-%s.ttf"
+    face = lambda style, size: ImageFont.truetype(serif % style, size) if os.path.exists(serif % style) else font.font_variant(size=size)
+    for style, size, lead, after, lines in [
+        ("Bold", 54, 64, 12, ["How forests make rain"]), ("Italic", 30, 40, 34, ["A short introduction for students"]),
+        ("Regular", 31, 44, 23, ["A tree does not keep all the water it drinks. Most of it leaves", "through the leaves and returns to the air as vapour. A large", "tree can release several hundred litres in a single day."]),
+        ("Bold", 35, 45, 12, ["From the leaf to the cloud"]),
+        ("Regular", 31, 44, 23, ["This vapour rises, cools and forms clouds. The wind then", "carries the clouds further inland, where the rain falls again.", "The same water can fall several times."]),
+        ("Regular", 31, 44, 23, ["When a forest is cut down, this cycle becomes weaker. The", "soil dries faster, and some regions receive less rain."])]:
+        for line in lines: d.text((140, y), line, fill=62, font=face(style, size)); y += lead
+        y += after
+    dots = page.load()
+    for _ in range(260000):
+        x, y = random.randrange(1240), random.randrange(1754); dots[x, y] = max(0, min(255, dots[x, y] + random.randint(-16, 16)))
+    page.convert("RGB").save(os.path.join(out, name), resolution=150)
+scan_page("scan-structure.pdf")
 print("PDF d'essai dans", out)

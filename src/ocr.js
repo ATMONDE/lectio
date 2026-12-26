@@ -145,6 +145,39 @@ export function recognizeCanvas(source, sourceLang, onProgress, { isWanted } = {
   return job;
 }
 
+// Interligne : à partir de combien de fois l'interligne courant commence un
+// nouveau paragraphe.
+const PARAGRAPH_GAP = 1.2;
+
+/**
+ * Tesseract réunit parfois un titre, un sous-titre et plusieurs paragraphes,
+ * et son choix change pour un détail de l'image. On redécoupe donc ses blocs
+ * d'après la page : un autre corps, ou un blanc plus grand que l'interligne,
+ * ouvre un nouveau paragraphe.
+ */
+export function splitByLayout(lines) {
+  const gaps = lines.map((line, i) => (i && line.baseline && lines[i - 1].baseline ? line.baseline - lines[i - 1].baseline : 0));
+  // L'interligne courant est parmi les plus petits : les blancs s'y ajoutent.
+  const sorted = gaps.filter((gap) => gap > 0).sort((a, b) => a - b);
+  const leading = sorted.length >= 3 ? sorted[Math.floor(sorted.length / 3)] : Infinity;
+  const parts = [];
+  lines.forEach((line, i) => {
+    const previous = lines[i - 1];
+    const resized = previous?.size && line.size && Math.abs(line.size - previous.size) / Math.max(line.size, previous.size) > 0.2;
+    if (!previous || resized || gaps[i] > leading * PARAGRAPH_GAP) parts.push([]);
+    parts.at(-1).push(line);
+  });
+  return parts;
+}
+
+// Un morceau sans lettre ni chiffre est un trait ou une tache.
+const isReadable = (lines) => lines.some((line) => line.words.some((word) => /[\p{L}\p{N}]/u.test(word.text)));
+
+/** Les blocs du moteur, redécoupés et sans taches. Sans effet sur un résultat déjà rangé. */
+export function tidyParagraphs(paragraphs) {
+  return paragraphs.flatMap(({ lines, ...rest }) => splitByLayout(lines).filter(isReadable).map((part) => ({ ...rest, lines: part })));
+}
+
 function parseHocr(hocrHtml, unit) {
   if (!hocrHtml) return [];
   const doc = new DOMParser().parseFromString(hocrHtml, "text/html");
@@ -195,22 +228,10 @@ function parseHocr(hocrHtml, unit) {
     });
 
     if (!lines.length || confidenceSum / wordCount < MIN_PARAGRAPH_CONFIDENCE) return;
-    // Tesseract réunit parfois un titre et la ligne qui le suit : un net
-    // changement de corps d'une ligne à l'autre ouvre un nouveau paragraphe.
-    let current = [];
-    lines.forEach((line, i) => {
-      const previous = lines[i - 1];
-      const jump = previous?.size && line.size && Math.abs(line.size - previous.size) / Math.max(line.size, previous.size) > 0.2;
-      if (jump && current.length) {
-        paragraphs.push({ lines: current });
-        current = [];
-      }
-      current.push(line);
-    });
-    paragraphs.push({ lines: current });
+    paragraphs.push({ lines });
   });
 
-  return paragraphs;
+  return tidyParagraphs(paragraphs);
 }
 
 /** Décharge le moteur de reconnaissance s'il ne travaille pas (voir device.js). */

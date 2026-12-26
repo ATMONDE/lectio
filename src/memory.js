@@ -9,6 +9,7 @@
 // peut toujours refaire, et la vider ne touche à aucun document. Toute
 // panne (navigation privée, espace plein) est sans conséquence : on calcule.
 import { state } from "./state.js";
+import { tidyParagraphs } from "./ocr.js";
 
 const DB_NAME = "lectio-memory";
 const SENTENCES = "sentences"; // { key, value, doc, at }
@@ -111,10 +112,11 @@ export function rememberTranslation(from, to, text, translated) {
 const scanKey = (doc, page, kind, lang) => `${doc}:${page}:${kind}:${lang}`;
 
 /** `kind` : "page" (page scannée) ou "images" (texte des figures). */
-export function recallScan(doc, page, kind, lang) {
+export async function recallScan(doc, page, kind, lang) {
   if (!doc) return undefined;
   const key = scanKey(doc, page, kind, lang);
-  return pending[SCANS].get(key)?.value ?? read(SCANS, key);
+  const known = pending[SCANS].get(key)?.value ?? (await read(SCANS, key));
+  return known && tidyParagraphs(known); // lus avant la règle de découpage
 }
 
 export function rememberScan(doc, page, kind, lang, paragraphs) {
