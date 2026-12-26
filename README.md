@@ -8,7 +8,7 @@ Pensé pour la lecture d'articles, de cours et de documents dans une langue étr
 
 ## Fonctionnalités
 
-- **Le pupitre** (accueil) : un spécimen manipulable qui montre le produit sans rien installer, et **l'étagère** — tes documents avec leur couverture, un signet dont la longueur indique où tu en es, reprise à la bonne page
+- **L'accueil** : un spécimen manipulable qui montre le produit sans rien installer, et **tes documents** avec leur couverture, un signet dont la longueur indique où tu en es, reprise à la bonne page
 - Import par bouton, **glisser-déposer** n'importe où, ou « Ouvrir avec Lectio » une fois l'app installée ; un même fichier rouvert ne crée pas de doublon
 - Lecture page par page ou en défilement continu, **zoom**, miniatures, rendu net sur écrans haute densité, pages libérées de la mémoire quand elles s'éloignent (longs documents)
 - **7 langues** : anglais, français, espagnol, allemand, italien, néerlandais, russe — traduisibles entre elles, en direct quand un modèle existe pour la paire (ex. espagnol → allemand), sinon via l'anglais
@@ -76,7 +76,7 @@ Le détail complet des décisions (y compris l'historique des deux mises à jour
 6. ✅ Lecture au défilement continu, colonne de miniatures, traduction plein document (sur-couche), réglages d'interface — voir "Étape 6" dans `docs/handoff-technique.md`.
 7. ✅ En-têtes de sécurité HTTP (`vercel.json`), dont une `Content-Security-Policy` en mode bloquant depuis le 24/11/2026 (validée avec les vraies librairies), et correction de la faille pdf.js CVE-2024-4367.
 8. ✅ Modularisation de `src/main.js` (devenu trop volumineux) en modules ES par fonctionnalité — voir "Modularisation" dans `docs/handoff-technique.md`. Comportement inchangé, entièrement revérifié par test automatisé.
-9. ✅ Refonte de l'interface et de l'expérience (24/11/2026) : pupitre, étagère, glose, réglette, thèmes et encres, zoom, moteur de traduction en Web Worker, traduction complète par paragraphe, corrections de fond (hors-ligne, netteté, mémoire) — voir `docs/handoff-technique.md`.
+9. ✅ Refonte de l'interface et de l'expérience (24/11/2026) : accueil, documents, glose, réglette, thèmes et encres, zoom, moteur de traduction en Web Worker, traduction complète par paragraphe, corrections de fond (hors-ligne, netteté, mémoire) — voir `docs/handoff-technique.md`.
 10. (Post-MVP) Onglets multi-documents (voir "Design" plus bas), comptes utilisateurs + synchronisation multi-appareils, et une éventuelle fonctionnalité "intelligente" (résumé, questions sur le document) via un petit modèle de langage tournant directement dans le navigateur — idée mise en suspens le 10/09/2026, voir `docs/handoff-technique.md`.
 
 ## Lancer le projet
